@@ -233,6 +233,11 @@ $$;
 revoke execute on function public.admin_set_password(uuid, text) from public, anon;
 grant execute on function public.admin_set_password(uuid, text) to authenticated;
 
+-- Fichiers : uniquement des images, taille limitée (un « faux fichier » est refusé par le serveur)
+update storage.buckets set allowed_mime_types = array['image/jpeg','image/png','image/webp','image/heic','image/heif'],
+  file_size_limit = case id when 'photos' then 10485760 else 26214400 end
+where id in ('photos','shared');
+
 -- ---------- Premier administrateur ----------
 -- L'admin reçoit lui aussi un code personnel : personne d'autre ne peut créer son compte à sa place.
 -- Après ce script : select code from invites where email = '...';  puis lui envoyer le lien #/join?e=…&c=CODE

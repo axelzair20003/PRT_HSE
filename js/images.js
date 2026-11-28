@@ -25,7 +25,7 @@ export async function planFileToBlob(file, pageNumber = 1) {
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
     const pdfjs = window.pdfjsLib;
     pdfjs.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
-    const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
     const page = await pdf.getPage(Math.min(Math.max(1, pageNumber), pdf.numPages));
     const v1 = page.getViewport({ scale: 1 });
     let scale = Math.min(4000 / Math.max(v1.width, v1.height), 6);
@@ -54,6 +54,6 @@ export async function planFileToBlob(file, pageNumber = 1) {
 export async function pdfPageCount(file) {
   const pdfjs = window.pdfjsLib;
   pdfjs.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
-  const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
   return pdf.numPages;
 }
