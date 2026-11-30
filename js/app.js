@@ -10,7 +10,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.3.1';
+export const APP_VERSION = '4.3.2';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -3094,8 +3094,8 @@ async function fillHseList() {
 function drawSideFoot() {
   const f = document.getElementById('side-foot'); if (!f) return;
   f.innerHTML = PROJECT ? `<button type="button" class="side-proj"><span class="side-dot" style="background:${esc(PROJECT.color || '#1A56A8')}">${esc(abbr(PROJECT.name))}</span>
-    <span class="side-pname"><b>${esc(PROJECT.name)}</b><small>${esc(PROJECT.site || 'Projet actif')} · changer</small></span></button>
-    <span class="side-ver">${esc(BRAND.name)} · v${APP_VERSION}</span>` : '';
+    <span class="side-pname"><small class="side-lbl">Projet actif</small><b>${esc(PROJECT.name)}</b><small>${esc(PROJECT.site || 'Changer de projet')}</small></span>${ic('chevron', 18)}</button>
+    <span class="side-ver">${esc(BRAND.name)} · version ${APP_VERSION}</span>` : '';
   f.querySelector('.side-proj')?.addEventListener('click', () => projectSheet());
 }
 let lastPath = null;

@@ -324,3 +324,22 @@ label.f { font-weight: 500; font-size: 14px; color: var(--muted); }
 .tw-idle { color: #B45309; font-weight: 600; }
 .tw-warn { color: #B45309; font-weight: 700; font-size: 13.5px; }
 .tw-row > .ic { color: var(--muted); flex: none; }
+
+/* PC : bas de la barre latérale (projet actif + version) plus net */
+@media (min-width: 1024px) {
+  #tabbar { padding-bottom: 18px; }
+  .side-foot { gap: 10px; padding: 16px 12px 0; }
+  .side-proj { gap: 12px; padding: 12px 12px 12px 12px; border-radius: 14px; background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.16); cursor: pointer; transition: background-color 160ms ease; }
+  .side-proj:hover { background: rgba(255,255,255,.14); }
+  .side-proj:active { transform: scale(.98); }
+  .side-proj > .ic { flex: none; margin-left: auto; color: rgba(255,255,255,.7); }
+  .side-dot { width: 40px; height: 40px; border-radius: 10px; font-size: 12.5px; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.35); }
+  .side-pname { gap: 1px; flex: 1; }
+  .side-pname b { font-size: 15px; line-height: 1.25; }
+  .side-pname small { font-size: 13px; opacity: .72; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side-pname .side-lbl { font-size: 11.5px; opacity: .6; font-weight: 600; }
+  .side-ver { display: block; text-align: center; font-size: 11.5px; color: rgba(255,255,255,.5); padding: 2px 4px 0; letter-spacing: .01em; }
+}
+@media (min-width: 1024px) {
+  #tabbar a { margin: 2px 12px; border-radius: 12px; }
+}
