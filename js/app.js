@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.9.0';
+export const APP_VERSION = '4.10.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -617,8 +617,8 @@ const MODULES = [
   { k: 'subs', ill: 'subs', label: 'Sous-traitants', icon: 'users', c: '#00695C', href: '#/subs' },
   { k: 'permit', label: 'Permis', icon: 'permit', c: '#B45309', href: '#/permits' },
   { k: 'rams', label: 'RAMS', icon: 'rams', c: '#37474F', href: '#/rams' },
-  { k: 'equipment', label: 'Équipement QHSE', icon: 'extinguisher', c: '#AD1457' },
-  { k: 'hazard', label: 'Produits dangereux', icon: 'flask', c: '#E65100' },
+  { k: 'equipment', label: 'Équipement QHSE', icon: 'extinguisher', c: '#AD1457', href: '#/equipment' },
+  { k: 'hazard', label: 'Produits dangereux', icon: 'flask', c: '#E65100', href: '#/chemicals' },
 ];
 const modReady = m => !!(m.href || m.run) && (!m.perm || cloud.can(m.perm));
 function registerGrid() {
@@ -1877,6 +1877,12 @@ async function exportPowerBI() {
     description: x.description || '', rams: x.ramsId || '', refus: x.refusal?.note || '', refuse_par: x.refusal ? personFull(x.refusal.by, '') : '', approuve_le: x.approvedAt ? D(x.approvedAt.slice(0, 10)) : null }));
   const evRows = (admin ? await db.all('events') : await pAll('events')).filter(x => !x.deleted).map(x => ({ date: D(x.date), heure: x.time || '', type: EVENT_TYPES[x.type]?.l || x.type, sujet: x.title || '',
     anime_par: x.presenter || '', duree_min: x.duration ?? null, participants: (x.attendees || []).length || x.headcount || 0, signatures: (x.attendees || []).length, entreprises: (x.subIds || []).map(id => subs[id]?.name).filter(Boolean).join(', '), zone: x.zone || '' }));
+  const eqRows = (await pAll('equipment')).filter(x => !x.deleted).map(x => ({ equipement: x.name || '', type: EQUIP_TYPES[x.type]?.[0] || '', numero: x.serial || '', statut: EQUIP_ST[equipState(x)].fr, entreprise: subs[x.subId]?.name || '', zone: x.zone || '',
+    dernier_controle: D(x.lastCheck), prochain_controle: D(x.nextCheck), periodicite_mois: x.period ?? null, controles: (x.checks || []).length }));
+  if (eqRows.length) add(eqRows, 'Equipements', { equipement: 30, type: 22 });
+  const chRows = (await pAll('chemicals')).filter(x => !x.deleted).map(x => ({ produit: x.name || '', fournisseur: x.supplier || '', entreprise: subs[x.subId]?.name || '', pictogrammes: (x.ghs || []).map(g => `${g} ${GHS[g]}`).join(', '),
+    quantite: x.quantity ?? null, unite: x.unit || '', stockage: x.storage || '', zone: x.zone || '', approuve: x.approved === true ? 'Oui' : x.approved === false ? 'Non' : '' }));
+  if (chRows.length) add(chRows, 'Produits dangereux', { produit: 30, pictogrammes: 44, stockage: 24 });
   if (evRows.length) add(evRows, 'Communication', { sujet: 40, entreprises: 30 });
   if (permRows.length) add(permRows, 'Permis', { description: 40, refus: 30, type: 24, entreprise: 20 });
   const ramsRows = (admin ? await db.all('rams') : await pAll('rams')).filter(x => !x.deleted).map(x => ({
@@ -3542,6 +3548,136 @@ function addCompanySheet(onDone) {
   });
 }
 
+// ---------- registres partagés du projet : Équipement QHSE + Produits dangereux (COSHH, sans fiche de données de sécurité) ----------
+const EQUIP_TYPES = { extinguisher: ['Extincteur', 12], firstaid: ['Trousse de secours', 6], aed: ['Défibrillateur (DEA)', 12], eyewash: ['Rince-œil', 6], spill: ['Kit anti-pollution', 6], blanket: ['Couverture anti-feu', 12],
+  harness: ['Harnais / longe', 12], gas: ['Détecteur de gaz', 6], lifting: ['Accessoire de levage', 6], ladder: ['Échelle / escabeau', 12], stretcher: ['Civière', 12], other: ['Autre', 12] };
+const EQUIP_ST = { ok: { fr: 'Conforme', c: '#2E7D32', fg: '#fff' }, due: { fr: 'Contrôle dépassé', c: '#C62828', fg: '#fff' }, soon: { fr: 'À contrôler bientôt', c: '#F5B400', fg: '#1A1A1A' }, ko: { fr: 'Hors service', c: '#7A1010', fg: '#fff' }, new: { fr: 'Jamais contrôlé', c: '#9AA6B8', fg: '#fff' } };
+const addMonths = (iso, m) => { const d = new Date(iso); d.setMonth(d.getMonth() + (+m || 12)); return d.toLocaleDateString('sv-SE'); };
+const equipState = e => e.outOfService ? 'ko' : !e.nextCheck ? 'new' : e.nextCheck < todayISO() ? 'due' : (new Date(e.nextCheck) - Date.now()) / 864e5 <= 30 ? 'soon' : 'ok';
+const GHS = { GHS01: 'Explosif', GHS02: 'Inflammable', GHS03: 'Comburant', GHS04: 'Gaz sous pression', GHS05: 'Corrosif', GHS06: 'Toxique', GHS07: 'Nocif / irritant', GHS08: 'Danger pour la santé', GHS09: 'Dangereux pour l’environnement' };
+const ghsBadges = list => (list || []).map(g => `<span class="ghs" title="${esc(GHS[g] || g)}"><i></i><b>${esc(g.replace('GHS0', ''))}</b></span>`).join('');
+const REG = {
+  equipment: { store: 'equipment', title: 'Équipement QHSE', one: 'équipement', icon: 'extinguisher', c: '#AD1457', route: '#/equipment', item: '#/equip/' },
+  chemical: { store: 'chemicals', title: 'Produits dangereux', one: 'produit', icon: 'flask', c: '#E65100', route: '#/chemicals', item: '#/chem/' },
+};
+async function newRegItem(kind) {
+  const base = { owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, subId: null, zone: '', planId: null, pin: null, photos: [], notes: '', addedBy: cloud.enabled ? cloud.myName() : '' };
+  const rec = kind === 'equipment'
+    ? await db.put('equipment', { ...base, type: 'extinguisher', name: '', serial: '', period: 12, lastCheck: null, nextCheck: null, outOfService: false, checks: [] })
+    : await db.put('chemicals', { ...base, name: '', supplier: '', ghs: [], quantity: null, unit: 'L', container: '', storage: '', usage: '', approved: null });
+  location.hash = REG[kind].item + rec.id;
+}
+async function vRegList(kind) {
+  const R = REG[kind];
+  setTop({ title: R.title, sub: PROJECT?.name || '' });
+  const { subs, subList } = await maps();
+  const all = (await pAll(R.store)).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  const f = (vRegList.f ||= {})[kind] ||= { st: '', sub: '' };
+  const counts = kind === 'equipment' ? Object.fromEntries(Object.keys(EQUIP_ST).map(k => [k, all.filter(e => equipState(e) === k).length])) : null;
+  const draw = () => {
+    let list = all.filter(x => !f.sub || x.subId === f.sub);
+    if (kind === 'equipment' && f.st) list = list.filter(e => f.st === 'todo' ? ['due', 'soon', 'new'].includes(equipState(e)) : equipState(e) === f.st);
+    $('#gbody').innerHTML = list.map(x => kind === 'equipment' ? `<a class="card link inc-card" href="${R.item}${x.id}" style="box-shadow:inset 4px 0 0 ${EQUIP_ST[equipState(x)].c}, var(--sh-1)">
+        <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${EQUIP_ST[equipState(x)].c};--sf:${EQUIP_ST[equipState(x)].fg}">${EQUIP_ST[equipState(x)].fr}</span><span class="grow"></span><span class="muted small">${x.nextCheck ? 'prochain contrôle ' + dateFR(x.nextCheck) : ''}</span></div>
+        <div class="act-title">${esc(x.name || EQUIP_TYPES[x.type]?.[0] || 'Équipement')}</div>
+        <div class="muted small act-meta"><span class="ellip">${esc([EQUIP_TYPES[x.type]?.[0], x.serial ? 'N° ' + x.serial : '', x.zone ? 'Zone ' + x.zone : ''].filter(Boolean).join(' · '))}</span>${subs[x.subId] ? subChip(subs[x.subId]) : ''}</div></a>`
+      : `<a class="card link inc-card" href="${R.item}${x.id}" style="box-shadow:inset 4px 0 0 ${R.c}, var(--sh-1)">
+        <div class="row" style="gap:6px">${ghsBadges(x.ghs) || '<span class="muted small">Pictogrammes à renseigner</span>'}<span class="grow"></span>${x.approved === false ? '<span class="stage-chip" style="--sc:#C62828;--sf:#fff">Refusé</span>' : ''}</div>
+        <div class="act-title">${esc(x.name || 'Produit à compléter')}</div>
+        <div class="muted small act-meta"><span class="ellip">${esc([x.supplier, x.quantity ? x.quantity + ' ' + (x.unit || '') : '', x.storage ? 'Stockage : ' + x.storage : (x.zone ? 'Zone ' + x.zone : '')].filter(Boolean).join(' · '))}</span>${subs[x.subId] ? subChip(subs[x.subId]) : ''}</div></a>`).join('')
+      || `<div class="empty">${all.length ? 'Rien pour ce filtre.' : `Aucun ${R.one} pour l’instant.`}</div>`;
+  };
+  view.innerHTML = `<button class="btn primary big mod-new" id="g-new">${ic('plus')} Ajouter un ${R.one}</button>
+    ${kind === 'equipment' ? `<div class="glance ev-glance"><a data-gst="todo" class="${counts.due ? 'is-late' : ''}"><b>${counts.due + counts.soon + counts.new}</b><span>À contrôler</span></a><a data-gst="ko"><b>${counts.ko}</b><span>Hors service</span></a><a data-gst=""><b>${all.length}</b><span>Au total</span></a></div>`
+      : `<div class="glance ev-glance"><a><b>${all.length}</b><span>Produits</span></a><a><b>${new Set(all.map(x => x.subId).filter(Boolean)).size}</b><span>Entreprises</span></a><a><b>${all.filter(x => (x.ghs || []).some(g => ['GHS02', 'GHS05', 'GHS06', 'GHS08'].includes(g))).length}</b><span>Très dangereux</span></a></div>`}
+    <select class="in" id="g-sub" style="margin-bottom:12px"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${f.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+    <div id="gbody"></div>`;
+  draw();
+  $('#g-new').onclick = () => newRegItem(kind);
+  $('#g-sub').onchange = e => { f.sub = e.target.value; draw(); };
+  view.querySelectorAll('[data-gst]').forEach(a => a.onclick = () => { f.st = f.st === a.dataset.gst ? '' : a.dataset.gst; view.querySelectorAll('[data-gst]').forEach(x => x.classList.toggle('sel', x === a && !!f.st)); draw(); });
+}
+async function vRegItem(kind, id) {
+  const R = REG[kind];
+  const x = await db.get(R.store, id);
+  if (!x || x.deleted) return vNotFound();
+  await loadDir();
+  const { subs, subList, plans, planList } = await maps();
+  setTop({ title: x.name || (kind === 'equipment' ? 'Nouvel équipement' : 'Nouveau produit'), sub: R.title, back: R.route });
+  const save = debounce(() => db.put(R.store, x), 300);
+  onCleanup(() => save.flush());
+  const planId = x.planId && plans[x.planId] ? x.planId : planList[0]?.id || null;
+  const st = kind === 'equipment' ? EQUIP_ST[equipState(x)] : null;
+  const F = kind === 'equipment'
+    ? [{ k: 'name', l: 'Nom / repère', t: 'text', req: 1 }, { k: 'serial', l: 'N° de série / d’inventaire', t: 'text' }, { k: 'period', l: 'Périodicité du contrôle (mois)', t: 'num' }, { k: 'notes', l: 'Remarques', t: 'area' }]
+    : [{ k: 'name', l: 'Nom du produit', t: 'text', req: 1 }, { k: 'supplier', l: 'Fournisseur / fabricant', t: 'text' }, { k: 'quantity', l: 'Quantité sur chantier', t: 'num' }, { k: 'unit', l: 'Unité', t: 'sel', o: ['L', 'kg', 'unités', 'bouteilles', 'm³'] },
+      { k: 'container', l: 'Contenant', t: 'text' }, { k: 'storage', l: 'Lieu de stockage', t: 'text' }, { k: 'usage', l: 'Utilisation', t: 'area' }, { k: 'notes', l: 'Remarques', t: 'area' }];
+  view.innerHTML = `
+    <div class="card inc-head" style="box-shadow:inset 4px 0 0 ${st ? st.c : R.c}, var(--sh-2)">
+      <div class="row wrap" style="gap:8px">${st ? `<span class="stage-chip" style="--sc:${st.c};--sf:${st.fg}">${st.fr}</span>` : ghsBadges(x.ghs)}<span class="grow"></span><span class="muted small">${x.addedBy ? 'ajouté par ' + esc(x.addedBy) : ''}</span></div>
+      <div class="act-head-title">${esc(x.name || (kind === 'equipment' ? 'Nouvel équipement' : 'Nouveau produit'))}</div>
+      ${kind === 'equipment' ? `<div class="ev-stats"><span><b>${x.lastCheck ? dateFR(x.lastCheck).slice(0, 5) : '—'}</b><small>dernier contrôle</small></span><span><b>${x.nextCheck ? dateFR(x.nextCheck).slice(0, 5) : '—'}</b><small>prochain</small></span><span><b>${(x.checks || []).length}</b><small>contrôles</small></span></div>
+        <div class="flow-btns"><div class="flow-2"><button class="btn ${x.outOfService ? 'primary' : 'danger'}" id="q-ko">${x.outOfService ? 'Remettre en service' : 'Hors service'}</button><button class="btn primary" id="q-check">${ic('check', 18)} Contrôler</button></div></div>` : ''}
+    </div>
+    ${kind === 'equipment' ? `<div class="section-head"><span>Type</span></div><div class="card"><div class="chips-wrap">${Object.entries(EQUIP_TYPES).map(([k, [l]]) => `<button type="button" class="pchip ${x.type === k ? 'on' : ''}" data-qt="${k}">${esc(l)}</button>`).join('')}</div></div>`
+      : `<div class="section-head"><span>Pictogrammes de danger</span></div><div class="card"><div class="ghs-pick">${Object.entries(GHS).map(([g, l]) => `<button type="button" class="${(x.ghs || []).includes(g) ? 'on' : ''}" data-ghs="${g}"><span class="ghs"><i></i><b>${g.replace('GHS0', '')}</b></span><small>${esc(l)}</small></button>`).join('')}</div>
+        <div id="q-app"><label class="f">Produit approuvé pour le chantier ?</label><div class="seg yn" data-xyn="approved"><button type="button" data-v="1" class="${x.approved === true ? 'on' : ''}">Oui</button><button type="button" data-v="0" class="${x.approved === false ? 'on' : ''}">Non</button></div></div></div>`}
+    <div class="section-head"><span>Fiche</span></div>
+    <div class="card" id="q-f">${F.map(f => fieldHTML(f, x[f.k])).join('')}
+      <label class="f">Entreprise</label><select class="in" id="q-sub"><option value="">JDN-Besix / général</option>${subList.filter(s => !s.archived || s.id === x.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === x.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <label class="f">Photo${kind === 'chemical' ? ' de l’étiquette' : ''}</label><label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="q-photo" multiple></label><div class="thumbs" id="q-thumbs"></div>
+    </div>
+    <div class="section-head"><span>Emplacement</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
+    <div class="card"><label class="f" style="margin-top:0" for="q-zone">Zone</label><input class="in" id="q-zone" value="${esc(x.zone || '')}" autocomplete="off">
+      ${planId ? `<div id="q-plan" class="pv plan-box" style="height:28vh;margin-top:12px"></div><button class="btn block" id="q-mv" style="margin-top:8px">${x.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'}</button>` : ''}</div>
+    ${kind === 'equipment' ? `<div class="section-head"><span>Historique des contrôles</span></div>
+      <div class="card">${(x.checks || []).length ? `<ol class="history">${[...x.checks].reverse().map(c => `<li class="${c.ok ? 'h-approve' : 'h-refuse'}"><span><b>${c.ok ? 'Conforme' : 'Non conforme'}</b> <span class="muted">par ${esc(personFull(c.by, c.byName || '—'))}</span>${c.note ? `<q>${esc(c.note)}</q>` : ''}</span><small>${dateFR(c.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de contrôle.</p>'}</div>` : ''}
+    ${isMine(x) || cloud.isAdmin() ? `<button class="btn danger block" id="q-del" style="margin-top:16px">${ic('trash')} Supprimer</button>` : ''}`;
+  bindFields($('#q-f'), x, fl => fl ? save.flush() : save());
+  if ($('#q-app')) bindFields($('#q-app'), x, () => save.flush()); // approuvé oui/non
+  $('#q-thumbs').innerHTML = await thumbsHTML(x.photos);
+  zonePicker($('#q-zone'), plans[planId]); $('#q-zone').addEventListener('input', e => { x.zone = e.target.value; save(); });
+  $('#q-sub').onchange = e => { x.subId = e.target.value || null; save.flush(); };
+  $('#q-photo').onchange = async e => { toast('Compression…'); x.photos = [...(x.photos || []), ...photoBy(x, await addPhotos(e.target.files))]; save.flush(); $('#q-thumbs').innerHTML = await thumbsHTML(x.photos); e.target.value = ''; };
+  if (planId) {
+    let moving = false;
+    const pins = () => x.pin ? [{ id: 'q', ...x.pin, color: st ? st.c : R.c, label: kind === 'equipment' ? 'EQ' : 'CH', ghost: moving }] : [];
+    const pv = createPlanViewer($('#q-plan'), { imageURL: await db.blobURL(plans[planId].blobId), pins: pins(), focus: x.pin,
+      onTap: (px, py) => { if (!moving) return; x.pin = { x: px, y: py }; x.planId = planId; moving = false; $('#q-mv').textContent = 'Déplacer l’épingle'; $('#q-mv').classList.remove('primary'); pv.setPins(pins()); save.flush(); } });
+    onCleanup(() => pv.destroy());
+    $('#q-mv').onclick = e => { moving = !moving; e.target.textContent = moving ? 'Touchez l’emplacement sur le plan…' : (x.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'); e.target.classList.toggle('primary', moving); pv.setPins(pins()); };
+  }
+  view.addEventListener('click', async e => {
+    const qt = e.target.closest('[data-qt]');
+    if (qt) { x.type = qt.dataset.qt; if (!x.period || x.period === EQUIP_TYPES[x.type]?.[1]) x.period = EQUIP_TYPES[x.type][1]; view.querySelectorAll('[data-qt]').forEach(b => b.classList.toggle('on', b === qt)); save.flush(); return; }
+    const g = e.target.closest('[data-ghs]');
+    if (g) { const s2 = new Set(x.ghs || []); s2.has(g.dataset.ghs) ? s2.delete(g.dataset.ghs) : s2.add(g.dataset.ghs); x.ghs = Object.keys(GHS).filter(k => s2.has(k)); g.classList.toggle('on'); save.flush(); return; }
+    const ph = e.target.closest('[data-photo]');
+    if (ph) photoViewer(ph.dataset.photo, async () => { x.photos = x.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#q-thumbs').innerHTML = await thumbsHTML(x.photos); }, null);
+    if (e.target.closest('#q-ko')) { x.outOfService = !x.outOfService; save.flush(); toast(x.outOfService ? 'Équipement mis hors service' : 'Équipement remis en service'); render(); }
+    if (e.target.closest('#q-check')) {
+      save.flush();
+      openSheet(`<h3>Contrôle · ${esc(x.name || EQUIP_TYPES[x.type]?.[0] || '')}</h3>
+        <label class="f" style="margin-top:0">Date</label><input class="in" type="date" id="qc-d" value="${todayISO()}">
+        <label class="f">Résultat</label><div class="seg yn" id="qc-r"><button type="button" data-v="1" class="on">Conforme</button><button type="button" data-v="0">Non conforme</button></div>
+        <label class="f">Remarque</label><textarea class="in" id="qc-n" rows="2" placeholder="ex. pression OK, scellé présent"></textarea>
+        <p class="muted small">Prochain contrôle : dans ${x.period || 12} mois.</p>
+        <div style="display:grid;gap:10px"><button class="btn primary block" id="qc-ok">Enregistrer le contrôle</button><button class="btn block" data-close>Annuler</button></div>`,
+      (el, close) => {
+        let ok = true;
+        el.querySelector('#qc-r').onclick = ev => { const b = ev.target.closest('[data-v]'); if (!b) return; ok = b.dataset.v === '1'; el.querySelectorAll('#qc-r button').forEach(z => z.classList.toggle('on', z === b)); };
+        el.querySelector('#qc-ok').onclick = async () => {
+          const date = el.querySelector('#qc-d').value || todayISO();
+          x.checks = [...(x.checks || []), { date, ok, note: el.querySelector('#qc-n').value.trim(), by: cloud.uid(), byName: cloud.enabled ? cloud.myName() : '' }];
+          x.lastCheck = date; x.nextCheck = addMonths(date, x.period); if (!ok) x.outOfService = true;
+          await db.put(R.store, x); close(); toast(ok ? 'Contrôle enregistré' : 'Non conforme : équipement mis hors service'); render();
+        };
+      });
+    }
+    if (e.target.closest('#q-del') && await confirmBox(`Supprimer ce ${R.one} ?`, '', 'Supprimer')) { await db.remove(R.store, x.id); location.replace(R.route); }
+  });
+}
+
 // ---------- carte / plan ----------
 const mapF = { view: 'audits', period: 30, sub: '' };
 async function vMap(q) {
@@ -4899,6 +5035,10 @@ const routes = [
   [/^\/levels$/, vLevels, 'home'],
   [/^\/observations$/, vObservations, 'obs'],
   [/^\/incidents$/, vIncidents, 'inc'],
+  [/^\/equipment$/, () => vRegList('equipment'), 'equip'],
+  [/^\/equip\/([^/]+)$/, id => vRegItem('equipment', id), 'equip'],
+  [/^\/chemicals$/, () => vRegList('chemical'), 'chem'],
+  [/^\/chem\/([^/]+)$/, id => vRegItem('chemical', id), 'chem'],
   [/^\/events$/, vEvents, 'events'],
   [/^\/event\/([^/]+)$/, vEvent, 'events'],
   [/^\/permits$/, vPermits, 'perm'],
