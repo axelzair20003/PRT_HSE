@@ -4,7 +4,7 @@
 
 const SHEETS = { scoring: 'HSE Scoring Sheet', summary: 'Executive Summary', actions: 'Action Report' };
 const RATING = p => p === null || p === '' ? 'N/A' : p >= 0.9 ? 'Excellent' : p >= 0.8 ? 'Good' : p >= 0.7 ? 'Satisfactory' : p >= 0.5 ? 'Weak' : 'Unacceptable';
-const PROGRESS = { Open: 'Open', 'In progress': 'In Progress', 'In Progress': 'In Progress', Closed: 'Closed' };
+const PROGRESS = { Open: 'Open', 'In progress': 'In Progress', 'In Progress': 'In Progress', 'To verify': 'In Progress', Closed: 'Closed' }; // « À vérifier » : encore en cours pour le modèle PRT
 
 /**
  * @param ExcelJS  la bibliothèque ExcelJS

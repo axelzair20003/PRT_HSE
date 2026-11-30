@@ -126,6 +126,7 @@ export function sync() {
       await push();
       await purgeRemoteBlobs();
       await pull();
+      await refreshDirectory().catch(() => {});
       await db.setMeta('lastSync', new Date().toISOString());
       emit({ state: 'ok', last: new Date().toISOString() });
     } catch (e) {
@@ -138,7 +139,9 @@ export function sync() {
 
 const photosOf = (store, r) => store === 'inspections' ? [...Object.values(r.scores || {}).flatMap(s => s?.photos || []), ...(r.goods || []).flatMap(g => g.photos || []), r.signature?.blobId]
   : store === 'actions' ? [...(r.photos || []), ...(r.photosAfter || [])] : store === 'plans' ? [r.blobId] : store === 'projects' ? [r.logoId, r.logo2Id, r.appLogoId] : store === 'subs' ? [r.logoId] : [];
-const blobPath = (store, owner, id) => ADMIN_ONLY.includes(store) ? { bucket: 'shared', path: id } : { bucket: 'photos', path: `${owner}/${id}` };
+const blobPath = (store, owner, id, rec = null) => ADMIN_ONLY.includes(store) ? { bucket: 'shared', path: id } : { bucket: 'photos', path: `${rec?.photoBy?.[id] || owner}/${id}` };
+/** Personnes qui ont accès à l'action : créateur, personne assignée, vérificateur (et ceux qui l'ont eue avant) */
+const participantsOf = (r, owner) => [...new Set([...(r.participants || []), owner, r.assignee, r.verifier].filter(Boolean))];
 
 async function push() {
   const out = await db.outboxAll();
@@ -156,11 +159,13 @@ async function push() {
     if (!rec || (ADMIN_ONLY.includes(store) && !isAdmin())) { done.push(...seqs); continue; }
     const owner = rec.owner || uid();
     try {
-      for (const id of photosOf(store, rec).filter(Boolean)) await uploadBlob(id, blobPath(store, owner, id));
-      const { error } = await sb.from('docs').upsert({
-        id: rec.id, kind: KIND[store], owner, project: store === 'projects' ? rec.id : (rec.projectId || null),
-        data: { ...rec, owner }, deleted: !!rec.deleted,
-      });
+      for (const id of photosOf(store, rec).filter(Boolean)) await uploadBlob(id, blobPath(store, owner, id, rec));
+      const data = { ...rec, owner };
+      if (store === 'actions') data.participants = participantsOf(rec, owner);
+      // action d'un autre (qu'on m'a assignée ou que je dois vérifier) : simple mise à jour, le propriétaire ne change pas
+      const { error } = owner !== uid() && !isAdmin()
+        ? await sb.from('docs').update({ data, deleted: !!rec.deleted }).eq('id', rec.id)
+        : await sb.from('docs').upsert({ id: rec.id, kind: KIND[store], owner, project: store === 'projects' ? rec.id : (rec.projectId || null), data, deleted: !!rec.deleted });
       if (error) throw error;
       // aperçu de l'audit (sans notes détaillées, commentaires ni photos) : visible des HSE qui ont le droit « aperçu équipe »
       if (store === 'inspections') {
@@ -237,7 +242,7 @@ async function pull() {
       if (!pendingSet.has(store + '|' + row.id)) {
         await db.putRaw(store, { ...row.data, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at });
       }
-      for (const id of photosOf(store, row.data).filter(Boolean)) paths[id] = blobPath(store, row.owner, id);
+      for (const id of photosOf(store, row.data).filter(Boolean)) paths[id] = blobPath(store, row.owner, id, row.data);
       since = row.updated_at;
     }
     if (data.length < 500) break;
@@ -260,11 +265,11 @@ export async function team() {
   const [p, i] = await Promise.all([sb.from('profiles').select('*').order('name'), sb.from('invites').select('*').order('created_at')]);
   if (p.error) throw friendly(p.error);
   if (i.error) throw friendly(i.error);
-  await db.setMeta('profiles', Object.fromEntries(p.data.map(x => [x.id, { name: x.name, email: x.email, role: x.role, active: x.active, audit: !!x.perms?.audit }])));
+  await db.setMeta('profiles', Object.fromEntries(p.data.map(x => [x.id, { name: x.name, email: x.email, role: x.role, active: x.active, audit: !!x.perms?.audit, job: x.job || '', company: x.company || '', manager: x.manager || null }])));
   return { profiles: p.data, invites: i.data };
 }
-export async function invite(email, name, role = 'inspector', perms = null, projects = null) {
-  const row = { email: email.trim().toLowerCase(), name: name.trim(), role, projects: projects && projects.length ? projects : null };
+export async function invite(email, name, role = 'inspector', perms = null, projects = null, job = '', company = '', manager = null) {
+  const row = { email: email.trim().toLowerCase(), name: name.trim(), role, projects: projects && projects.length ? projects : null, job: job || null, company: (company || '').trim() || null, manager: manager || null };
   if (perms) row.perms = perms;
   const { error } = await sb.from('invites').upsert(row);
   if (error) throw friendly(error);
@@ -276,8 +281,11 @@ export async function inviteCode(email) {
   return data?.code || '';
 }
 /** Modifier les accès d'un membre (rôle, droits, projets autorisés) */
-export async function setAccess(id, { role, perms, projects }) {
+export async function setAccess(id, { role, perms, projects, job, company, manager }) {
   const patch = {};
+  if (manager !== undefined) patch.manager = manager || null;
+  if (job !== undefined) patch.job = job || null;
+  if (company !== undefined) patch.company = (company || '').trim() || null;
   if (role) patch.role = role;
   if (perms) patch.perms = perms;
   if (projects !== undefined) patch.projects = projects && projects.length ? projects : null;
@@ -292,6 +300,31 @@ export async function setActive(id, active) {
   const { error } = await sb.from('profiles').update({ active }).eq('id', id);
   if (error) throw friendly(error);
 }
+// ---------- annuaire (toutes les personnes actives : à qui assigner, qui vérifie) ----------
+export async function refreshDirectory() {
+  if (!enabled || !session || !navigator.onLine) return;
+  const { data, error } = await sb.rpc('directory');
+  if (error) throw error;
+  await db.setMeta('directory', Object.fromEntries((data || []).map(x => [x.id, { name: x.name || '', job: x.job || '', company: x.company || '', role: x.role, projects: x.projects, manager: x.manager || null }])));
+}
+/** Annuaire en cache (marche hors ligne) ; mon propre profil y est toujours */
+export async function directory() {
+  const d = await db.getMeta('directory', {});
+  if (profile && uid()) d[uid()] = { ...(d[uid()] || {}), name: d[uid()]?.name || myName(), job: profile.job || d[uid()]?.job || '', company: profile.company || d[uid()]?.company || '', role: profile.role, projects: profile.projects, manager: profile.manager || d[uid()]?.manager || null };
+  return d;
+}
+/** Fonctions possibles d'une personne (côté entreprise / côté client) */
+export const JOBS = {
+  site: 'Conducteur / chef de chantier',
+  cm: 'Construction Manager',
+  hse: 'HSE (advisor, inspecteur)',
+  hsem: 'HSE Manager',
+  pm: 'Project Manager',
+  client_cm: 'Construction Manager client',
+  client_hse: 'HSE Manager client',
+  sub: 'Sous-traitant',
+  other: 'Autre',
+};
 /** Noms des inspecteurs (cache local pour l'affichage hors ligne) */
 export async function names() { return await db.getMeta('profiles', {}); }
 

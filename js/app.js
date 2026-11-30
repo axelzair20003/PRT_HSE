@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.4.4';
+export const APP_VERSION = '4.5.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -37,8 +37,9 @@ const COMPANY_TYPES = {
 const typeOf = s => COMPANY_TYPES[s?.type === 'sub' ? 'sub' : 'entreprise'];
 const PRIOS = ['High', 'Medium', 'Low'];
 const PRIO_FR = { High: 'Haute', Medium: 'Moyenne', Low: 'Basse' };
-const STATUSES = ['Open', 'In progress', 'Closed'];
-const STATUS_FR = { Open: 'Ouverte', 'In progress': 'En cours', Closed: 'Clôturée' };
+const STATUSES = ['Open', 'In progress', 'To verify', 'Closed'];
+const STATUS_FR = { Open: 'Ouverte', 'In progress': 'En cours', 'To verify': 'À vérifier', Closed: 'Clôturée' };
+const STATUS_COL = { Open: 'Ouvertes', 'In progress': 'En cours', 'To verify': 'À vérifier', Closed: 'Clôturées' };
 const DUE_BY_PRIO = { High: 1, Medium: 7, Low: 14 };
 
 let cleanups = [];
@@ -257,9 +258,11 @@ async function loadProject() {
 async function pAll(store) {
   const l = (await db.all(store)).filter(inProject);
   // HSE : ses propres actions seulement (celles des autres, s'il a le droit, ne s'affichent que sur l'audit d'une entreprise)
-  return store === 'actions' && cloud.enabled && !cloud.isAdmin() ? l.filter(a => !a.owner || a.owner === cloud.uid()) : l;
+  return store === 'actions' && cloud.enabled && !cloud.isAdmin() ? l.filter(a => isMine(a) || involved(a)) : l;
 }
 const isMine = r => !cloud.enabled || cloud.isAdmin() || !r.owner || r.owner === cloud.uid();
+/** L'action m'a été confiée (à faire ou à vérifier), ou je l'ai eue avant */
+const involved = a => cloud.enabled && !!cloud.uid() && (a.assignee === cloud.uid() || a.verifier === cloud.uid() || (a.participants || []).includes(cloud.uid()));
 /** Actions encore ouvertes des autres HSE sur cette entreprise (droit « actions des autres ») */
 async function teamOpenActions(subId) {
   if (!cloud.can('teamActions') || !subId) return [];
@@ -338,6 +341,140 @@ async function createAction(insp, { critRef = '', observation = '', priority = '
     critRef, observation, priority, corrective: '', responsibility: sub?.contact || sub?.name || '',
     dueDate: todayISO(DUE_BY_PRIO[priority] ?? 7), status: 'Open', photos: [],
   });
+}
+
+// ---------- circuit commun : créer → assigner → traiter → vérifier → clôturer ----------
+// Utilisé par les actions ; servira aussi aux incidents, permis et RAMS.
+const teamOn = () => cloud.enabled && !!cloud.uid();
+let DIR = {}; // annuaire des personnes actives (cache local, rechargé à chaque écran)
+async function loadDir() { DIR = teamOn() ? await cloud.directory().catch(() => ({})) : {}; return DIR; }
+const personFull = (id, fb = '') => !id ? fb : (DIR[id]?.name || (id === cloud.uid() ? cloud.myName() : '') || fb || 'Personne inconnue');
+const personName = id => !id ? '' : id === cloud.uid() ? 'moi' : personFull(id);
+const jobLabel = p => [cloud.JOBS[p?.job] || '', p?.company || ''].filter(Boolean).join(' · ');
+// ---------- hiérarchie d'approbation : niveau de la fonction (réglable par projet) + supérieur direct (N+1) ----------
+const DEFAULT_LEVELS = { sub: 1, other: 1, site: 2, hse: 3, cm: 3, pm: 4, hsem: 4, client_cm: 5, client_hse: 6 };
+const levelsOf = (proj = PROJECT) => ({ ...DEFAULT_LEVELS, ...(proj?.levels || {}) });
+const levelOf = id => (DIR[id]?.job ? levelsOf()[DIR[id].job] : 0) || 0;
+/** Supérieurs d'une personne : son N+1, le N+1 de son N+1, etc. */
+function managersOf(id) {
+  const out = [], seen = new Set([id]);
+  for (let cur = DIR[id]?.manager; cur && !seen.has(cur); cur = DIR[cur]?.manager) { seen.add(cur); out.push(cur); }
+  return out;
+}
+/** x est-il au-dessus de y ? administrateur, N+1 (direct ou plus haut), ou fonction de niveau supérieur */
+function isAbove(x, y) {
+  if (!x || x === y) return false;
+  if (!y) return true;
+  return DIR[x]?.role === 'admin' || managersOf(y).includes(x) || levelOf(x) > levelOf(y);
+}
+const initialsOf = n => esc((n || '?').split(/[\s.@]+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase());
+
+/** Mon rôle sur un élément du circuit */
+function roleOn(a) {
+  const u = cloud.uid();
+  return { owner: !teamOn() || !a.owner || a.owner === u, assignee: teamOn() && a.assignee === u, verifier: teamOn() && a.verifier === u, admin: !cloud.enabled || cloud.isAdmin() };
+}
+/** Peut modifier et faire avancer : créateur (droit « actions »), personne assignée, admin */
+const canWork = a => { const r = roleOn(a); return r.admin || r.assignee || (r.owner && cloud.can('actions')); };
+/** Peut approuver ou refuser : le vérificateur (l'admin peut le remplacer) */
+const canVerify = a => { const r = roleOn(a); return teamOn() && (r.verifier || r.admin); };
+/** Mode équipe : clôture seulement après vérification (règle Oasis) — sauf si c'est le vérificateur lui-même qui termine */
+const needsCheck = a => teamOn() && a.verifier !== cloud.uid();
+const STEP_FR = { start: 'Mise en cours', submit: 'Envoyée pour vérification', approve: 'Approuvée et clôturée', refuse: 'Refusée', close: 'Clôturée', reopen: 'Rouverte' };
+function logStep(a, what, extra = {}) { a.history = [...(a.history || []), { at: new Date().toISOString(), by: cloud.uid() || '', what, ...extra }]; }
+/** Photos prises par quelqu'un d'autre que le créateur : rangées dans le dossier de cette personne */
+function photoBy(a, ids) {
+  if (teamOn() && a.owner && a.owner !== cloud.uid()) a.photoBy = { ...(a.photoBy || {}), ...Object.fromEntries(ids.map(i => [i, cloud.uid()])) };
+  return ids;
+}
+/** Fait avancer une action d'une étape et l'enregistre */
+async function actGo(a, op, { note = '', to = null } = {}) {
+  if (op === 'start') { a.status = 'In progress'; logStep(a, 'start'); }
+  if (op === 'finish') {
+    a.refusal = null;
+    if (needsCheck(a)) { a.status = 'To verify'; logStep(a, 'submit', { to: a.verifier }); }
+    else { a.status = 'Closed'; a.closedAt = todayISO(); logStep(a, a.verifier === cloud.uid() && teamOn() ? 'approve' : 'close'); }
+  }
+  if (op === 'approve') { a.status = 'Closed'; a.closedAt = todayISO(); a.refusal = null; logStep(a, 'approve'); }
+  if (op === 'refuse') { a.status = 'In progress'; a.refusal = { by: cloud.uid(), note, at: new Date().toISOString() }; logStep(a, 'refuse', { note }); }
+  if (op === 'reopen') { a.status = 'Open'; a.closedAt = null; logStep(a, 'reopen'); }
+  if (op === 'assign') {
+    a.assignee = to || null; logStep(a, 'assigned', { to: to || null });
+    // vérificateur par défaut : le créateur, s'il est au-dessus de la personne assignée
+    const r = roleOn(a);
+    if (to && !a.verifier && (r.owner || r.admin) && isAbove(a.owner || cloud.uid(), to)) { a.verifier = a.owner || cloud.uid(); logStep(a, 'verifier', { to: a.verifier }); }
+  }
+  if (op === 'verifier') { a.verifier = to || null; logStep(a, 'verifier', { to: to || null }); }
+  await db.put('actions', a);
+}
+/** Étape suivante proposée sur une carte (ou null) */
+function nextStep(a) {
+  if (a.status === 'Closed') return null;
+  if (a.status === 'To verify') return canVerify(a) ? { st: 'Closed', label: 'Approuver' } : null;
+  if (!canWork(a)) return null;
+  if (a.status === 'Open') return { st: 'In progress', label: 'En cours' };
+  return needsCheck(a) ? { st: 'To verify', label: 'À vérifier' } : { st: 'Closed', label: 'Clôturer' };
+}
+/** Changer le statut (tableau, glisser-déposer) en respectant le circuit ; true si changé */
+async function actMove(a, status, onDone) {
+  if (a.status === status) return false;
+  const wait = () => { toast(`En attente de vérification par ${personFull(a.verifier)}`); return false; };
+  if (a.status === 'To verify') {
+    if (!canVerify(a)) return wait();
+    if (status === 'Closed') { await actGo(a, 'approve'); return true; }
+    refuseSheet(a, onDone); return false;
+  }
+  if (!canWork(a)) { toast('Vous ne pouvez pas modifier cette action'); return false; }
+  if (status === 'To verify' || status === 'Closed') { await actGo(a, 'finish'); return true; }
+  if (a.status === 'Closed') await actGo(a, 'reopen');
+  if (status === 'In progress') await actGo(a, 'start');
+  return true;
+}
+function refuseSheet(a, onDone) {
+  openSheet(`<h3>Refuser</h3><p class="muted">Dites ce qui manque : ${esc(personFull(a.assignee || a.owner, 'la personne'))} verra votre commentaire et reprendra l’action.</p>
+    <label class="f" for="rf-note">Commentaire</label><textarea class="in" id="rf-note" rows="3" placeholder="ex. la barrière n’est pas encore fixée"></textarea>
+    <div style="display:grid;gap:10px;margin-top:14px"><button class="btn danger block" id="rf-go">Refuser et renvoyer</button><button class="btn block" data-close>Annuler</button></div>`,
+  (el, close) => {
+    setTimeout(() => el.querySelector('#rf-note')?.focus(), 250);
+    el.querySelector('#rf-go').onclick = async () => {
+      const note = el.querySelector('#rf-note').value.trim();
+      if (!note) { toast('Ajoutez un commentaire'); return; }
+      close(); await actGo(a, 'refuse', { note }); toast('Action renvoyée avec votre commentaire'); onDone?.();
+    };
+  });
+}
+/** Choisir une personne parmi les comptes de l'app qui ont accès au projet */
+async function personSheet({ title, hint = '', current = null, noneLabel = '', above = undefined, exclude = null, onPick }) {
+  if (navigator.onLine) await cloud.refreshDirectory().catch(() => {});
+  await loadDir();
+  const everyone = Object.entries(DIR).map(([id, p]) => ({ id, ...p }))
+    .filter(p => p.id !== exclude && (p.role === 'admin' || !Array.isArray(p.projects) || !p.projects.length || p.projects.includes(PROJECT?.id)))
+    .sort((a, b) => (above !== undefined ? levelOf(b.id) - levelOf(a.id) : 0) || (b.id === cloud.uid()) - (a.id === cloud.uid()) || natural(a.name || '', b.name || ''));
+  // vérification / approbation : uniquement les personnes au-dessus (l'admin peut forcer avec les autres)
+  const list = above === undefined ? everyone : everyone.filter(p => isAbove(p.id, above));
+  const others = above !== undefined && cloud.isAdmin() ? everyone.filter(p => p.id !== above && !isAbove(p.id, above)) : [];
+  if (above !== undefined) hint += `${hint ? '<br>' : ''}<span class="small">Seules les personnes au-dessus de <b>${esc(personFull(above, 'la personne'))}</b> (fonction ou supérieur direct) sont proposées.</span>`;
+  const row = p => `<button type="button" class="person-row ${p.id === current ? 'on' : ''}" data-pid="${esc(p.id)}" data-q="${esc([p.name, cloud.JOBS[p.job], p.company].join(' ').toLowerCase())}">
+    <span class="p-av">${initialsOf(p.name)}</span><span class="grow"><b>${esc(p.name || '—')}${p.id === cloud.uid() ? ' <span class="muted">(moi)</span>' : ''}</b><small>${esc(jobLabel(p) || 'Fonction non renseignée')}</small></span>${p.id === current ? ic('check', 20) : ''}</button>`;
+  openSheet(`<h3>${esc(title)}</h3>${hint ? `<p class="muted">${hint}</p>` : ''}
+    ${list.length > 6 ? `<input class="in" type="search" id="ps-q" placeholder="Nom, fonction, entreprise…" autocomplete="off" style="margin-bottom:10px">` : ''}
+    <div class="person-list">${list.map(row).join('') || `<div class="empty">${above !== undefined ? 'Personne au-dessus dans l’équipe.<br><span class="muted small">Réglez les fonctions et les supérieurs dans Équipe et accès.</span>' : 'Aucune personne disponible.<br><span class="muted small">La liste se charge avec une connexion internet.</span>'}</div>`}
+      ${others.length ? `<div class="person-sep">Autres personnes · choix forcé par l’admin</div>${others.map(row).join('')}` : ''}</div>
+    <div style="display:grid;gap:8px;margin-top:10px">${current && noneLabel ? `<button type="button" class="btn block" data-pid="">${esc(noneLabel)}</button>` : ''}<button class="btn block" data-close>Annuler</button></div>`,
+  (el, close) => {
+    el.querySelector('#ps-q')?.addEventListener('input', e => { const v = e.target.value.trim().toLowerCase(); el.querySelectorAll('.person-row').forEach(r => { r.hidden = !!v && !r.dataset.q.includes(v); }); });
+    el.addEventListener('click', e => { const b = e.target.closest('[data-pid]'); if (!b) return; close(); onPick(b.dataset.pid || null); });
+  });
+}
+/** Mes listes (accueil façon Oasis) : à faire, à approuver, assignés par moi, en retard */
+function myLists(acts) {
+  const u = cloud.uid(), team = teamOn();
+  const open = a => !a.deleted && a.status !== 'Closed';
+  const todo = acts.filter(a => open(a) && a.status !== 'To verify' && (!team || (a.assignee ? a.assignee === u : (!a.owner || a.owner === u))));
+  const approve = team ? acts.filter(a => open(a) && a.status === 'To verify' && (a.verifier === u || (!a.verifier && cloud.isAdmin()))) : [];
+  const assigned = team ? acts.filter(a => open(a) && a.owner === u && ((a.assignee && a.assignee !== u) || (a.status === 'To verify' && a.verifier !== u))) : [];
+  const byDue = (a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999');
+  return { todo: todo.sort(byDue), approve: approve.sort(byDue), assigned: assigned.sort(byDue), late: todo.filter(isLate).sort(byDue) };
 }
 
 // ---------- photos (commun critères / actions) ----------
@@ -497,43 +634,47 @@ function bindRegisterGrid() {
 }
 /** Accueil téléphone : l'essentiel en un coup d'œil (3 chiffres touchables) */
 function glance(acts, avgPct) {
-  const me = cloud.enabled ? cloud.uid() : null, all = !me || cloud.isAdmin();
-  const open = acts.filter(a => !a.deleted && a.status !== 'Closed' && (all || !a.owner || a.owner === me));
-  const late = open.filter(isLate).length;
+  const L = myLists(acts);
   const sc = avgPct === null ? null : Math.round(avgPct * 100);
+  const third = teamOn()
+    ? `<a href="#/" data-jump="approve" class="${L.approve.length ? 'is-due' : ''}"><b>${L.approve.length}</b><span>À approuver</span></a>`
+    : `<a href="#/stats"><b style="${sc === null ? '' : `color:${rating(avgPct).color}`}">${sc === null ? '—' : sc + '<small>%</small>'}</b><span>Score 30 j</span></a>`;
   return `<div class="glance">
-    <a href="#/actions"><b>${open.length}</b><span>À faire</span></a>
-    <a href="#/actions?late=1" class="${late ? 'is-late' : 'is-ok'}"><b>${late}</b><span>En retard</span></a>
-    <a href="#/stats"><b style="${sc === null ? '' : `color:${rating(avgPct).color}`}">${sc === null ? '—' : sc + '<small>%</small>'}</b><span>Score 30 j</span></a></div>`;
+    <a href="#/" data-jump="todo"><b>${L.todo.length}</b><span>À faire</span></a>
+    <a href="#/" data-jump="late" class="${L.late.length ? 'is-late' : 'is-ok'}"><b>${L.late.length}</b><span>En retard</span></a>
+    ${third}</div>`;
 }
 /** Accueil — « Mes éléments à faire, vérifier ou suivre » (façon Oasis) : cartes sur téléphone, tableau sur PC */
 let itemsTab = 'todo';
 const actId = a => 'ACT-' + String(a.id).replace(/[^a-z0-9]/gi, '').slice(0, 6).toUpperCase();
 function itemsTable(list, subs, prof) {
-  const who = a => esc(prof[a.owner]?.name || (a.owner && a.owner === cloud.uid() ? (cloud.myName() || 'Moi') : '') || '—');
-  return `<div class="card items-table-wrap"><table class="items-table"><thead><tr><th>ID</th><th>Ce qui doit être fait</th><th>Priorité</th><th>Échéance</th><th>Entreprise</th><th>Responsable</th><th>Initiateur</th><th>Audit lié</th></tr></thead><tbody>
-    ${list.map(a => `<tr data-href="#/action/${a.id}" tabindex="0"><td><a href="#/action/${a.id}">${actId(a)}</a></td>
+  const who = a => esc(prof[a.owner]?.name || personFull(a.owner, a.owner === cloud.uid() ? (cloud.myName() || 'Moi') : '—'));
+  const resp = a => teamOn() && a.assignee ? esc(personFull(a.assignee)) : esc(a.responsibility || '—');
+  const projName = a => esc(PROJECT && (a.projectId || DEFAULT_PROJECT) === PROJECT.id ? (PROJECT.code || PROJECT.name) : '—');
+  return `<div class="card items-table-wrap"><table class="items-table"><thead><tr><th>ID</th><th>Ce qui doit être fait</th><th>Priorité</th><th>Date cible</th><th>Entreprise</th><th>${teamOn() ? 'Assignée à' : 'Responsable'}</th>${teamOn() ? '<th>Vérificateur</th>' : ''}<th>Initiateur</th><th>Projet</th><th>Enregistrement lié</th></tr></thead><tbody>
+    ${list.map(a => `<tr data-href="#/action/${a.id}" tabindex="0"><td><a href="#/action/${a.id}">${actId(a)}</a>${a.status === 'To verify' ? '<br><span class="tv-tag">À vérifier</span>' : ''}</td>
       <td class="it-what"><b>${esc(a.corrective || a.observation || 'À compléter')}</b>${a.corrective && a.observation ? `<small>${esc(a.observation)}</small>` : ''}</td>
       <td><span class="prio-txt p-${a.priority}">${PRIO_FR[a.priority] || a.priority}</span></td>
       <td class="it-due">${a.dueDate ? dateFR(a.dueDate) : '—'}${isLate(a) ? `<br>${dueChip(a)}` : ''}</td>
       <td>${subs[a.subId] ? subChip(subs[a.subId]) : '<span class="muted">—</span>'}</td>
-      <td>${esc(a.responsibility || '—')}</td><td>${who(a)}</td>
-      <td>${a.inspectionId ? `<a href="#/insp/${a.inspectionId}">${esc(a.inspectionRef || 'Audit')}</a>` : '<span class="muted">—</span>'}</td></tr>`).join('')
-      || `<tr><td colspan="8" class="it-empty">Aucun élément</td></tr>`}</tbody></table></div>`;
+      <td>${resp(a)}</td>${teamOn() ? `<td>${a.verifier ? esc(personFull(a.verifier)) : '<span class="muted">Admin HSE</span>'}</td>` : ''}<td>${who(a)}</td><td>${projName(a)}</td>
+      <td>${a.inspectionId ? `<a href="#/insp/${a.inspectionId}">${esc(a.inspectionRef || 'Audit')}</a>` : '<span class="muted">Action libre</span>'}</td></tr>`).join('')
+      || `<tr><td colspan="10" class="it-empty">Aucun élément</td></tr>`}</tbody></table></div>`;
 }
 function myItems(acts, subs, prof = {}) {
-  const me = cloud.enabled ? cloud.uid() : null, all = !me || cloud.isAdmin();
-  const mine = acts.filter(a => !a.deleted && a.status !== 'Closed' && (all || !a.owner || a.owner === me))
-    .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'));
-  const late = mine.filter(isLate);
-  const tabs = [['todo', 'Mes actions à faire', 'À faire', mine], ['late', 'Actions en retard', 'En retard', late]];
+  const L = myLists(acts);
+  const tabs = teamOn()
+    ? [['todo', 'Mes éléments à faire', 'À faire', L.todo], ['approve', 'À approuver par moi', 'À approuver', L.approve], ['assigned', 'Assignés par moi', 'Assignés par moi', L.assigned], ['late', 'En retard', 'En retard', L.late]]
+    : [['todo', 'Mes actions à faire', 'À faire', L.todo], ['late', 'Actions en retard', 'En retard', L.late]];
   const cur = tabs.find(t => t[0] === itemsTab) || tabs[0];
-  const empty = { todo: 'Rien à faire pour l’instant 👍', late: 'Aucune action en retard 👍' }[cur[0]];
-  return `<div id="my-items"><h2 class="items-title">${all && cloud.enabled ? 'Éléments de l’équipe à faire, vérifier ou suivre' : 'Mes éléments à faire, vérifier ou suivre'}</h2>
-    <div class="seg items-seg" role="tablist">${tabs.map(([k, , l, list]) => `<button type="button" role="tab" aria-selected="${k === cur[0]}" class="${k === cur[0] ? 'on' : ''} ${k === 'late' && list.length ? 'is-late' : ''}" data-items="${k}">${l}<b>${list.length}</b></button>`).join('')}</div>
+  const empty = { todo: 'Rien à faire pour l’instant 👍', late: 'Aucune action en retard 👍', approve: 'Rien à approuver 👍', assigned: 'Vous n’avez rien assigné à quelqu’un d’autre.' }[cur[0]];
+  const more = k => `#/actions${k === 'late' ? '?late=1' : k === 'todo' ? '' : '?mine=' + k}`;
+  const pcTabs = tabs.filter(t => teamOn() ? t[0] !== 'late' : true);
+  return `<div id="my-items"><h2 class="items-title">Mes éléments</h2>
+    <div class="seg items-seg ${tabs.length > 2 ? 'four' : ''}" role="tablist">${tabs.map(([k, , l, list]) => `<button type="button" role="tab" aria-selected="${k === cur[0]}" class="${k === cur[0] ? 'on' : ''} ${k === 'late' && list.length ? 'is-late' : ''} ${k === 'approve' && list.length ? 'is-due' : ''}" data-items="${k}">${l}<b>${list.length}</b></button>`).join('')}</div>
     <div class="items-cards">${cur[3].slice(0, 6).map(a => actionCard(a, subs)).join('') || `<div class="empty">${empty}</div>`}
-    ${cur[3].length > 6 ? `<a class="btn block" href="#/actions${cur[0] === 'late' ? '?late=1' : ''}">Voir les ${cur[3].length}</a>` : ''}</div>
-    <div class="items-pc">${tabs.map(([k, title, , list]) => `<div class="items-col"><div class="section-head items-head ${k === 'late' && list.length ? 'late' : ''}"><span>${title.toUpperCase()}</span><span class="row" style="gap:12px"><span class="muted small">${list.length}</span><a class="small" href="#/actions${k === 'late' ? '?late=1' : ''}">Tout voir</a></span></div>${itemsTable(list.slice(0, 8), subs, prof)}</div>`).join('')}</div></div>`;
+    ${cur[3].length > 6 ? `<a class="btn block" href="${more(cur[0])}">Voir les ${cur[3].length}</a>` : ''}</div>
+    <div class="items-pc ${pcTabs.length > 2 ? 'three' : ''}">${pcTabs.map(([k, title, , list]) => `<div class="items-col"><div class="section-head items-head ${(k === 'late' || k === 'approve') && list.length ? 'late' : ''}"><span>${title.toUpperCase()}</span><span class="row" style="gap:12px"><span class="muted small">${list.length}</span><a class="small" href="${more(k)}">Tout voir</a></span></div>${itemsTable(list.slice(0, 8), subs, prof)}</div>`).join('')}</div></div>`;
 }
 function bindItems(acts, subs, prof) {
   view.querySelectorAll('[data-items]').forEach(b => b.onclick = () => {
@@ -593,7 +734,7 @@ function helpSheet() {
 /** Pastille rouge sur l'onglet Actions : mes actions en retard */
 async function lateBadge() {
   const me = cloud.enabled ? cloud.uid() : null;
-  const n = (await db.all('actions')).filter(a => !a.deleted && isLate(a) && (!me || cloud.isAdmin() || !a.owner || a.owner === me)).length;
+  const n = (await db.all('actions')).filter(a => !a.deleted && isLate(a) && (!me || cloud.isAdmin() || (a.assignee ? a.assignee === me : (!a.owner || a.owner === me)))).length;
   document.querySelectorAll('#tabbar a[data-tab="actions"]').forEach(t => {
     let b = t.querySelector('.tab-badge');
     if (!n) { b?.remove(); t.removeAttribute('aria-label'); return; }
@@ -720,6 +861,11 @@ async function vHome() {
   view.querySelector('[data-help]')?.addEventListener('click', () => helpSheet());
   view.querySelector('[data-idea]')?.addEventListener('click', () => helpMail('idea'));
   bindItems(acts, subs, prof);
+  view.querySelectorAll('[data-jump]').forEach(l => l.onclick = e => {
+    e.preventDefault(); itemsTab = l.dataset.jump;
+    view.querySelector('#my-items').outerHTML = myItems(acts, subs, prof); bindItems(acts, subs, prof);
+    view.querySelector('#my-items').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   if ($('#kit-in')) $('#kit-in').onchange = e => restoreFile(e.target.files[0], true);
   bindNotices();
   $('#pick-comp')?.addEventListener('click', pickProjectCompanies);
@@ -1178,10 +1324,15 @@ function dueChip(a) {
   return `<span class="due">Dans ${n} j</span>`;
 }
 function actionCard(a, subs) {
+  const team = teamOn();
+  const who = !team ? '' : a.status === 'To verify'
+    ? `<span class="act-who tv">${ic('shield', 14)} À vérifier par ${esc(personName(a.verifier) || 'l’admin')}</span>`
+    : a.assignee && a.assignee !== cloud.uid() ? `<span class="act-who">${ic('user', 14)} ${esc(personName(a.assignee))}</span>` : '';
   return `<a class="card link act-card prio-${a.priority}" href="#/action/${a.id}">
     <div class="row">${subChip(subs[a.subId])}<span class="prio-txt p-${a.priority}">${PRIO_FR[a.priority] || a.priority}</span><span class="grow"></span>${dueChip(a)}</div>
-    <div class="act-title">${esc(a.observation || 'Observation à compléter')}</div>
-    <div class="muted small ellip">${esc(actionRef(a) || 'Action libre')}${a.status === 'In progress' ? ' · <b>En cours</b>' : ''}</div></a>`;
+    <div class="act-title">${esc(a.observation || a.corrective || 'Observation à compléter')}</div>
+    ${a.refusal && a.status !== 'Closed' && a.status !== 'To verify' ? `<div class="act-refused">${ic('alert', 14)} Refusée : ${esc(a.refusal.note || '')}</div>` : ''}
+    <div class="muted small act-meta"><span class="ellip">${esc(actionRef(a) || 'Action libre')}${a.status === 'In progress' ? ' · <b>En cours</b>' : ''}</span>${who}</div></a>`;
 }
 
 // ---------- formulaire inspection (création + modification) ----------
@@ -1677,6 +1828,8 @@ async function exportPowerBI() {
     return { action_id: a.id, audit_id: a.inspectionId || '', date_audit: i ? D(i.date) : null, projet: i ? projName(i) : (projects.find(p => p.id === a.projectId)?.name || ''),
       zone: i?.zone || '', entreprise: subs[a.subId]?.name || '', hse: i ? who(i) : '', critere_ref: a.critRef || '', critere: a.critRef ? crName(a.critRef) : '',
       constat: a.observation || '', action_corrective: a.corrective || '', responsable: a.responsibility || '', priorite: a.priority || '', statut: a.status || '',
+      statut_fr: STATUS_FR[a.status || 'Open'] || '', cree_par: a.owner ? personFull(a.owner, '') : '', assignee_a: a.assignee ? personFull(a.assignee, '') : '', verificateur: a.verifier ? personFull(a.verifier, '') : '',
+      refusee: (a.history || []).some(h => h.what === 'refuse') ? 'Oui' : 'Non',
       echeance: due, cloturee_le: a.closedAt ? D(a.closedAt) : null, en_retard: late ? 'Oui' : 'Non',
       jours_de_retard: late && due ? Math.max(0, Math.round((Date.now() - due) / 864e5)) : 0, photos_avant: (a.photos || []).length, photos_apres: (a.photosAfter || []).length };
   });
@@ -1708,7 +1861,8 @@ function readySheet(file) {
 // ---------- actions ----------
 const actionFilters = { sub: '', view: 'todo', insp: '', mode: innerWidth < 760 ? 'list' : 'board' }; // téléphone : liste à onglets ; PC : tableau
 async function vActions(q) {
-  const editable = cloud.can('actions');
+  const editable = cloud.can('actions') || teamOn();
+  const mine = q.get('mine') || ''; // depuis l'accueil : « à approuver » ou « assignés par moi »
   const setHeader = () => setTop({ title: 'Actions', sub: PROJECT?.name || '', back: q.get('insp') ? '#/insp/' + q.get('insp') : null,
     actions: [{ icon: actionFilters.mode === 'board' ? 'list' : 'board', aria: actionFilters.mode === 'board' ? 'Vue liste' : 'Vue tableau', onClick: () => { actionFilters.mode = actionFilters.mode === 'board' ? 'list' : 'board'; draw(); setHeader(); } }] });
   setHeader();
@@ -1716,18 +1870,21 @@ async function vActions(q) {
   actionFilters.insp = q.get('insp') || '';
   const { subs, subList } = await maps();
   const all = await pAll('actions');
-  const match = a => (!actionFilters.sub || a.subId === actionFilters.sub) && (!actionFilters.insp || a.inspectionId === actionFilters.insp);
+  const mineSet = mine ? new Set((myLists(all)[mine] || []).map(a => a.id)) : null;
+  if (mine) { actionFilters.mode = 'list'; actionFilters.view = 'todo'; setHeader(); }
+  const match = a => (!actionFilters.sub || a.subId === actionFilters.sub) && (!actionFilters.insp || a.inspectionId === actionFilters.insp) && (!mineSet || mineSet.has(a.id));
   const views = { todo: a => a.status !== 'Closed', late: isLate, done: a => a.status === 'Closed' };
   const sorter = (a, b) => (a.dueDate || '9').localeCompare(b.dueDate || '9') || PRIOS.indexOf(a.priority) - PRIOS.indexOf(b.priority);
 
   const kcard = a => {
-    const s = subs[a.subId], next = STATUSES[STATUSES.indexOf(a.status) + 1];
+    const s = subs[a.subId], next = nextStep(a);
     return `<div class="kcard prio-${a.priority}" data-id="${a.id}">
       <a class="kcard-main" href="#/action/${a.id}">
         <span class="row" style="gap:6px"><span class="mono xs" style="--c:${esc(s?.color || '#9E9E9E')}">${esc(abbr(s?.name))}</span><span class="prio-txt p-${a.priority}">${PRIO_FR[a.priority] || ''}</span><span class="grow"></span>${dueChip(a)}</span>
         <b>${esc(a.observation || 'Observation à compléter')}</b>
         <span class="muted small ellip">${esc(actionRef(a) || 'Action libre')}</span></a>
-      ${editable && next ? `<button class="knext" data-next="${a.id}" aria-label="Passer à ${STATUS_FR[next]}">${STATUS_FR[next]} ${ic('chevron', 16)}</button>` : ''}
+      ${teamOn() && (a.assignee || a.verifier) ? `<span class="kwho">${a.assignee ? `${ic('user', 13)} ${esc(personName(a.assignee))}` : ''}${a.verifier ? `<span>${ic('shield', 13)} ${esc(personName(a.verifier))}</span>` : ''}</span>` : ''}
+      ${editable && next ? `<button class="knext" data-next="${a.id}" aria-label="Passer à ${next.label}">${next.label} ${ic('chevron', 16)}</button>` : ''}
     </div>`;
   };
 
@@ -1737,9 +1894,9 @@ async function vActions(q) {
     if (f.mode === 'board') {
       $('#abody').innerHTML = `
         ${editable ? `<p class="muted small board-hint">${matchMedia('(pointer: fine)').matches ? 'Glissez une carte vers une autre colonne pour changer son statut' : 'Appui long sur une carte puis glisser vers une autre colonne'} — ou bouton en bas de carte.</p>` : ''}
-        <div class="kanban" id="kanban">${STATUSES.map(st => {
-          const items = pool.filter(a => a.status === st).sort(sorter);
-          return `<section class="kcol" data-st="${st}"><header><i class="kdot st-${st.replace(' ', '')}"></i>${{ Open: 'Ouvertes', 'In progress': 'En cours', Closed: 'Clôturées' }[st]}<em>${items.length}</em></header>
+        <div class="kanban ${teamOn() ? 'k4' : ''}" id="kanban">${STATUSES.filter(st => teamOn() || st !== 'To verify').map(st => {
+          const items = pool.filter(a => (a.status || 'Open') === st).sort(sorter);
+          return `<section class="kcol" data-st="${st}"><header><i class="kdot st-${st.replace(' ', '')}"></i>${STATUS_COL[st]}<em>${items.length}</em></header>
             <div class="kbody">${items.map(kcard).join('') || '<div class="kempty">Aucune action</div>'}</div></section>`;
         }).join('')}</div>`;
       if (editable) enableBoardDrag($('#kanban'), moveAction);
@@ -1747,6 +1904,7 @@ async function vActions(q) {
       const list = pool.filter(views[f.view]).sort(sorter);
       $('#abody').innerHTML = `
         <div class="tabs3">${[['todo', 'À faire'], ['late', 'En retard'], ['done', 'Clôturées']].map(([k, l]) => `<button data-view="${k}" class="${f.view === k ? 'on' : ''}">${l} <em>${pool.filter(views[k]).length}</em></button>`).join('')}</div>
+        ${mine ? `<div class="card small row">${mine === 'approve' ? 'Actions à approuver par moi' : 'Actions assignées par moi'}<span class="grow"></span><a href="#/actions">Tout afficher</a></div>` : ''}
         ${list.map(a => actionCard(a, subs)).join('') || `<div class="empty">${!pool.length
           ? 'Aucune action pour l’instant.<br><span class="muted small">Elles se créent automatiquement quand un critère est noté 0, 1 ou 2 pendant un audit.</span>'
           : { todo: 'Rien à faire, tout est traité 👍', late: 'Aucune action en retard 👍', done: 'Aucune action clôturée pour l’instant.' }[f.view]}</div>`}`;
@@ -1754,10 +1912,11 @@ async function vActions(q) {
   };
   const moveAction = async (id, status) => {
     const a = all.find(x => x.id === id); if (!a || a.status === status) return;
-    a.status = status; if (status === 'Closed') a.closedAt = todayISO();
-    await db.put('actions', a); navigator.vibrate?.(20);
-    if (status === 'Closed' && !(a.photosAfter || []).length) afterPhotoSheet(async files => { a.photosAfter = await addPhotos(files); await db.put('actions', a); toast('Photo après correction ajoutée'); });
-    toast(`Action : ${STATUS_FR[status]}`); draw();
+    const was = a.status;
+    if (!await actMove(a, status, draw)) { draw(); return; }
+    navigator.vibrate?.(20);
+    if ((a.status === 'Closed' || a.status === 'To verify') && was !== 'To verify' && !(a.photosAfter || []).length) afterPhotoSheet(async files => { a.photosAfter = photoBy(a, await addPhotos(files)); await db.put('actions', a); toast('Photo après correction ajoutée'); });
+    toast(a.status === 'To verify' ? `Envoyée à ${personFull(a.verifier)} pour vérification` : `Action : ${STATUS_FR[a.status]}`); draw();
   };
   view.innerHTML = `
     <select class="in" id="f-sub" style="margin-bottom:10px"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${actionFilters.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
@@ -1767,7 +1926,7 @@ async function vActions(q) {
   view.addEventListener('click', e => {
     const v = e.target.closest('[data-view]'); if (v) { actionFilters.view = v.dataset.view; draw(); return; }
     const n = e.target.closest('[data-next]');
-    if (n) { const a = all.find(x => x.id === n.dataset.next); moveAction(a.id, STATUSES[STATUSES.indexOf(a.status) + 1]); }
+    if (n) { const a = all.find(x => x.id === n.dataset.next); const nx = nextStep(a); if (nx) moveAction(a.id, nx.st); }
   });
   $('#f-sub').onchange = e => { actionFilters.sub = e.target.value; draw(); };
 }
@@ -1888,13 +2047,52 @@ function afterPhotoSheet(onFiles) {
   (el, close) => el.querySelector('#aft-in').onchange = e => { close(); onFiles(e.target.files); });
 }
 
+/** Étapes de l'action : Ouverte → En cours → (À vérifier) → Clôturée */
+function actStepper(a) {
+  const steps = ['Open', 'In progress', ...(teamOn() ? ['To verify'] : []), 'Closed'];
+  const cur = Math.max(0, steps.indexOf(a.status || 'Open'));
+  return `<ol class="stepper" aria-label="Statut : ${STATUS_FR[a.status] || ''}">${steps.map((st, i) => `<li class="${i < cur || a.status === 'Closed' ? 'done' : i === cur ? 'cur' : ''}"><i>${i < cur || a.status === 'Closed' ? ic('check', 12) : ''}</i><span>${STATUS_FR[st]}</span></li>`).join('')}</ol>`;
+}
+function whoRow(kind, a, editable) {
+  const id = a[kind], p = DIR[id];
+  const [label, none] = { assignee: ['Assignée à', 'Personne (le créateur)'], verifier: ['Vérificateur', 'À choisir'] }[kind];
+  const inner = `<span class="p-av ${id ? '' : 'none'}">${id ? initialsOf(personFull(id)) : ic(kind === 'verifier' ? 'shield' : 'user', 18)}</span>
+    <span class="grow"><small>${label}</small><b>${id ? esc(personFull(id)) + (id === cloud.uid() ? ' <span class="muted">(moi)</span>' : '') : `<span class="muted">${none}</span>`}</b>${p && jobLabel(p) ? `<small>${esc(jobLabel(p))}</small>` : ''}</span>`;
+  return editable ? `<button type="button" class="who-row" data-who="${kind}">${inner}<span class="who-edit">${id ? 'Changer' : 'Choisir'}</span></button>` : `<div class="who-row">${inner}</div>`;
+}
+function flowButtons(a) {
+  if (a.status === 'Closed') return canWork(a) ? `<button class="btn block" data-go="reopen">Rouvrir l’action</button>` : '';
+  if (a.status === 'To verify') return canVerify(a)
+    ? `<div class="flow-2"><button class="btn danger" data-go="refuse">${ic('x', 18)} Refuser</button><button class="btn primary" data-go="approve">${ic('check', 18)} Approuver</button></div>`
+    : `<p class="flow-wait">${ic('clock', 18)}<span>En attente de vérification par <b>${esc(personFull(a.verifier, 'l’administrateur'))}</b></span></p>`;
+  if (!canWork(a)) return a.assignee ? `<p class="flow-wait">${ic('clock', 18)}<span>À traiter par <b>${esc(personFull(a.assignee))}</b></span></p>` : '';
+  const check = needsCheck(a);
+  return `<div class="flow-2 ${a.status === 'Open' ? '' : 'one'}">${a.status === 'Open' ? `<button class="btn" data-go="start">Commencer</button>` : ''}
+    <button class="btn primary" data-go="finish">${ic('check', 18)} ${check ? 'Terminé' : 'Clôturer'}</button></div>
+    ${check ? `<p class="muted small flow-hint">${a.verifier ? `${esc(personFull(a.verifier))} recevra l’action pour la vérifier.` : 'Pas encore de vérificateur : l’administrateur HSE la vérifiera.'}</p>` : ''}`;
+}
+const dtFR = iso => { try { return new Date(iso).toLocaleString('fr-BE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' ·'); } catch { return ''; } };
+function historyHTML(a) {
+  const rows = (a.history || []).map(h => {
+    const by = h.by ? personFull(h.by) : '';
+    const what = h.what === 'assigned' ? (h.to ? `Assignée à <b>${esc(personFull(h.to))}</b>` : 'Assignation retirée')
+      : h.what === 'verifier' ? (h.to ? `Vérificateur : <b>${esc(personFull(h.to))}</b>` : 'Vérification retirée')
+      : h.what === 'submit' ? `Envoyée à <b>${esc(personFull(h.to))}</b> pour vérification`
+      : `<b>${STEP_FR[h.what] || esc(h.what)}</b>`;
+    return `<li class="h-${esc(h.what)}"><span>${what}${by ? ` <span class="muted">par ${esc(by)}</span>` : ''}${h.note ? `<q>${esc(h.note)}</q>` : ''}</span><small>${dtFR(h.at)}</small></li>`;
+  }).reverse();
+  rows.push(`<li><span><b>Créée</b>${teamOn() && a.owner ? ` <span class="muted">par ${esc(personFull(a.owner))}</span>` : ''}</span><small>${a.createdAt ? dtFR(a.createdAt) : ''}</small></li>`);
+  return `<ol class="history">${rows.join('')}</ol>`;
+}
 async function vAction(id) {
   const a = await db.get('actions', id);
   if (!a || a.deleted) return vNotFound();
   const { subs, subList, plans } = await maps();
   const insp = a.inspectionId ? await db.get('inspections', a.inspectionId) : null;
   setTop({ title: 'Action corrective', sub: PRIO_FR[a.priority] ? 'Priorité ' + PRIO_FR[a.priority].toLowerCase() : '', back: true });
+  await loadDir();
   const save = debounce(() => db.put('actions', a), 300);
+  const work = canWork(a), team = teamOn();
   onCleanup(() => save.flush());
   const crit = a.critRef ? criterionOfRef(a.critRef) : null;
   view.innerHTML = `
@@ -1902,7 +2100,10 @@ async function vAction(id) {
       <div class="row wrap">${subChip(subs[a.subId])}${dueChip(a)}</div>
       <div class="act-head-title">${esc(a.observation || 'Observation à compléter')}</div>
       <div class="muted small">${crit ? `<a href="#/insp/${a.inspectionId}/t/${themeOfRef(a.critRef).ref}">${esc(actionRef(a))}</a>` : 'Action libre'}${insp ? ` · <a href="#/insp/${insp.id}">audit du ${dateFR(insp.date)}</a>` : ''}</div>
-      <div class="seg status-seg" data-seg="status" style="margin-top:12px">${STATUSES.map(s => `<button type="button" data-val="${s}" class="${a.status === s ? 'on' : ''}">${STATUS_FR[s]}</button>`).join('')}</div>
+      ${actStepper(a)}
+      ${a.refusal && a.status !== 'Closed' && a.status !== 'To verify' ? `<div class="flow-refused">${ic('alert', 18)}<span><b>Refusée par ${esc(personFull(a.refusal.by))}</b><small>${esc(a.refusal.note || '')}</small></span></div>` : ''}
+      ${team ? `<div class="who-box">${whoRow('assignee', a, work && a.status !== 'Closed' && a.status !== 'To verify')}${whoRow('verifier', a, (roleOn(a).owner || roleOn(a).admin) && work && a.status !== 'Closed' && a.status !== 'To verify')}</div>` : ''}
+      <div class="flow-btns">${flowButtons(a)}</div>
       <button class="btn block send-btn" id="a-send">${ic('share')} Envoyer à l’entreprise</button>
     </div>
 
@@ -1936,18 +2137,21 @@ async function vAction(id) {
     ${a.planId && plans[a.planId] ? `<div id="a-plan" class="pv plan-box" style="height:38vh"></div>
       <div class="plan-legend"><span><i class="lg-zone"></i>Zone auditée${insp?.zone ? ' · ' + esc(insp.zone) : ''}</span><span><i class="lg-act">!</i>Cette action</span></div>
       <button class="btn block" id="mv" style="margin-top:8px">${a.pin ? 'Déplacer l’épingle' : 'Placer l’épingle'}</button>` : '<div class="muted">Aucun plan lié</div>'}
-    <button class="btn danger block" id="del" style="margin-top:20px">${ic('trash')} Supprimer l’action</button>
+    <div class="section-head"><span>Historique</span></div>
+    <div class="card">${historyHTML(a)}</div>
+    ${roleOn(a).owner || roleOn(a).admin ? `<button class="btn danger block" id="del" style="margin-top:20px">${ic('trash')} Supprimer l’action</button>` : ''}
     <p class="muted small" style="text-align:center">Enregistrement automatique</p>`;
 
-  if (!isMine(a)) view.insertAdjacentHTML('afterbegin', `<div class="card muted small ro-note">${ic('check', 16)} Action relevée par un autre HSE — consultation seule.</div>`);
-  if (!cloud.can('actions') || !isMine(a)) { // lecture seule (droits, ou action d'un autre HSE)
+  if (!work) view.insertAdjacentHTML('afterbegin', `<div class="card muted small ro-note">${ic(canVerify(a) && a.status === 'To verify' ? 'shield' : 'check', 16)} ${canVerify(a) && a.status === 'To verify' ? 'Vous êtes vérificateur : approuvez ou refusez ci-dessous.' : roleOn(a).verifier ? `Vous vérifierez cette action quand ${esc(personFull(a.assignee || a.owner, 'la personne'))} l’aura terminée.` : 'Action d’une autre personne — consultation seule.'}</div>`);
+  if (!work) { // lecture seule (droits, ou action d'une autre personne)
     view.querySelectorAll('input, textarea, select, .seg button').forEach(el => { el.disabled = true; });
+    view.querySelectorAll('[data-who]').forEach(el => el.replaceWith(Object.assign(document.createElement('div'), { className: 'who-row', innerHTML: el.innerHTML })));
     ['#del', '#mv'].forEach(sel => view.querySelector(sel)?.remove());
     view.querySelectorAll('label.btn').forEach(el => el.remove());
   }
   const drawThumbs = async () => { $('#a-thumbs').innerHTML = await thumbsHTML(a.photos); $('#a-after-thumbs').innerHTML = await thumbsHTML(a.photosAfter); };
   drawThumbs();
-  const addAfter = async files => { const as = $('#after-sec'); if (as) as.hidden = false; toast('Compression…'); a.photosAfter = [...(a.photosAfter || []), ...await addPhotos(files)]; save.flush(); drawThumbs(); toast('Photo après correction ajoutée'); };
+  const addAfter = async files => { const as = $('#after-sec'); if (as) as.hidden = false; toast('Compression…'); a.photosAfter = [...(a.photosAfter || []), ...photoBy(a, await addPhotos(files))]; save.flush(); drawThumbs(); toast('Photo après correction ajoutée'); };
   let shareFiles = [];
   const sharePh = (await getSettings()).sharePhotos !== false;
   if (sharePh) actionFiles(a).then(f => { shareFiles = f; });
@@ -1960,17 +2164,48 @@ async function vAction(id) {
     if (e.target.dataset.k === 'subId') { a.subId = e.target.value; save.flush(); render(); return; }
     if (e.target.id === 'a-after') { await addAfter(e.target.files); e.target.value = ''; return; }
     if (e.target.id !== 'a-photo') return;
-    toast('Compression…'); a.photos = [...(a.photos || []), ...await addPhotos(e.target.files)]; save.flush(); drawThumbs(); e.target.value = '';
+    toast('Compression…'); a.photos = [...(a.photos || []), ...photoBy(a, await addPhotos(e.target.files))]; save.flush(); drawThumbs(); e.target.value = '';
     if (sharePh) actionFiles(a).then(f => { shareFiles = f; });
   });
   view.addEventListener('click', async e => {
+    // circuit : commencer, terminer, approuver, refuser, rouvrir
+    const go = e.target.closest('[data-go]');
+    if (go) {
+      save.flush();
+      const op = go.dataset.go;
+      if (op === 'refuse') { refuseSheet(a, () => render()); return; }
+      if (op === 'reopen' && !await confirmBox('Rouvrir l’action ?', 'Elle repassera dans les actions à faire.', 'Rouvrir', 'primary')) return;
+      if (op === 'finish' && teamOn() && !a.verifier && (roleOn(a).owner || roleOn(a).admin)) {
+        // clôture seulement après vérification : on choisit d'abord qui vérifie
+        personSheet({ title: 'Qui vérifie l’action ?', hint: 'L’action ne sera clôturée qu’après sa vérification.', above: a.assignee || a.owner || cloud.uid(),
+          onPick: async vid => { if (!vid) return; await actGo(a, 'verifier', { to: vid }); await actGo(a, 'finish'); toast(`Envoyée à ${personFull(vid)} pour vérification`); render(); } });
+        return;
+      }
+      await actGo(a, op); navigator.vibrate?.(20);
+      toast(a.status === 'To verify' ? `Envoyée à ${personFull(a.verifier)} pour vérification` : op === 'approve' ? 'Action approuvée et clôturée' : `Action : ${STATUS_FR[a.status]}`);
+      await render();
+      // preuve de la correction : photo « après » proposée en terminant
+      if (op === 'finish' && !(a.photosAfter || []).length) afterPhotoSheet(async files => {
+        const x = await db.get('actions', a.id); toast('Compression…');
+        x.photosAfter = [...(x.photosAfter || []), ...photoBy(x, await addPhotos(files))]; await db.put('actions', x); toast('Photo après correction ajoutée'); render();
+      });
+      return;
+    }
+    // personne assignée / vérificateur
+    const who = e.target.closest('[data-who]');
+    if (who) {
+      save.flush();
+      const k = who.dataset.who;
+      personSheet(k === 'assignee'
+        ? { title: 'Assigner l’action à…', hint: 'Cette personne la verra dans « À faire » et devra la traiter.', current: a.assignee, noneLabel: 'Ne plus assigner', onPick: async id => { await actGo(a, 'assign', { to: id }); toast(id ? `Assignée à ${personFull(id)}` : 'Assignation retirée'); render(); } }
+        : { title: 'Qui vérifie l’action ?', hint: 'Une fois l’action terminée, cette personne l’approuve ou la refuse avec un commentaire. Pas de clôture sans vérification.', current: a.verifier, above: a.assignee || a.owner || cloud.uid(), onPick: async id => { if (!id) return; await actGo(a, 'verifier', { to: id }); toast(`Vérificateur : ${personFull(id)}`); render(); } });
+      return;
+    }
     const sb = e.target.closest('[data-seg] [data-val]');
     if (sb && !sb.disabled) {
       const key = sb.closest('[data-seg]').dataset.seg;
       a[key] = sb.dataset.val;
       sb.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === sb));
-      if (key === 'status') { const as = $('#after-sec'); if (as) as.hidden = a.status !== 'Closed' && !(a.photosAfter || []).length; }
-      if (key === 'status' && a.status === 'Closed') { a.closedAt = todayISO(); if (!(a.photosAfter || []).length && cloud.can('actions')) afterPhotoSheet(addAfter); }
       save.flush();
       const head = view.querySelector('.act-head');
       head.className = 'card act-head prio-' + a.priority;
@@ -1983,7 +2218,7 @@ async function vAction(id) {
       save.flush(); drawThumbs(); if (sharePh) actionFiles(a).then(f => { shareFiles = f; }); db.deleteBlob(old).catch(() => {});
     });
   });
-  const readOnly = !cloud.can('actions') || !isMine(a);
+  const readOnly = !work;
   // après suppression : retour à la liste des actions (history.back() ne faisait rien quand l'action
   // avait été ouverte directement, l'écran restait sur l'action supprimée)
   if ($('#del')) $('#del').onclick = async () => { if (await confirmBox('Supprimer cette action ?', 'Elle disparaîtra de la liste et des rapports.', 'Supprimer')) { await db.remove('actions', id); toast('Action supprimée'); location.replace('#/actions'); } };
@@ -2854,6 +3089,22 @@ function passwordSheet() {
     };
   });
 }
+/** Fonction et entreprise : servent à choisir qui traite, vérifie ou approuve (actions, permis…) */
+function jobForm(state, companies = []) {
+  return `<label class="f" for="a-job" style="margin-top:0">Fonction</label>
+    <select class="in" id="a-job"><option value="">— Choisir —</option>${Object.entries(cloud.JOBS).map(([k, l]) => `<option value="${k}" ${state.job === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    <label class="f" for="a-comp">Entreprise</label>
+    <input class="in" id="a-comp" list="comp-list" value="${esc(state.company || '')}" placeholder="ex. JDN-Besix, client, Alphascaff…" autocomplete="off">
+    <datalist id="comp-list">${[...new Set(companies.filter(Boolean))].sort(natural).map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
+}
+function bindJobForm(state, onChange) {
+  $('#a-job').onchange = e => { state.job = e.target.value; onChange(); };
+  $('#a-comp').oninput = e => { state.company = e.target.value; onChange(); };
+}
+async function companyNames() {
+  const [{ allSubs }, dir] = await Promise.all([maps(), cloud.directory().catch(() => ({}))]);
+  return ['JDN-Besix', ...allSubs.map(x => x.name), ...Object.values(dir).map(p => p.company)];
+}
 function accessForm(state, projects) {
   return `
     <label class="f">Rôle</label>
@@ -2891,6 +3142,7 @@ async function vTeam() {
   const initials = n => esc((n || '?').split(/[\s.@]+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase());
   view.innerHTML = `
     <a class="btn primary big" href="#/invite">${ic('plus')} Inviter une personne</a>
+    <a class="card link levels-link" href="#/levels"><span class="help-ic" style="--mc:#4C2FA8">${ic('shield', 22)}</span><span class="grow"><b>Hiérarchie d’approbation</b><small class="muted">Qui est au-dessus de qui pour vérifier et approuver</small></span>${ic('chevron', 18)}</a>
     <div class="section-head"><span>Membres</span><span class="muted small">${t.profiles.length}</span></div>
     ${t.profiles.map(p => {
       const mine = insps.filter(i => i.owner === p.id);
@@ -2898,6 +3150,7 @@ async function vTeam() {
       return `<a class="card link member-card ${p.active ? '' : 'off'}" href="#/member/${p.id}">
         <span class="avatar ${p.role === 'admin' ? 'admin' : ''}">${initials(p.name || p.email)}</span>
         <span class="grow"><b>${esc(p.name || p.email)}</b>${p.role === 'admin' ? ' <span class="chip role">Admin</span>' : ''}${p.active ? '' : ' <span class="chip role danger-chip">Bloqué</span>'}
+          ${p.job || p.company ? `<span class="small ellip member-job">${esc(jobLabel(p))}</span>` : ''}
           <span class="muted small ellip">${esc(permSummary(p))}</span>
           <span class="member-meta">${mine.length} audit${mine.length > 1 ? 's' : ''}${last ? ' · dernier ' + dateFR(last.date) : ''} · ${esc(projSummary(p.projects, projects))}</span></span>
         ${ic('chevron')}</a>`;
@@ -2916,24 +3169,58 @@ async function vTeam() {
   });
 }
 
+/** Hiérarchie d'approbation du projet : un niveau par fonction (plus haut = peut approuver les niveaux en dessous) */
+async function vLevels() {
+  if (!cloud.isAdmin()) return vNotFound();
+  setTop({ title: 'Hiérarchie d’approbation', sub: PROJECT?.name || '', back: '#/team' });
+  const p = await db.get('projects', PROJECT.id);
+  const lv = levelsOf(p);
+  const people = Object.entries(DIR);
+  const draw = () => {
+    const rows = Object.entries(cloud.JOBS).sort((a, b) => lv[b[0]] - lv[a[0]] || natural(a[1], b[1]));
+    view.innerHTML = `
+      <p class="muted" style="margin:4px 4px 14px">Une personne peut vérifier ou approuver le travail des fonctions <b>en dessous</b> d’elle. Le supérieur direct (N+1), réglé sur la fiche de chaque personne, le peut toujours aussi.</p>
+      <div class="card levels">${rows.map(([k, l]) => {
+        const n = people.filter(([, x]) => x.job === k).length;
+        return `<div class="lv-row"><span class="lv-n" style="--lv:${lv[k]}">${lv[k]}</span><span class="grow"><b>${esc(l)}</b><small>${n} personne${n > 1 ? 's' : ''}</small></span>
+          <span class="lv-step"><button type="button" class="icon-btn" data-k="${k}" data-d="-1" aria-label="Descendre" ${lv[k] <= 1 ? 'disabled' : ''}>${ic('minus', 18)}</button><button type="button" class="icon-btn" data-k="${k}" data-d="1" aria-label="Monter" ${lv[k] >= 9 ? 'disabled' : ''}>${ic('plus', 18)}</button></span></div>`;
+      }).join('')}</div>
+      <p class="muted small" style="text-align:center">Même chiffre = même niveau : ces personnes ne se vérifient pas entre elles.<br>Les administrateurs peuvent toujours approuver.</p>
+      <button class="btn block" id="lv-reset">Revenir aux niveaux par défaut</button>`;
+  };
+  const save = async () => { p.levels = { ...lv }; await db.put('projects', p); PROJECT.levels = p.levels; };
+  draw();
+  view.addEventListener('click', async e => {
+    const b = e.target.closest('[data-k]');
+    if (b) { lv[b.dataset.k] = Math.min(9, Math.max(1, lv[b.dataset.k] + +b.dataset.d)); await save(); draw(); return; }
+    if (e.target.closest('#lv-reset') && await confirmBox('Revenir aux niveaux par défaut ?', '', 'Rétablir', 'primary')) { Object.assign(lv, DEFAULT_LEVELS); await save(); draw(); toast('Niveaux par défaut rétablis'); }
+  });
+}
 async function vInvite() {
   if (!cloud.isAdmin()) return vNotFound();
   setTop({ title: 'Inviter une personne', back: '#/team' });
   const projects = await db.all('projects');
-  const state = { role: 'inspector', perms: { audit: true, details: false, export: true, actions: true }, projects: null };
+  const state = { role: 'inspector', perms: { audit: true, details: false, export: true, actions: true }, projects: null, job: '', company: '', manager: null };
   view.innerHTML = `
     <div class="card">
       <label class="f" style="margin-top:0">Nom et prénom</label><input class="in" id="t-name" autocomplete="off" placeholder="ex. Jan Peeters">
       <label class="f">Email</label><input class="in" id="t-mail" type="email" inputmode="email" autocomplete="off" placeholder="prenom.nom@…">
     </div>
+    <div class="card">${jobForm(state, await companyNames())}
+      <label class="f">Supérieur direct (N+1)</label>
+      <div class="who-box" style="margin-top:0" id="i-mgr-box"></div></div>
     <div class="card">${accessForm(state, projects)}</div>
     <button class="btn primary big" id="t-go">${ic('share')} Créer l’invitation et envoyer le lien</button>`;
-  bindAccessForm(state, () => {});
+  bindAccessForm(state, () => {}); bindJobForm(state, () => {});
+  const drawMgr = () => { $('#i-mgr-box').innerHTML = `<button type="button" class="who-row" id="i-mgr"><span class="p-av ${state.manager ? '' : 'none'}">${state.manager ? initialsOf(personFull(state.manager)) : ic('user', 18)}</span>
+    <span class="grow"><b>${state.manager ? esc(personFull(state.manager)) : '<span class="muted">Aucun</span>'}</b><small>${state.manager ? esc(jobLabel(DIR[state.manager])) : 'Pourra vérifier ce que fait cette personne'}</small></span><span class="who-edit">${state.manager ? 'Changer' : 'Choisir'}</span></button>`;
+    $('#i-mgr').onclick = () => personSheet({ title: 'Supérieur direct (N+1)', current: state.manager, noneLabel: 'Aucun supérieur direct', onPick: id => { state.manager = id; drawMgr(); } }); };
+  drawMgr();
   $('#t-go').onclick = async () => {
     const mail = $('#t-mail').value.trim(), name = $('#t-name').value.trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return toast('Adresse email invalide');
     try {
-      await cloud.invite(mail, name, state.role, state.role === 'admin' ? null : state.perms, state.role === 'admin' ? null : state.projects);
+      await cloud.invite(mail, name, state.role, state.role === 'admin' ? null : state.perms, state.role === 'admin' ? null : state.projects, state.job, state.company, state.manager);
       history.replaceState(null, '', '#/team'); render();
       shareInvite(mail.toLowerCase(), name);
     } catch (e) { toast(e.message, 4000); }
@@ -2948,18 +3235,34 @@ async function vMember(id) {
   const [projects, insps] = await Promise.all([db.all('projects'), db.all('inspections')]);
   setTop({ title: p.name || p.email, sub: p.email, back: '#/team' });
   const mine = insps.filter(i => i.owner === id);
-  const state = { role: p.role, perms: { audit: true, details: true, export: true, actions: true, ...(p.perms || {}) }, projects: p.projects };
+  const state = { role: p.role, perms: { audit: true, details: true, export: true, actions: true, ...(p.perms || {}) }, projects: p.projects, job: p.job || '', company: p.company || '' };
   view.innerHTML = `
     <div class="kpi-row">
       <div><b>${mine.length}</b><span>Audits</span></div>
       <div><b>${mine.length ? Math.round(mine.map(i => overallScore(i.scores, i.bonus, i.penalty).pct).filter(x => x !== null).reduce((a, b, _, arr) => a + b / arr.length, 0) * 100) + '%' : '—'}</b><span>Score moyen</span></div>
       <div><b>${mine[0] ? dateFR(mine.sort((a, b) => b.date.localeCompare(a.date))[0].date).slice(0, 5) : '—'}</b><span>Dernier audit</span></div>
     </div>
+    <div class="card">${jobForm(state, await companyNames())}
+      <label class="f">Supérieur direct (N+1)</label>
+      <div class="who-box" style="margin-top:0"><button type="button" class="who-row" id="m-mgr"><span class="p-av ${p.manager ? '' : 'none'}">${p.manager ? initialsOf(personFull(p.manager)) : ic('user', 18)}</span>
+        <span class="grow"><b>${p.manager ? esc(personFull(p.manager)) : '<span class="muted">Aucun</span>'}</b><small>${p.manager ? esc(jobLabel(DIR[p.manager])) : 'Il pourra vérifier ce que fait cette personne'}</small></span><span class="who-edit">${p.manager ? 'Changer' : 'Choisir'}</span></button></div>
+      <p class="muted small" style="margin:8px 2px 0">Peuvent vérifier ou approuver le travail de ${esc((p.name || p.email).split(' ')[0])} : son N+1 et les fonctions plus hautes. <a href="#/levels">Hiérarchie d’approbation</a></p>
+    </div>
     ${p.id === cloud.uid() ? '<div class="card small">C’est votre compte : vos droits d’administrateur ne peuvent pas être modifiés ici.</div>' : `
     <div class="card">${accessForm(state, projects)}</div>
     <p class="muted small" style="text-align:center">Enregistrement automatique · effet à la prochaine ouverture de l’app</p>
     ${p.role === 'admin' ? '' : `<button class="btn block" id="m-pw" style="margin-bottom:10px">${ic('lock')} Mot de passe oublié → en créer un provisoire</button>`}
     <button class="btn block ${p.active ? 'danger' : 'primary'}" id="m-act">${p.active ? 'Bloquer l’accès' : 'Réactiver l’accès'}</button>`}`;
+  const saveJob = debounce(async () => {
+    try { await cloud.setAccess(id, { job: state.job, company: state.company }); await cloud.refreshDirectory().catch(() => {}); toast('Fonction mise à jour'); } catch (e) { toast(e.message, 4000); }
+  }, 700);
+  onCleanup(() => pendingSaves.has(saveJob) && saveJob.flush());
+  bindJobForm(state, saveJob);
+  $('#m-mgr').onclick = () => personSheet({ title: `Supérieur direct de ${p.name || p.email}`, current: p.manager, exclude: id, noneLabel: 'Aucun supérieur direct',
+    onPick: async mid => {
+      if (mid && managersOf(mid).includes(id)) { toast('Impossible : cette personne est déjà sous ' + (p.name || p.email), 3500); return; }
+      try { await cloud.setAccess(id, { manager: mid }); await cloud.refreshDirectory().catch(() => {}); toast(mid ? `N+1 : ${personFull(mid)}` : 'Supérieur retiré'); render(); } catch (e) { toast(e.message, 4000); }
+    } });
   if (p.id === cloud.uid()) return;
   const save = debounce(async () => {
     try { await cloud.setAccess(id, { role: state.role, perms: state.perms, projects: state.projects }); toast('Accès mis à jour'); } catch (e) { toast(e.message, 4000); }
@@ -3055,8 +3358,8 @@ async function vStats() {
   // activité : audits par semaine (8 dernières)
   const weeks = [...Array(8)].map((_, k) => { const end = todayISO(-7 * k), start = todayISO(-7 * k - 6); return { start, end, n: allInsps.filter(i => scope(i) && i.date >= start && i.date <= end).length }; }).reverse();
   const maxW = Math.max(1, ...weeks.map(w => w.n));
-  const st = { Open: acts.filter(a => a.status === 'Open').length, 'In progress': acts.filter(a => a.status === 'In progress').length, Closed: acts.filter(a => a.status === 'Closed').length };
-  const tot = Math.max(1, st.Open + st['In progress'] + st.Closed);
+  const st = Object.fromEntries(STATUSES.map(k => [k, acts.filter(a => (a.status || 'Open') === k).length]));
+  const tot = Math.max(1, Object.values(st).reduce((x, y) => x + y, 0));
 
   view.innerHTML = `
     <div class="tabs3 four">${[[7, '7 j'], [30, '30 j'], [90, '3 mois'], [0, 'Tout']].map(([v, l]) => `<button data-per="${v}" class="${statsF.period === v ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -3088,7 +3391,7 @@ async function vStats() {
     <div class="section-head"><span>Actions</span><span class="muted small">${acts.length} au total</span></div>
     <div class="card">
       <div class="stack">${STATUSES.map(k => st[k] ? `<i class="st-${k.replace(' ', '')}" style="width:${st[k] / tot * 100}%"></i>` : '').join('')}</div>
-      <div class="stack-legend">${STATUSES.map(k => `<span><i class="kdot st-${k.replace(' ', '')}"></i>${{ Open: 'Ouvertes', 'In progress': 'En cours', Closed: 'Clôturées' }[k]} <b>${st[k]}</b></span>`).join('')}</div>
+      <div class="stack-legend">${STATUSES.filter(k => k !== 'To verify' || st[k]).map(k => `<span><i class="kdot st-${k.replace(' ', '')}"></i>${STATUS_COL[k]} <b>${st[k]}</b></span>`).join('')}</div>
       <div class="stack-legend">${PRIOS.map(p => `<span class="prio-txt p-${p}">${PRIO_FR[p]} <b>${open.filter(a => a.priority === p).length}</b></span>`).join('')}<span class="muted small">(ouvertes)</span></div>
     </div>
 
@@ -3236,6 +3539,7 @@ const routes = [
   [/^\/team$/, vTeam, 'home'],
   [/^\/invite$/, vInvite, 'home'],
   [/^\/member\/([^/]+)$/, vMember, 'home'],
+  [/^\/levels$/, vLevels, 'home'],
 ];
 
 let renderSeq = 0;
@@ -3261,7 +3565,7 @@ async function render() {
   cleanups.forEach(f => { try { f(); } catch { /* ignore */ } }); cleanups = [];
   document.querySelectorAll('.sheet-bg, .kghost, .pviewer, .annot').forEach(s => s.remove());
   if (PROJECT) await loadProject(); // projet actif relu à chaque écran (entreprises cochées, nom, plans…)
-  await applyBrand(); drawSideFoot();
+  await applyBrand(); drawSideFoot(); await loadDir();
   // nouveau nœud pour supprimer les écouteurs de l'écran précédent
   const fresh = view.cloneNode(false); view.replaceWith(fresh); view = fresh;
   fresh.className = ''; // chaque écran repart d'une mise en page neutre (sinon le mode « plan » restait actif)

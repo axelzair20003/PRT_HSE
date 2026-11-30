@@ -444,3 +444,108 @@ label.f { font-weight: 500; font-size: 14px; color: var(--muted); }
 .glance a.is-ok b { color: #2E7D32; }
 @media (max-width: 1023px) { .v-home .pulse { display: none; } }
 @media (min-width: 1024px) { .glance { display: none; } }
+
+/* =========================================================================
+   v4.5 — circuit commun : assigner → traiter → vérifier → clôturer
+   ========================================================================= */
+/* étapes du statut */
+.stepper { list-style: none; display: flex; margin: 14px 0 4px; padding: 0; counter-reset: s; }
+.stepper li { flex: 1; position: relative; display: grid; justify-items: center; gap: 5px; text-align: center; font-size: 12.5px; font-weight: 600; color: var(--muted); min-width: 0; }
+.stepper li::before { content: ''; position: absolute; top: 10px; right: 50%; width: 100%; height: 2px; background: var(--line-2); z-index: 0; }
+.stepper li:first-child::before { display: none; }
+.stepper li.done::before, .stepper li.cur::before { background: var(--brand-2); }
+.stepper i { position: relative; z-index: 1; width: 22px; height: 22px; border-radius: 50%; background: var(--surface); box-shadow: inset 0 0 0 2px var(--line-2); display: grid; place-items: center; color: #fff; }
+.stepper li.done i { background: var(--brand-2); box-shadow: none; }
+.stepper li.cur i { box-shadow: inset 0 0 0 2px var(--brand-2), 0 0 0 4px color-mix(in srgb, var(--brand-2) 18%, transparent); }
+.stepper li.cur i::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--brand-2); }
+.stepper li.cur span { color: var(--ink); }
+.stepper span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+/* qui fait, qui vérifie */
+.who-box { display: grid; gap: 0; margin-top: 12px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.who-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; min-height: 60px; width: 100%; background: transparent; border: 0; text-align: left; color: var(--ink); font: inherit; }
+.who-row + .who-row { border-top: 1px solid var(--line); }
+button.who-row { cursor: pointer; }
+button.who-row:active { background: var(--surface-2); }
+.who-row .grow { display: grid; min-width: 0; }
+.who-row small { font-size: 12.5px; color: var(--muted); line-height: 1.3; }
+.who-row .grow > small:first-child { text-transform: uppercase; letter-spacing: .05em; font-weight: 600; font-size: 11.5px; }
+.who-row b { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who-row b .muted { font-weight: 500; }
+.who-edit { font-size: 14px; font-weight: 600; color: var(--brand-2); padding: 6px 2px 6px 8px; }
+.p-av { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: #fff; font-size: 14px; font-weight: 600; letter-spacing: .02em; }
+.p-av.none { background: var(--surface-2); color: var(--muted); box-shadow: inset 0 0 0 1.5px dashed var(--line-2); }
+
+/* boutons du circuit */
+.flow-btns { margin-top: 12px; }
+.flow-btns:empty { display: none; }
+.flow-2 { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+.flow-2.one { grid-template-columns: 1fr; }
+.flow-2 .btn { min-height: 52px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; }
+.flow-2 .btn.danger { min-width: 128px; }
+.flow-hint { margin: 8px 2px 0; text-align: center; }
+.flow-wait { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, #6A4BC4 9%, var(--surface)); color: var(--ink); font-size: 15px; }
+.flow-wait svg { color: #6A4BC4; flex: none; }
+.flow-refused { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 11px 13px; border-radius: 12px; background: color-mix(in srgb, var(--danger) 9%, var(--surface)); color: var(--danger); }
+.flow-refused svg { flex: none; margin-top: 2px; }
+.flow-refused span { display: grid; gap: 2px; }
+.flow-refused small { color: var(--ink); font-size: 14.5px; }
+
+/* historique */
+.history { list-style: none; margin: 0; padding: 0 0 0 18px; position: relative; }
+.history::before { content: ''; position: absolute; left: 4px; top: 8px; bottom: 8px; width: 2px; background: var(--line); }
+.history li { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 7px 0; font-size: 14.5px; }
+.history li::before { content: ''; position: absolute; left: -18px; top: 13px; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); box-shadow: inset 0 0 0 2px var(--line-2); }
+.history li.h-approve::before, .history li.h-close::before { background: #2E7D32; box-shadow: none; }
+.history li.h-refuse::before { background: var(--danger); box-shadow: none; }
+.history li.h-submit::before { background: #6A4BC4; box-shadow: none; }
+.history li small { color: var(--muted); font-size: 12.5px; white-space: nowrap; padding-top: 2px; }
+.history q { display: block; margin-top: 3px; color: var(--muted); font-style: italic; quotes: '« ' ' »'; }
+
+/* choisir une personne */
+.person-list { display: grid; gap: 6px; max-height: 52vh; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+.person-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 12px; border-radius: 14px; border: 0; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); text-align: left; font: inherit; color: var(--ink); }
+.person-row .grow { display: grid; min-width: 0; }
+.person-row b { font-weight: 600; }
+.person-row small { color: var(--muted); font-size: 13px; }
+.person-row.on { box-shadow: inset 0 0 0 2px var(--brand-2); }
+.person-row.on svg { color: var(--brand-2); }
+.person-row:active { transform: scale(.985); }
+.person-row[hidden] { display: none; }
+
+/* cartes d'action : qui, refus, à vérifier */
+.act-meta { display: flex; align-items: center; gap: 10px; }
+.act-meta .ellip { min-width: 0; flex: 1; }
+.act-who { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 99px; background: var(--surface-2); color: var(--ink); font-size: 12.5px; font-weight: 600; max-width: 55%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.act-who.tv { background: color-mix(in srgb, #6A4BC4 12%, var(--surface)); color: #4C2FA8; }
+:root[data-theme="dark"] .act-who.tv { color: #C9B8FF; }
+.act-refused { display: flex; align-items: center; gap: 6px; margin: 2px 0 6px; color: var(--danger); font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-tag { display: inline-block; margin-top: 3px; padding: 1px 7px; border-radius: 6px; background: color-mix(in srgb, #6A4BC4 12%, var(--surface)); color: #4C2FA8; font-size: 12px; font-weight: 600; }
+.st-Toverify { background: #6A4BC4; }
+.kwho { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: -2px 12px 8px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.kwho svg { vertical-align: -2px; }
+.kwho span { display: inline-flex; align-items: center; gap: 3px; }
+
+/* accueil : 4 onglets sur 2 lignes */
+@media (max-width: 1023px) { .items-seg.four { display: grid; grid-template-columns: 1fr 1fr; } }
+.items-seg button.is-due:not(.on) b { background: #6A4BC4; color: #fff; }
+.glance a.is-due { background: #4C2FA8; box-shadow: 0 4px 14px rgba(76,47,168,.28); }
+.glance a.is-due b, .glance a.is-due span { color: #fff; }
+
+/* équipe : fonction sous le nom */
+.member-job { display: block; color: var(--brand-2); font-weight: 600; }
+
+/* hiérarchie d'approbation */
+.person-sep { margin: 10px 4px 2px; font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.levels-link { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.levels-link .grow { display: grid; }
+.levels { padding: 4px 0; }
+.lv-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+.lv-row + .lv-row { border-top: 1px solid var(--line); }
+.lv-row .grow { display: grid; min-width: 0; }
+.lv-row small { color: var(--muted); font-size: 13px; }
+.lv-n { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, #4C2FA8 calc(30% + var(--lv) * 8%), #9AA6B8); }
+.lv-step { display: flex; gap: 6px; }
+.lv-step .icon-btn { width: 44px; height: 44px; border-radius: 12px; background: var(--surface-2); color: var(--brand); border: 0; display: grid; place-items: center; }
+.lv-step .icon-btn:disabled { opacity: .35; }
