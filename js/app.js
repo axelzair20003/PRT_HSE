@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.4.3';
+export const APP_VERSION = '4.4.4';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -3371,25 +3371,41 @@ new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
   await startApp();
 })();
 
-/** Mise à jour : la nouvelle version se télécharge en arrière-plan, puis un bandeau propose de l'activer en un toucher */
+/** Mise à jour automatique : la nouvelle version se télécharge en arrière-plan et s'installe toute seule
+ *  à un moment sans risque (au démarrage, sur un écran de consultation, ou quand l'app passe en arrière-plan) */
 function watchUpdates() {
-  let asked = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (asked) location.reload(); });
-  const offer = w => {
-    if (!w || !navigator.serviceWorker.controller || document.querySelector('.upd-bar')) return;
-    const bar = document.createElement('div');
-    bar.className = 'upd-bar';
-    bar.innerHTML = `<span>${ic('download', 20)}<b>Nouvelle version disponible</b></span><button class="btn primary small-btn">Mettre à jour</button>`;
-    bar.querySelector('button').onclick = () => { asked = true; [...pendingSaves].forEach(d => d.flush()); bar.querySelector('button').textContent = 'Mise à jour…'; w.postMessage('skipWaiting'); };
-    document.body.appendChild(bar);
+  let applying = false, waiting = null;
+  const busy = () => {
+    const h = location.hash;
+    return /\/t\/|\/edit|\/start|\/action\/|\/sub\/|\/project\/|\/plan\/|invite|member|\/sum/.test(h)
+      || !!document.querySelector('.sheet') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
   };
+  const apply = () => {
+    if (!waiting || applying) return;
+    applying = true;
+    [...pendingSaves].forEach(d => d.flush());
+    try { sessionStorage.setItem('justUpdated', '1'); } catch { /* stockage indisponible */ }
+    waiting.postMessage('skipWaiting');
+  };
+  const tryApply = () => { if (waiting && (document.hidden || !busy())) apply(); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (applying) location.reload(); });
+  const got = (w, atStart) => {
+    if (!w || !navigator.serviceWorker.controller) return;
+    waiting = w;
+    if (atStart) apply(); else tryApply();
+  };
+  window.addEventListener('hashchange', () => setTimeout(tryApply, 400));
+  document.addEventListener('visibilitychange', tryApply);
   navigator.serviceWorker.register('sw.js').then(reg => {
-    offer(reg.waiting);
-    reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); }); });
-    // vérifie s'il y a du neuf quand on revient dans l'app (au plus une fois par minute)
+    got(reg.waiting, true);
+    reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') got(w, false); }); });
+    // vérifie s'il y a du neuf au retour dans l'app (au plus une fois par minute) et toutes les 30 minutes
     let last = Date.now();
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 60000) { last = Date.now(); reg.update().catch(() => {}); } });
+    const check = () => { if (Date.now() - last > 60000) { last = Date.now(); reg.update().catch(() => {}); } };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    setInterval(check, 30 * 60000);
   }).catch(e => console.warn('SW', e));
+  try { if (sessionStorage.getItem('justUpdated')) { sessionStorage.removeItem('justUpdated'); setTimeout(() => toast(`App mise à jour · version ${APP_VERSION}`), 1200); } } catch { /* rien */ }
 }
 
 async function startApp() {
