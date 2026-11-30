@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.11.0';
+export const APP_VERSION = '4.12.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -624,7 +624,8 @@ const modReady = m => !!(m.href || m.run) && (!m.perm || cloud.can(m.perm));
 function registerGrid() {
   return `<div class="section-head"><span>Que voulez-vous enregistrer ?</span></div>
     <div class="reg-grid">${MODULES.map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
-      <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-txt"><span class="reg-l">${esc(m.label)}</span></span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}</div>`;
+      <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-txt"><span class="reg-l">${esc(m.label)}</span></span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}</div>
+    <div class="reg-links"><a href="#/kb">${ic('file', 20)}<span>Knowledge base</span>${ic('chevron', 16)}</a><a href="#/metrics">${ic('chart', 20)}<span>Metrics HSE</span>${ic('chevron', 16)}</a></div>`;
 }
 function bindRegisterGrid() {
   view.querySelectorAll('[data-mod]').forEach(b => b.onclick = () => {
@@ -850,6 +851,7 @@ async function vHome() {
     ${await homeIncidents(subs)}
     ${await homePermits(subs)}
     ${await homeMetrics()}
+    ${await homeKb()}
     ${registerGrid()}
     ${insps.length ? pulseCard(insps, month, avgPct, late.length, openActs) : ''}
     ${teamCard}
@@ -2399,9 +2401,7 @@ async function vObs(id) {
     </div>` : ''}
     <div class="section-head"><span>Lieu</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
     <div class="card">
-      <label class="f" style="margin-top:0" for="o-zone">Zone</label><input class="in" id="o-zone" data-k="zone" value="${esc(o.zone || '')}" autocomplete="off" placeholder="ex. B3, niveau +1">
-      ${planId ? `<div id="o-plan" class="pv plan-box" style="height:34vh;margin-top:12px"></div>
-        <button class="btn block" id="o-mv" style="margin-top:8px">${o.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'}</button>` : ''}
+      ${placeHTML('o', o, plans[planId], { edit })}
     </div>
     <div class="section-head"><span>Suivi</span><span class="muted small">${acts.length || ''}</span></div>
     ${acts.map(a => actionCard(a, subs)).join('')}
@@ -2416,7 +2416,6 @@ async function vObs(id) {
   }
   const drawThumbs = async () => { $('#o-thumbs').innerHTML = await thumbsHTML(o.photos); };
   drawThumbs();
-  if (edit) zonePicker($('#o-zone'), plans[planId]);
   view.addEventListener('input', e => { const k = e.target.dataset.k; if (!k || k === 'subId') return; o[k] = e.target.value; save(); });
   view.addEventListener('change', async e => {
     if (e.target.dataset.k === 'subId') { o.subId = e.target.value || null; save.flush(); return; }
@@ -2455,17 +2454,7 @@ async function vObs(id) {
     if (!await confirmBox('Supprimer cette observation ?', acts.length ? 'Les actions créées depuis cette observation sont conservées.' : '', 'Supprimer')) return;
     await db.remove('observations', id); toast('Observation supprimée'); location.replace('#/observations');
   });
-  if (planId) {
-    let moving = false;
-    const pins = () => o.pin && (o.planId || planId) === planId ? [{ id: 'o', ...o.pin, color: OBS_TYPES[o.type]?.c || '#607D8B', label: OBS_TYPES[o.type]?.ab || 'OBS', ghost: moving }] : [];
-    const pv = createPlanViewer($('#o-plan'), {
-      imageURL: await db.blobURL(plans[planId].blobId), pins: pins(), focus: o.pin,
-      areas: (plans[planId].zones || []).filter(z => o.zone && z.name === o.zone).map(z => ({ id: 'z', pts: z.pts, kind: 'area', color: '#1A56A8' })),
-      onTap: (x, y) => { if (!moving) return; o.pin = { x, y }; o.planId = planId; moving = false; $('#o-mv').textContent = 'Déplacer l’épingle'; $('#o-mv').classList.remove('primary'); pv.setPins(pins()); save.flush(); toast('Épingle placée'); },
-    });
-    onCleanup(() => pv.destroy());
-    $('#o-mv')?.addEventListener('click', e => { moving = !moving; e.target.textContent = moving ? 'Touchez l’emplacement sur le plan…' : (o.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'); e.target.classList.toggle('primary', moving); pv.setPins(pins()); });
-  }
+  await bindPlace('o', o, plans[planId], { edit, color: OBS_TYPES[o.type]?.c || '#607D8B', label: OBS_TYPES[o.type]?.ab || 'OBS', onChange: fl => fl ? save.flush() : save() });
 }
 
 // ---------- incidents (modèle Oasis : Validate → Investigation → Closed, ou Cancelled) ----------
@@ -2615,8 +2604,7 @@ async function vIncident(id) {
     </div>
     <div class="section-head"><span>Lieu</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
     <div class="card">
-      <label class="f" style="margin-top:0" for="i-zone">Zone</label><input class="in" id="i-zone" data-k="zone" value="${esc(i.zone || '')}" autocomplete="off" placeholder="ex. B3, UTI 13">
-      ${planId ? `<div id="i-plan" class="pv plan-box" style="height:30vh;margin-top:12px"></div><button class="btn block" id="i-mv" style="margin-top:8px">${i.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'}</button>` : ''}
+      ${placeHTML('i', i, plans[planId], { edit: declEdit, ph: 'ex. B3, UTI 13', h: 30 })}
     </div>
     <div class="section-head"><span>Personnes</span></div>
     <div class="card who-box" style="padding:0">
@@ -2676,15 +2664,7 @@ async function vIncident(id) {
     if (!declEdit) body.querySelectorAll('[data-k], .inc-types button, .sev-seg button, .yn button').forEach(el => { el.disabled = true; });
     if (!declEdit) body.querySelectorAll('label.btn, #i-mv').forEach(el => el.remove());
     if ($('#i-thumbs')) $('#i-thumbs').innerHTML = await thumbsHTML(i.photos);
-    if ($('#i-zone') && declEdit) zonePicker($('#i-zone'), plans[planId]);
-    if ($('#i-plan')) {
-      let moving = false;
-      const pins = () => i.pin ? [{ id: 'i', ...i.pin, color: '#C62828', label: '!', ghost: moving }] : [];
-      const pv = createPlanViewer($('#i-plan'), { imageURL: await db.blobURL(plans[planId].blobId), pins: pins(), focus: i.pin,
-        onTap: (x, y) => { if (!moving) return; i.pin = { x, y }; i.planId = planId; moving = false; $('#i-mv').textContent = 'Déplacer l’épingle'; $('#i-mv').classList.remove('primary'); pv.setPins(pins()); save.flush(); } });
-      onCleanup(() => pv.destroy());
-      $('#i-mv')?.addEventListener('click', e => { moving = !moving; e.target.textContent = moving ? 'Touchez l’emplacement sur le plan…' : (i.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'); e.target.classList.toggle('primary', moving); pv.setPins(pins()); });
-    }
+    if ($('#i-zq') || $('#i-plan') || $('#i-zone')) await bindPlace('i', i, plans[planId], { edit: declEdit, color: '#C62828', label: '!', onChange: fl => fl ? save.flush() : save() });
   };
   await bind();
   view.addEventListener('input', e => {
@@ -3119,8 +3099,7 @@ async function vPermit(id) {
     <div class="card" id="p-type">${T.f.map(f => fieldHTML(f, p.x[f.k], !edit)).join('') || '<p class="muted">Pas de question propre à ce type.</p>'}</div>
     <div class="section-head"><span>Location of Works</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
     <div class="card">
-      ${edit ? `<label class="f" style="margin-top:0" for="p-zone">Zone <span class="req">*</span></label><input class="in" id="p-zone" value="${esc(p.zone || '')}" autocomplete="off" placeholder="Zone du plan">` : `<div class="kv"><span>Zone</span><b>${esc(p.zone || '—')}</b></div>`}
-      ${planId ? `<div id="p-plan" class="pv plan-box" style="height:30vh;margin-top:12px"></div>${edit ? `<button class="btn block" id="p-mv" style="margin-top:8px">${p.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'}</button>` : ''}` : ''}
+      ${placeHTML('p', p, plans[planId], { edit, req: true, ph: 'Zone du plan', h: 30 })}
     </div>
     ${(p.approvals || []).length || p.status !== 'draft' ? `<div class="section-head"><span>Approbations</span></div>
     <div class="card"><ol class="history">${[...(p.approvals || []).map(a => `<li class="h-approve"><span><b>Étape ${a.step + 1} · ${esc(PERMIT_STEPS[a.step].l)}</b> <span class="muted">approuvé par ${esc(personFull(a.by))}</span>${a.note ? `<q>${esc(a.note)}</q>` : ''}</span><small>${dtFR(a.at)}</small></li>`),
@@ -3132,16 +3111,7 @@ async function vPermit(id) {
   bindFields($('#p-type'), p.x, flush => flush ? save.flush() : save());
   $('#p-sub').onchange = e => { p.subId = e.target.value || null; save.flush(); };
   $('#p-rams').onchange = e => { p.ramsId = e.target.value || null; save.flush(); render(); };
-  if (edit) { zonePicker($('#p-zone'), plans[planId]); $('#p-zone').addEventListener('input', e => { p.zone = e.target.value; save(); }); $('#p-zone').addEventListener('change', e => { p.zone = e.target.value; save.flush(); }); }
-  if (planId) {
-    let moving = false;
-    const pins = () => p.pin ? [{ id: 'p', ...p.pin, color: T.c, label: 'P', ghost: moving }] : [];
-    const pv = createPlanViewer($('#p-plan'), { imageURL: await db.blobURL(plans[planId].blobId), pins: pins(), focus: p.pin,
-      areas: (plans[planId].zones || []).filter(z => p.zone && z.name === p.zone).map(z => ({ id: 'z', pts: z.pts, kind: 'area', color: '#1A56A8' })),
-      onTap: (x, y) => { if (!moving) return; p.pin = { x, y }; p.planId = planId; moving = false; $('#p-mv').textContent = 'Déplacer l’épingle'; $('#p-mv').classList.remove('primary'); pv.setPins(pins()); save.flush(); } });
-    onCleanup(() => pv.destroy());
-    $('#p-mv')?.addEventListener('click', e => { moving = !moving; e.target.textContent = moving ? 'Touchez l’emplacement sur le plan…' : (p.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'); e.target.classList.toggle('primary', moving); pv.setPins(pins()); });
-  }
+  await bindPlace('p', p, plans[planId], { edit, color: T.c, label: 'P', onChange: fl => fl ? save.flush() : save() });
   $('#p-del')?.addEventListener('click', async () => { if (await confirmBox('Supprimer ce brouillon ?', '', 'Supprimer')) { await db.remove('permits', p.id); location.replace('#/permits'); } });
   view.querySelector('.flow-btns').addEventListener('click', e => { const b = e.target.closest('[data-pgo]'); if (b) { save.flush(); permitGo(p, b.dataset.pgo); } });
 }
@@ -3236,6 +3206,7 @@ async function newRams() {
   location.hash = '#/rams/' + r.id;
 }
 const ramsTab = { id: null, tab: 'sum' };
+const areaList = r => String(r.areas || '').split(/\s*[,;]\s*/).filter(Boolean);
 // mesures de maîtrise : les 5 colonnes de la RAMS (hiérarchie des mesures)
 const R_MEAS = [['mElim', 'Élimination'], ['mSubst', 'Substitution'], ['mTech', 'Protections techniques'], ['mOrg', 'Mesures organisationnelles'], ['mPpe', 'EPI']];
 const measuresHTML = x => { const l = R_MEAS.filter(([k]) => x[k]).map(([k, n]) => `<li><b>${n} :</b> ${esc(x[k])}</li>`).join(''); return l || x.measures ? `<ul class="k-meas">${l}${x.measures ? `<li>${esc(x.measures)}</li>` : ''}</ul>` : ''; };
@@ -3244,7 +3215,8 @@ async function vRams(id) {
   const r = await db.get('rams', id);
   if (!r || r.deleted) return vNotFound();
   await loadDir();
-  const { subs, subList } = await maps();
+  const { subs, subList, plans, planList } = await maps();
+  const ramsZones = [...new Set(planZonesOf(plans[r.planId] || planList[0]).map(z => z.name))].sort(natural);
   const st = ramsState(r), admin = cloud.isAdmin() && cloud.enabled;
   const owner = !teamOn() || !r.owner || r.owner === cloud.uid();
   const edit = r.status === 'draft' && (owner || admin);
@@ -3297,6 +3269,7 @@ async function vRams(id) {
       <div ${edit ? '' : 'hidden'}><label class="f" style="margin-top:0">Company <span class="req">*</span></label>
       <select class="in" id="r-sub" ${edit ? '' : 'disabled'}><option value="">JDN-Besix</option>${subList.filter(s => !s.archived || s.id === r.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === r.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       </div>${fSheet.map(f => fieldHTML(f, r[f.k], !edit)).join('')}
+      ${edit && ramsZones.length ? `<label class="f">Zones du plan</label><div class="zq">${ramsZones.map(z => `<button type="button" class="${areaList(r).includes(z) ? 'on' : ''}" data-rz="${esc(z)}">${esc(z)}</button>`).join('')}</div>` : ''}
       <label class="f">Permit required activities</label>
       <div class="chips-wrap">${Object.entries(PERMIT_TYPES).map(([k, t]) => `<button type="button" class="pchip ${(r.permits || []).includes(k) ? 'on' : ''}" data-rp="${k}" ${edit ? '' : 'disabled'}>${esc(t.l)}</button>`).join('')}</div>
     </div>
@@ -3329,6 +3302,8 @@ async function vRams(id) {
   view.addEventListener('click', async e => {
     const tb = e.target.closest('[data-tab]');
     if (tb) { save.flush(); ramsTab.tab = tb.dataset.tab; render(); return; }
+    const rz = e.target.closest('[data-rz]');
+    if (rz) { const l = areaList(r), z = rz.dataset.rz; r.areas = (l.includes(z) ? l.filter(q => q !== z) : [...l, z]).join(', '); rz.classList.toggle('on'); const inp = view.querySelector('[data-x="areas"]'); if (inp) inp.value = r.areas; save.flush(); return; }
     const rp = e.target.closest('[data-rp]');
     if (rp && !rp.disabled) { const s2 = new Set(r.permits || []); s2.has(rp.dataset.rp) ? s2.delete(rp.dataset.rp) : s2.add(rp.dataset.rp); r.permits = [...s2]; rp.classList.toggle('on'); save.flush(); return; }
     const pp = e.target.closest('[data-people]');
@@ -3474,6 +3449,7 @@ async function vEvent(id) {
   await loadDir();
   const { subs, subList, plans, planList } = await maps();
   const T = EVENT_TYPES[ev.type] || EVENT_TYPES.other, edit = isMine(ev);
+  const evPlan = plans[ev.planId] || planList[0] || null;
   setTop({ title: T.l, sub: ev.title || 'Communication', back: '#/events' });
   const save = debounce(() => db.put('events', ev), 300);
   onCleanup(() => save.flush());
@@ -3491,9 +3467,10 @@ async function vEvent(id) {
       ${ev.link && /^https:\/\//.test(ev.link) && !edit ? `<a class="btn block" href="${esc(ev.link)}" target="_blank" rel="noopener" style="margin-top:10px">${ic('file')} Ouvrir le support</a>` : ''}
       <label class="f">Entreprises concernées</label>
       <div class="chips-wrap">${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<button type="button" class="pchip ${(ev.subIds || []).includes(s.id) ? 'on' : ''}" data-es="${s.id}" ${edit ? '' : 'disabled'}>${esc(s.name)}</button>`).join('') || '<span class="muted small">Aucune entreprise sur ce projet.</span>'}</div>
-      ${edit ? `<label class="f" for="e-zone">Zone</label><input class="in" id="e-zone" value="${esc(ev.zone || '')}" autocomplete="off" placeholder="ex. base vie, zone B2">` : `<div class="kv"><span>Zone</span><b>${esc(ev.zone || '—')}</b></div>`}
       <label class="f">Photos</label>${edit ? `<label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="e-photo" multiple></label>` : ''}<div class="thumbs" id="e-thumbs"></div>
     </div>
+    <div class="section-head"><span>Lieu</span><span class="muted small">${evPlan ? esc(evPlan.name || '') : ''}</span></div>
+    <div class="card">${placeHTML('e', ev, evPlan, { edit, ph: 'ex. base vie, zone B2', h: 28 })}</div>
     <div class="section-head"><span>Présence</span><span class="muted small">${n ? n + ' signature' + (n > 1 ? 's' : '') : ''}</span></div>
     ${(ev.attendees || []).map(a => `<div class="card wit-card"><div class="row" style="gap:12px"><span class="p-av">${initialsOf(a.name)}</span><span class="grow"><b>${esc(a.name)}</b><small class="muted">${esc([a.company, a.badge ? 'Badge ' + a.badge : ''].filter(Boolean).join(' · '))}</small></span><img class="sig-mini" data-sig="${esc(a.blobId)}" alt="Signature de ${esc(a.name)}"></div></div>`).join('')}
     ${edit ? `<button class="btn primary block" id="e-sign">${ic('edit')} Faire signer un participant</button>
@@ -3502,7 +3479,7 @@ async function vEvent(id) {
   bindFields($('#e-f'), ev, fl => fl ? save.flush() : save());
   $('#e-thumbs').innerHTML = await thumbsHTML(ev.photos);
   for (const im of view.querySelectorAll('[data-sig]')) im.src = await db.blobURL(im.dataset.sig).catch(() => '');
-  if (edit) { zonePicker($('#e-zone'), plans[planList[0]?.id]); $('#e-zone').addEventListener('input', e => { ev.zone = e.target.value; save(); }); }
+  await bindPlace('e', ev, evPlan, { edit, color: T.c, label: 'C', onChange: fl => fl ? save.flush() : save() });
   $('#e-head')?.addEventListener('input', e => { ev.headcount = e.target.value === '' ? null : +e.target.value; save(); });
   $('#e-photo')?.addEventListener('change', async e => { toast('Compression…'); ev.photos = [...(ev.photos || []), ...await addPhotos(e.target.files)]; save.flush(); $('#e-thumbs').innerHTML = await thumbsHTML(ev.photos); e.target.value = ''; });
   view.addEventListener('click', async e => {
@@ -3637,25 +3614,16 @@ async function vRegItem(kind, id) {
       <label class="f">Photo${kind === 'chemical' ? ' de l’étiquette' : ''}</label><label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="q-photo" multiple></label><div class="thumbs" id="q-thumbs"></div>
     </div>
     <div class="section-head"><span>Emplacement</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
-    <div class="card"><label class="f" style="margin-top:0" for="q-zone">Zone</label><input class="in" id="q-zone" value="${esc(x.zone || '')}" autocomplete="off">
-      ${planId ? `<div id="q-plan" class="pv plan-box" style="height:28vh;margin-top:12px"></div><button class="btn block" id="q-mv" style="margin-top:8px">${x.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'}</button>` : ''}</div>
+    <div class="card">${placeHTML('q', x, plans[planId], { h: 30 })}</div>
     ${kind === 'equipment' ? `<div class="section-head"><span>Historique des contrôles</span></div>
       <div class="card">${(x.checks || []).length ? `<ol class="history">${[...x.checks].reverse().map(c => `<li class="${c.ok ? 'h-approve' : 'h-refuse'}"><span><b>${c.ok ? 'Conforme' : 'Non conforme'}</b> <span class="muted">par ${esc(personFull(c.by, c.byName || '—'))}</span>${c.note ? `<q>${esc(c.note)}</q>` : ''}</span><small>${dateFR(c.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de contrôle.</p>'}</div>` : ''}
     ${isMine(x) || cloud.isAdmin() ? `<button class="btn danger block" id="q-del" style="margin-top:16px">${ic('trash')} Supprimer</button>` : ''}`;
   bindFields($('#q-f'), x, fl => fl ? save.flush() : save());
   if ($('#q-app')) bindFields($('#q-app'), x, () => save.flush()); // approuvé oui/non
   $('#q-thumbs').innerHTML = await thumbsHTML(x.photos);
-  zonePicker($('#q-zone'), plans[planId]); $('#q-zone').addEventListener('input', e => { x.zone = e.target.value; save(); });
   $('#q-sub').onchange = e => { x.subId = e.target.value || null; save.flush(); };
   $('#q-photo').onchange = async e => { toast('Compression…'); x.photos = [...(x.photos || []), ...photoBy(x, await addPhotos(e.target.files))]; save.flush(); $('#q-thumbs').innerHTML = await thumbsHTML(x.photos); e.target.value = ''; };
-  if (planId) {
-    let moving = false;
-    const pins = () => x.pin ? [{ id: 'q', ...x.pin, color: st ? st.c : R.c, label: kind === 'equipment' ? 'EQ' : 'CH', ghost: moving }] : [];
-    const pv = createPlanViewer($('#q-plan'), { imageURL: await db.blobURL(plans[planId].blobId), pins: pins(), focus: x.pin,
-      onTap: (px, py) => { if (!moving) return; x.pin = { x: px, y: py }; x.planId = planId; moving = false; $('#q-mv').textContent = 'Déplacer l’épingle'; $('#q-mv').classList.remove('primary'); pv.setPins(pins()); save.flush(); } });
-    onCleanup(() => pv.destroy());
-    $('#q-mv').onclick = e => { moving = !moving; e.target.textContent = moving ? 'Touchez l’emplacement sur le plan…' : (x.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'); e.target.classList.toggle('primary', moving); pv.setPins(pins()); };
-  }
+  await bindPlace('q', x, plans[planId], { color: st ? st.c : R.c, label: kind === 'equipment' ? 'EQ' : 'CH', onChange: fl => fl ? save.flush() : save() });
   view.addEventListener('click', async e => {
     const qt = e.target.closest('[data-qt]');
     if (qt) { x.type = qt.dataset.qt; if (!x.period || x.period === EQUIP_TYPES[x.type]?.[1]) x.period = EQUIP_TYPES[x.type][1]; view.querySelectorAll('[data-qt]').forEach(b => b.classList.toggle('on', b === qt)); save.flush(); return; }
@@ -3830,6 +3798,170 @@ async function homeMetrics() {
   if (!items.length) return '';
   return `<div class="section-head"><span>Metrics HSE</span><a class="small" href="#/metrics">Tout voir</a></div>
     <div class="inc-alerts">${items.slice(0, 4).map(x => `<a class="inc-alert" href="${x.href}"><span class="ia-ic" style="background:color-mix(in srgb, ${x.c} 14%, var(--surface));color:${x.c}">${ic(x.icon, 20)}</span><span class="grow"><b class="ellip">${esc(x.t)}</b><small class="ellip" style="${x.bad ? 'color:var(--danger)' : ''}">${esc(x.s)}</small></span>${ic('chevron', 18)}</a>`).join('')}</div>`;
+}
+
+// ---------- Lieu commun à tous les modules : plan + zones prédéfinies (toucher une zone = la choisir) ----------
+const planZonesOf = plan => (plan?.zones || []).filter(z => z.name && z.pts?.length > 2);
+/** HTML du bloc « Lieu » : zone (choix sur le plan ou dans la liste), plan avec les zones, épingle */
+function placeHTML(key, rec, plan, { edit = true, req = false, ph = 'ex. B3, niveau +1', h = 34 } = {}) {
+  const zones = planZonesOf(plan).sort((a, b) => natural(a.name, b.name));
+  return `${edit ? `<label class="f" style="margin-top:0" for="${key}-zone">Zone${req ? ' <span class="req">*</span>' : ''}</label><input class="in" id="${key}-zone" value="${esc(rec.zone || '')}" autocomplete="off" placeholder="${esc(zones.length ? 'Touchez une zone ci-dessous ou sur le plan' : ph)}">`
+      : `<div class="kv"><span>Zone</span><b>${esc(rec.zone || '—')}</b></div>`}
+    ${edit && zones.length ? `<div class="zq" id="${key}-zq">${zones.map(z => `<button type="button" class="${z.name === rec.zone ? 'on' : ''}" data-zq="${esc(z.id)}">${esc(z.name)}</button>`).join('')}</div>` : ''}
+    ${plan ? `<div id="${key}-plan" class="pv plan-box" style="height:${h}vh;margin-top:12px"></div>
+      ${edit ? `<p class="muted small place-hint">${zones.length ? 'Touchez une zone du plan : elle est choisie et l’épingle se place à l’endroit touché.' : 'Touchez le plan pour placer l’épingle.'}${!zones.length && cloud.isAdmin() ? ` <a href="#/plan/${plan.id}/zones">Tracer les zones de ce plan</a>` : ''}</p>` : ''}` : ''}`;
+}
+/** Branche le bloc « Lieu » : zones du plan affichées, zone choisie mise en évidence, épingle */
+async function bindPlace(key, rec, plan, { edit = true, color = '#0B2D5B', label = '', onChange } = {}) {
+  const input = $('#' + key + '-zone');
+  const zones = planZonesOf(plan);
+  let pv = null;
+  const areas = () => zones.map(z => z.name === rec.zone ? { id: z.id, pts: z.pts, kind: 'sel', tap: true, label: '' } : { id: z.id, pts: z.pts, kind: 'zone', label: z.name });
+  const pins = () => rec.pin && (!rec.planId || rec.planId === plan?.id) ? [{ id: key, ...rec.pin, color, label }] : [];
+  const sync = () => { if (input && input.value !== (rec.zone || '')) input.value = rec.zone || ''; $('#' + key + '-zq')?.querySelectorAll('[data-zq]').forEach(b => b.classList.toggle('on', b.textContent === rec.zone)); pv?.setAreas(areas()); pv?.setPins(pins()); };
+  const pick = (z, pt, focus) => { rec.zone = z.name; rec.planId = plan.id; rec.pin = pt || centroid(z.pts); sync(); onChange?.(true); navigator.vibrate?.(15); if (focus) pv?.focusArea(z.pts); };
+  if (input && edit) {
+    zonePicker(input, plan);
+    input.addEventListener('input', () => { rec.zone = input.value; onChange?.(false); const z = zones.find(x => x.name === rec.zone); pv?.setAreas(areas()); if (z) $('#' + key + '-zq')?.querySelectorAll('[data-zq]').forEach(b => b.classList.toggle('on', b.dataset.zq === z.id)); });
+    input.addEventListener('change', () => { rec.zone = input.value.trim(); onChange?.(true); sync(); });
+  }
+  $('#' + key + '-zq')?.addEventListener('click', e => { const b = e.target.closest('[data-zq]'); if (!b) return; const z = zones.find(x => x.id === b.dataset.zq); if (z) pick(z, null, true); });
+  if (plan && $('#' + key + '-plan')) {
+    const sel = zones.find(z => z.name === rec.zone);
+    pv = createPlanViewer($('#' + key + '-plan'), { imageURL: await db.blobURL(plan.blobId), pins: pins(), areas: areas(), focus: rec.pin || (sel ? centroid(sel.pts) : null),
+      ...(edit ? { onZoneTap: (a, x, y) => { const z = zones.find(q => q.id === a.id); if (z) pick(z, { x, y }); }, onTap: (x, y) => { rec.pin = { x, y }; rec.planId = plan.id; sync(); onChange?.(true); } } : {}) });
+    if (sel && !rec.pin) setTimeout(() => pv.focusArea(sel.pts), 150);
+    onCleanup(() => pv.destroy());
+  }
+  return pv;
+}
+
+// ---------- Knowledge base (modèle Oasis : nom, catégorie, ordre, « à lire et confirmer », restriction par projet, contenu) ----------
+const KB_CATS = ['Definition', 'Guidance note'];
+const KB_ST = { draft: { fr: 'Brouillon', c: '#9AA6B8', fg: '#fff' }, published: { fr: 'Relecture terminée', c: '#2E7D32', fg: '#fff' } };
+const kbAcked = a => (a.acks || []).some(x => x.by === cloud.uid());
+const kbToRead = a => teamOn() && a.status === 'published' && a.ack && !kbAcked(a);
+async function kbAll() {
+  return (await db.all('articles')).filter(a => !a.deleted && (!a.restrict || (a.projects || []).includes(PROJECT?.id)) && (a.status === 'published' || cloud.isAdmin() || !cloud.enabled || a.owner === cloud.uid()))
+    .sort((a, b) => (+a.sortOrder || 0) - (+b.sortOrder || 0) || natural(a.name || '', b.name || ''));
+}
+/** Mise en forme simple et sûre (le texte est échappé) : **gras**, _italique_, # titre, - liste, | tableau |, [lien](https://…) */
+function kbFormat(src) {
+  const inline = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|\s)_(.+?)_(?=\s|$|[.,;:!?])/g, '$1<i>$2</i>')
+    .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|\s)(https:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+  const out = []; let list = null, table = null, para = [];
+  const flush = () => { if (para.length) { out.push(`<p>${para.map(inline).join('<br>')}</p>`); para = []; } if (list) { out.push(`<ul>${list.map(l => `<li>${inline(l)}</li>`).join('')}</ul>`); list = null; }
+    if (table) { const rows = table.filter(r => !/^\|?\s*:?-{2,}/.test(r)).map(r => r.replace(/^\||\|$/g, '').split('|').map(c => c.trim())); out.push(`<div class="kb-tbl"><table>${rows.map((r, i) => `<tr>${r.map(c => i ? `<td>${inline(c)}</td>` : `<th>${inline(c)}</th>`).join('')}</tr>`).join('')}</table></div>`); table = null; } };
+  for (const raw of String(src || '').split('\n')) {
+    const l = raw.trimEnd();
+    if (!l.trim()) { flush(); continue; }
+    if (/^#{1,3}\s/.test(l)) { flush(); out.push(`<h3>${inline(l.replace(/^#+\s/, ''))}</h3>`); continue; }
+    if (/^\s*[-•]\s/.test(l)) { if (para.length || table) flush(); (list ||= []).push(l.replace(/^\s*[-•]\s/, '')); continue; }
+    if (/^\s*\|/.test(l)) { if (para.length || list) flush(); (table ||= []).push(l.trim()); continue; }
+    if (list || table) flush();
+    para.push(l);
+  }
+  flush();
+  return out.join('');
+}
+async function newArticle() {
+  const a = await db.put('articles', { owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, name: '', category: KB_CATS[0], sortOrder: 0, ack: false, restrict: false, projects: [], body: '', status: 'draft', acks: [], createdAt: new Date().toISOString() });
+  kbEdit.id = a.id; location.hash = '#/kb/' + a.id;
+}
+const kbEdit = { id: null };
+async function vArticle(id) {
+  const a = await db.get('articles', id);
+  if (!a || a.deleted) return vNotFound();
+  await loadDir();
+  const admin = !cloud.enabled || cloud.isAdmin(), editing = admin && kbEdit.id === id;
+  const S = KB_ST[a.status] || KB_ST.draft;
+  setTop({ title: a.name || 'Nouvel article', sub: a.category || 'Knowledge base', back: '#/kb' });
+  const save = debounce(() => db.put('articles', a), 300);
+  onCleanup(() => save.flush());
+  const cats = [...new Set([...KB_CATS, ...(await db.all('articles')).map(x => x.category).filter(Boolean)])];
+  const projects = (await db.all('projects')).filter(p => !p.deleted && !p.archived);
+  if (!editing) {
+    const acked = (a.acks || []).find(x => x.by === cloud.uid());
+    view.innerHTML = `<article class="card kb-art">
+        <div class="row wrap" style="gap:8px"><span class="stage-chip draft">${esc(a.category || '—')}</span>${a.status !== 'published' ? `<span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span>` : ''}${a.ack ? '<span class="stage-chip" style="--sc:#1565C0;--sf:#fff">À lire et confirmer</span>' : ''}</div>
+        <h2>${esc(a.name || 'Sans titre')}</h2>
+        <div class="kb-body">${kbFormat(a.body) || '<p class="muted">Pas encore de contenu.</p>'}</div>
+        <p class="muted small" style="margin:14px 0 0">${a.restrict ? 'Projets : ' + esc((a.projects || []).map(pid => projects.find(p => p.id === pid)?.name || '').filter(Boolean).join(', ') || '—') + ' · ' : ''}créé le ${dateFR((a.createdAt || '').slice(0, 10))}</p>
+      </article>
+      ${a.ack && teamOn() && a.status === 'published' ? (acked ? `<p class="kb-ok">${ic('check', 18)} Lu et compris le ${dateFR(acked.at.slice(0, 10))}</p>` : `<button class="btn primary big block" id="k-ack">${ic('check', 18)} J’ai lu et compris</button>`) : ''}
+      ${admin && a.ack ? `<div class="section-head"><span>Lu et confirmé par</span><span class="muted small">${(a.acks || []).length}</span></div>
+        <div class="card">${(a.acks || []).length ? `<ol class="history">${[...a.acks].reverse().map(x => `<li class="h-approve"><span><b>${esc(personFull(x.by, x.byName || '—'))}</b></span><small>${dtFR(x.at)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Personne pour l’instant.</p>'}</div>` : ''}
+      ${admin ? `<button class="btn block" id="k-edit" style="margin-top:12px">${ic('edit')} Modifier</button>` : ''}`;
+    $('#k-ack')?.addEventListener('click', async () => { a.acks = [...(a.acks || []), { by: cloud.uid(), byName: cloud.myName(), at: new Date().toISOString() }]; await db.put('articles', a); toast('Lecture confirmée'); render(); });
+    $('#k-edit')?.addEventListener('click', () => { kbEdit.id = id; render(); });
+    return;
+  }
+  const tools = [['b', 'Gras', '**', '**'], ['h', 'Titre', '\n# ', ''], ['l', 'Liste', '\n- ', ''], ['a', 'Lien', '[', '](https://)'], ['t', 'Tableau', '\n| Colonne 1 | Colonne 2 |\n|---|---|\n| ', ' |  |\n']];
+  view.innerHTML = `<div class="card inc-head" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-2)">
+      <div class="row wrap" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">créé le ${dateFR((a.createdAt || '').slice(0, 10))}</span></div>
+      <div class="flow-btns"><div class="flow-2"><button class="btn" id="k-view">Aperçu</button>${a.status === 'published' ? '<button class="btn" id="k-draft">Repasser en brouillon</button>' : `<button class="btn primary" id="k-pub">${ic('check', 18)} Publier</button>`}</div></div>
+    </div>
+    <div class="card" id="k-f">
+      <label class="f" style="margin-top:0">Nom <span class="req">*</span></label><input class="in" data-x="name" value="${esc(a.name || '')}" placeholder="ex. Definition-Near miss" autocomplete="off">
+      <label class="f">Catégorie <span class="req">*</span></label><input class="in" data-x="category" list="k-cats" value="${esc(a.category || '')}" autocomplete="off"><datalist id="k-cats">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+      <label class="f">Ordre d’affichage</label><input class="in" type="number" data-x="sortOrder" value="${esc(a.sortOrder ?? 0)}" inputmode="numeric">
+      <label class="f">À lire et confirmer par chacun ?</label><div class="seg yn" data-xyn="ack"><button type="button" data-v="1" class="${a.ack ? 'on' : ''}">Oui</button><button type="button" data-v="0" class="${!a.ack ? 'on' : ''}">Non</button></div>
+      <label class="f">Projets</label><label class="check-row"><input type="checkbox" id="k-restrict" ${a.restrict ? 'checked' : ''}> Réserver à certains projets</label>
+      <div class="chips-wrap" id="k-projs" ${a.restrict ? '' : 'hidden'}>${projects.map(p => `<button type="button" class="pchip ${(a.projects || []).includes(p.id) ? 'on' : ''}" data-kp="${p.id}">${esc(p.name)}</button>`).join('')}</div>
+      <label class="f">Contenu <span class="req">*</span></label>
+      <div class="kb-tools">${tools.map(([k, l]) => `<button type="button" class="btn sm" data-kt="${k}">${l}</button>`).join('')}</div>
+      <textarea class="in kb-src" data-x="body" id="k-body" rows="12" placeholder="Écrivez le texte. **gras**, # titre, - liste, [lien](https://…)">${esc(a.body || '')}</textarea>
+    </div>
+    <button class="btn danger block" id="k-del" style="margin-top:16px">${ic('trash')} Supprimer l’article</button>`;
+  bindFields($('#k-f'), a, fl => fl ? save.flush() : save());
+  $('#k-restrict').onchange = e => { a.restrict = e.target.checked; $('#k-projs').hidden = !a.restrict; if (a.restrict && !(a.projects || []).length && PROJECT) { a.projects = [PROJECT.id]; render(); } save.flush(); };
+  view.addEventListener('click', async e => {
+    const kp = e.target.closest('[data-kp]');
+    if (kp) { const s2 = new Set(a.projects || []); s2.has(kp.dataset.kp) ? s2.delete(kp.dataset.kp) : s2.add(kp.dataset.kp); a.projects = [...s2]; kp.classList.toggle('on'); save.flush(); return; }
+    const kt = e.target.closest('[data-kt]');
+    if (kt) { const [, , pre, post] = tools.find(t => t[0] === kt.dataset.kt), ta = $('#k-body'), s0 = ta.selectionStart, s1 = ta.selectionEnd;
+      ta.setRangeText(pre + ta.value.slice(s0, s1) + post, s0, s1, 'end'); ta.focus(); a.body = ta.value; save(); return; }
+    if (e.target.closest('#k-view')) { save.flush(); kbEdit.id = null; render(); }
+    if (e.target.closest('#k-pub')) { save.flush(); if (!a.name?.trim() || !a.category?.trim() || !a.body?.trim()) { toast('Complétez le nom, la catégorie et le contenu'); return; } a.status = 'published'; a.publishedAt = new Date().toISOString(); await db.put('articles', a); kbEdit.id = null; toast('Article publié'); render(); }
+    if (e.target.closest('#k-draft')) { a.status = 'draft'; await db.put('articles', a); render(); }
+    if (e.target.closest('#k-del') && await confirmBox('Supprimer cet article ?', '', 'Supprimer')) { await db.remove('articles', a.id); location.replace('#/kb'); }
+  });
+}
+const kbF = { cat: '', q: '' };
+async function vKb() {
+  setTop({ title: 'Knowledge base', sub: 'Définitions, notes et procédures' });
+  await loadDir();
+  const all = await kbAll(), admin = !cloud.enabled || cloud.isAdmin();
+  const cats = [...new Set(all.map(a => a.category || 'Autre'))].sort();
+  const toRead = all.filter(kbToRead).length;
+  const draw = () => {
+    const q = kbF.q.trim().toLowerCase();
+    const list = all.filter(a => (!kbF.cat || (a.category || 'Autre') === kbF.cat) && (!q || (a.name || '').toLowerCase().includes(q) || (a.body || '').toLowerCase().includes(q)));
+    view.querySelectorAll('[data-kc]').forEach(b => b.classList.toggle('on', b.dataset.kc === kbF.cat));
+    $('#kbody').innerHTML = `<div class="inc-cards">${list.map(a => `<a class="card link kb-card" href="#/kb/${a.id}"><span class="grow"><b>${esc(a.name || 'Sans titre')}</b><small class="muted">${esc(a.category || '')}${a.status !== 'published' ? ' · Brouillon' : ''}</small></span>${kbToRead(a) ? '<span class="kb-new">À lire</span>' : ''}${ic('chevron', 18)}</a>`).join('') || '<div class="empty">Aucun article.</div>'}</div>
+      ${list.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Nom</th><th>Workflow</th><th>Catégorie</th><th>Projets</th><th>Créé le</th><th>À lire et confirmer</th>${admin ? '<th>Lu par</th>' : ''}</tr></thead><tbody>
+        ${list.map(a => `<tr data-href="#/kb/${a.id}"><td><a href="#/kb/${a.id}">${esc(a.name || 'Sans titre')}</a></td><td>${(KB_ST[a.status] || KB_ST.draft).fr}</td><td>${esc(a.category || '')}</td><td>${a.restrict ? (a.projects || []).length + ' projet(s)' : 'Tous'}</td><td>${a.createdAt ? dtFR(a.createdAt) : ''}</td><td>${a.ack ? (kbToRead(a) ? '<span class="kb-new">À lire</span>' : 'Oui') : '—'}</td>${admin ? `<td class="num">${a.ack ? (a.acks || []).length : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : ''}`;
+    view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = e => { if (!e.target.closest('a')) location.hash = r.dataset.href; });
+  };
+  view.innerHTML = `${admin ? `<button class="btn primary big mod-new" id="k-new">${ic('plus')} Ajouter un article</button>` : ''}
+    <input class="in" type="search" id="k-q" placeholder="Rechercher un titre ou un mot…" value="${esc(kbF.q)}" autocomplete="off" style="margin-bottom:12px">
+    <div class="kb-blocks"><button type="button" data-kc="" class="${!kbF.cat ? 'on' : ''}"><b>${all.length}</b><span>Tout</span></button>${cats.map(c => `<button type="button" data-kc="${esc(c)}" class="${kbF.cat === c ? 'on' : ''}"><b>${all.filter(a => (a.category || 'Autre') === c).length}</b><span>${esc(c)}</span></button>`).join('')}${toRead ? `<button type="button" class="kb-toread" data-kc="__read"><b>${toRead}</b><span>À lire</span></button>` : ''}</div>
+    <div id="kbody"></div>`;
+  draw();
+  $('#k-new')?.addEventListener('click', () => newArticle());
+  $('#k-q').addEventListener('input', e => { kbF.q = e.target.value; draw(); });
+  view.querySelectorAll('[data-kc]').forEach(b => b.onclick = () => {
+    if (b.dataset.kc === '__read') { const first = all.find(kbToRead); if (first) location.hash = '#/kb/' + first.id; return; }
+    kbF.cat = kbF.cat === b.dataset.kc ? '' : b.dataset.kc; draw();
+  });
+}
+async function homeKb() {
+  if (!teamOn()) return '';
+  const list = (await kbAll()).filter(kbToRead);
+  if (!list.length) return '';
+  return `<div class="section-head"><span>À lire</span><a class="small" href="#/kb">Knowledge base</a></div>
+    <div class="inc-alerts">${list.slice(0, 3).map(a => `<a class="inc-alert" href="#/kb/${a.id}"><span class="ia-ic" style="background:color-mix(in srgb, #1565C0 14%, var(--surface));color:#1565C0">${ic('file', 20)}</span><span class="grow"><b class="ellip">${esc(a.name)}</b><small class="ellip">${esc(a.category || '')} · à lire et confirmer</small></span>${ic('chevron', 18)}</a>`).join('')}</div>`;
 }
 
 // ---------- carte / plan ----------
@@ -4148,7 +4280,7 @@ async function vAudits(q) {
   };
   const sel = (id, all, opts, v) => `<select class="in f-sel ${v ? 'set' : ''}" id="${id}"><option value="">${all}</option>${opts.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   view.innerHTML = `
-    ${cloud.can('audit') ? `<a class="btn primary big mod-new" href="#/new">${ic('plus')} Nouvel audit</a>` : ''}
+    ${cloud.can('audit') ? `<a class="btn primary big mod-new" href="#/start">${ic('plus')} Nouvel audit</a>` : ''}
     ${auditTabs('date')}
     <div class="a-top"><div class="a-search">${ic('search', 18)}<input class="in" id="a-q" type="search" placeholder="Rechercher…" aria-label="Rechercher une entreprise, une zone ou une référence" value="${esc(auditF.q)}" autocomplete="off"></div>
       <button type="button" class="btn a-fbtn ${auditF.sub || auditF.hse ? 'set' : ''}" id="a-fbtn" aria-expanded="false">${ic('filter', 18)}<span>Filtres${(auditF.sub ? 1 : 0) + (auditF.hse ? 1 : 0) ? ` (${(auditF.sub ? 1 : 0) + (auditF.hse ? 1 : 0)})` : ''}</span></button></div>
@@ -4393,7 +4525,9 @@ async function vZones(id) {
     <div id="zmap" class="pv zones-map"></div>
     <div class="plan-tools ztools" id="ztools"></div>
     <div class="section-head"><span>Zones</span><span class="muted small" id="zcount"></span></div>
-    <div id="zlist"></div>`;
+    <div id="zlist"></div>
+    <label class="btn block" style="margin-top:12px">${ic('upload')} Importer des zones (fichier .json)<input type="file" accept="application/json,.json" class="hidden-input" id="z-imp"></label>
+    <p class="muted small" style="margin:6px 2px 0">Le fichier doit correspondre à cette image de plan (même page, entière). Les zones déjà présentes portant le même nom sont gardées.</p>`;
   let mode = '', nPts = 0, editing = null;
   const areas = () => mode === 'rect' || mode === 'poly' ? [] : plan.zones.filter(z => z !== editing).map(z => ({ id: z.id, pts: z.pts, kind: 'zone', label: z.name }));
   const B = (zt, icon, label, cls = '') => `<button type="button" class="btn ${cls}" data-zt="${zt}" ${cls === 'disabled' ? 'disabled' : ''}>${ic(icon, 18)} ${label}</button>`;
@@ -4449,6 +4583,18 @@ async function vZones(id) {
     else if (t === 'cancel' || t === 'done') { setMode(''); drawList(); }
   });
   tools();
+  $('#z-imp').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try {
+      const data = JSON.parse(await f.text()), list = Array.isArray(data) ? data : data.zones;
+      const ok = z => typeof z?.name === 'string' && z.name.trim() && Array.isArray(z.pts) && z.pts.length > 2 && z.pts.every(q => Number.isFinite(q?.x) && Number.isFinite(q?.y) && q.x >= -0.01 && q.x <= 1.01 && q.y >= -0.01 && q.y <= 1.01);
+      const names = new Set(plan.zones.map(z => z.name)), add = (list || []).filter(ok).filter(z => !names.has(z.name.trim())).slice(0, 300);
+      if (!add.length) { toast('Aucune nouvelle zone dans ce fichier'); return; }
+      if (!await confirmBox(`Importer ${add.length} zone${add.length > 1 ? 's' : ''} ?`, 'Elles s’ajoutent à ce plan et seront proposées dans tous les formulaires.', 'Importer')) return;
+      plan.zones.push(...add.map(z => ({ id: db.uid(), name: z.name.trim().slice(0, 60), pts: z.pts.map(q => ({ x: Math.min(1, Math.max(0, +q.x)), y: Math.min(1, Math.max(0, +q.y)) })) })));
+      await save(); pv.setAreas(areas()); drawList(); toast(`${add.length} zones importées`);
+    } catch { toast('Fichier de zones illisible'); }
+  };
   $('#zlist').addEventListener('change', async e => { const z = plan.zones.find(x => x.id === e.target.dataset.zn); if (z) { z.name = e.target.value.trim() || z.name; await save(); pv.setAreas(areas()); } });
   $('#zlist').addEventListener('click', async e => {
     const f = e.target.closest('[data-zfocus]'); if (f) { const z = plan.zones.find(x => x.id === f.dataset.zfocus); pv.focusArea(z.pts); $('#zmap').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
@@ -5194,6 +5340,8 @@ const routes = [
   [/^\/chemicals$/, () => vRegList('chemical'), 'chem'],
   [/^\/chem\/([^/]+)$/, id => vRegItem('chemical', id), 'chem'],
   [/^\/metrics$/, vMetrics, 'metrics'],
+  [/^\/kb$/, vKb, 'kb'],
+  [/^\/kb\/([^/]+)$/, vArticle, 'kb'],
   [/^\/metric\/([^/]+)$/, vMetric, 'metrics'],
   [/^\/events$/, vEvents, 'events'],
   [/^\/event\/([^/]+)$/, vEvent, 'events'],

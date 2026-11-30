@@ -58,7 +58,7 @@ create table if not exists public.docs (
 );
 alter table public.docs add column if not exists project text;
 alter table public.docs drop constraint if exists docs_kind_check;
-alter table public.docs add constraint docs_kind_check check (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'sub', 'plan', 'project', 'summary'));
+alter table public.docs add constraint docs_kind_check check (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'article', 'sub', 'plan', 'project', 'summary'));
 create index if not exists docs_updated_idx on public.docs (updated_at);
 create index if not exists docs_owner_idx on public.docs (owner);
 
@@ -140,31 +140,35 @@ create policy "docs: lecture" on public.docs
       or (kind = 'action' and (select app_private.has_perm('teamActions')) and app_private.can_project(project))
       or (kind in ('action', 'incident', 'permit', 'rams', 'metric') and (data -> 'participants') ? (select auth.uid())::text and app_private.can_project(project))
       or (kind = 'rams' and (data ->> 'status') = 'approved' and app_private.can_project(project))
+      or (kind = 'article' and (data ->> 'status') = 'published'
+          and (coalesce(data ->> 'restrict', 'false') <> 'true' or exists (select 1 from jsonb_array_elements_text(coalesce(data -> 'projects', '[]'::jsonb)) p where app_private.can_project(p))))
     )
   );
 
 drop policy if exists "docs: création" on public.docs;
 create policy "docs: création" on public.docs
   for insert to authenticated with check (
-    (select app_private.is_active()) and ((kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'sub', 'summary') and owner = (select auth.uid()) and app_private.can_project(project)) or (select app_private.is_admin()))
+    (select app_private.is_active()) and ((kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'article', 'sub', 'summary') and owner = (select auth.uid()) and app_private.can_project(project)) or (select app_private.is_admin()))
   );
 
 drop policy if exists "docs: modification" on public.docs;
 create policy "docs: modification" on public.docs
   for update to authenticated
   using ((select app_private.is_active()) and (
-    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'sub', 'summary') and owner = (select auth.uid()))
+    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'article', 'sub', 'summary') and owner = (select auth.uid()))
     or (select app_private.is_admin())
     or (kind in ('equipment', 'chemical') and app_private.can_project(project))
     or (kind = 'action' and ((data ->> 'assignee') = (select auth.uid())::text or (data ->> 'verifier') = (select auth.uid())::text) and app_private.can_project(project))
     or (kind in ('incident', 'rams') and (data -> 'editors') ? (select auth.uid())::text and app_private.can_project(project))
     or (kind in ('permit', 'rams') and (data ->> 'approver') = (select auth.uid())::text and app_private.can_project(project))
-    or (kind = 'metric' and (data ->> 'validator') = (select auth.uid())::text and app_private.can_project(project))))
+    or (kind = 'metric' and (data ->> 'validator') = (select auth.uid())::text and app_private.can_project(project))
+    or (kind = 'article' and (data ->> 'status') = 'published')))
   with check ((select app_private.is_active()) and (
-    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'sub', 'summary') and owner = (select auth.uid()) and app_private.can_project(project))
+    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'article', 'sub', 'summary') and owner = (select auth.uid()) and app_private.can_project(project))
     or (select app_private.is_admin())
     or (kind in ('equipment', 'chemical') and app_private.can_project(project))
-    or (kind in ('action', 'incident', 'permit', 'rams', 'metric') and (data -> 'participants') ? (select auth.uid())::text and app_private.can_project(project))));
+    or (kind in ('action', 'incident', 'permit', 'rams', 'metric') and (data -> 'participants') ? (select auth.uid())::text and app_private.can_project(project))
+    or (kind = 'article' and (data ->> 'status') = 'published')));
 
 -- pas de suppression physique : l'app marque deleted = true
 
@@ -222,6 +226,15 @@ begin
     if new.owner <> auth.uid() and (old.data ->> 'approver') is distinct from me
        and (new.data - 'signatures' - 'photoBy' - 'participants' - 'editors' - 'updatedAt') is distinct from (old.data - 'signatures' - 'photoBy' - 'participants' - 'editors' - 'updatedAt') then
       raise exception 'not allowed: only worker signatures can be added';
+    end if;
+  end if;
+  if new.kind = 'article' then
+    -- knowledge base : un lecteur ajoute seulement sa propre confirmation de lecture
+    if (new.data - 'acks' - 'updatedAt') is distinct from (old.data - 'acks' - 'updatedAt')
+       or not (coalesce(new.data -> 'acks', '[]'::jsonb) @> coalesce(old.data -> 'acks', '[]'::jsonb))
+       or exists (select 1 from jsonb_array_elements(coalesce(new.data -> 'acks', '[]'::jsonb)) e
+                  where (e ->> 'by') is distinct from me and not (coalesce(old.data -> 'acks', '[]'::jsonb) @> jsonb_build_array(e))) then
+      raise exception 'not allowed: readers can only confirm their own reading';
     end if;
   end if;
   if new.kind = 'metric' then
