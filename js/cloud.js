@@ -350,6 +350,22 @@ export const PERMS = {
   actions: 'Gérer les actions',
   team: 'Voir les audits de l’équipe (aperçu)',
   teamActions: 'Voir les actions ouvertes des autres',
+  incident: 'Déclarer des incidents',
+  permit: 'Demander des permis et des RAMS',
+  event: 'Communication',
+  registers: 'Équipements et produits dangereux',
+};
+/** droits proposés selon la fonction (l'admin peut toujours les ajuster) */
+export const JOB_PERMS = {
+  sub:        { audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: false },
+  other:      { audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: false },
+  site:       { audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: true, event: true, registers: true },
+  hse:        { audit: true, details: true, export: true, actions: true, team: true, teamActions: true, incident: true, permit: true, event: true, registers: true },
+  hsem:       { audit: true, details: true, export: true, actions: true, team: true, teamActions: true, incident: true, permit: true, event: true, registers: true },
+  cm:         { audit: false, details: false, export: true, actions: true, team: true, teamActions: true, incident: true, permit: true, event: true, registers: true },
+  pm:         { audit: false, details: false, export: true, actions: true, team: true, teamActions: true, incident: true, permit: true, event: true, registers: true },
+  client_cm:  { audit: false, details: false, export: true, actions: true, team: true, teamActions: true, incident: true, permit: true, event: true, registers: true },
+  client_hse: { audit: true, details: true, export: true, actions: true, team: true, teamActions: true, incident: true, permit: true, event: true, registers: true },
 };
 /** droits à activer explicitement (décochés par défaut) */
 export const OPT_IN = ['team', 'teamActions'];

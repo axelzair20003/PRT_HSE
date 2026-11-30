@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.15.0';
+export const APP_VERSION = '4.16.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -611,14 +611,14 @@ const MODULES = [
   // une tuile ouvre directement la page du module (sélectionnée dans le menu de gauche sur PC), avec son bouton « nouveau »
   { k: 'observation', label: 'Observation', icon: 'eye', c: '#1565C0', href: '#/observations' },
   { k: 'inspection', label: 'Inspection', icon: 'clipboard', c: '#0B2D5B', href: '#/audits' },
-  { k: 'incident', label: 'Incident', icon: 'siren', c: '#C62828', href: '#/incidents' },
+  { k: 'incident', label: 'Incident', icon: 'siren', c: '#C62828', href: '#/incidents' , perm: 'incident' },
   { k: 'action', label: 'Action', icon: 'action', c: '#2E7D32', href: '#/actions' },
-  { k: 'communication', label: 'Communication', icon: 'megaphone', c: '#6A1B9A', href: '#/events' },
+  { k: 'communication', label: 'Communication', icon: 'megaphone', c: '#6A1B9A', href: '#/events' , perm: 'event' },
   { k: 'subs', ill: 'subs', label: 'Sous-traitants', icon: 'users', c: '#00695C', href: '#/subs' },
-  { k: 'permit', label: 'Permis', icon: 'permit', c: '#B45309', href: '#/permits' },
-  { k: 'rams', label: 'RAMS', icon: 'rams', c: '#37474F', href: '#/rams' },
-  { k: 'equipment', label: 'Équipement QHSE', icon: 'extinguisher', c: '#AD1457', href: '#/equipment' },
-  { k: 'hazard', label: 'Produits dangereux', icon: 'flask', c: '#E65100', href: '#/chemicals' },
+  { k: 'permit', label: 'Permis', icon: 'permit', c: '#B45309', href: '#/permits' , perm: 'permit' },
+  { k: 'rams', label: 'RAMS', icon: 'rams', c: '#37474F', href: '#/rams' , perm: 'permit' },
+  { k: 'equipment', label: 'Équipement QHSE', icon: 'extinguisher', c: '#AD1457', href: '#/equipment' , perm: 'registers' },
+  { k: 'hazard', label: 'Produits dangereux', icon: 'flask', c: '#E65100', href: '#/chemicals' , perm: 'registers' },
 ];
 const modReady = m => !!(m.href || m.run) && (!m.perm || cloud.can(m.perm));
 function registerGrid() {
@@ -5118,6 +5118,10 @@ async function restoreFile(f, kit = false) {
 
 // ---------- équipe et accès (admin) ----------
 const PERM_HINTS = {
+  incident: 'Déclarer un incident depuis le chantier',
+  permit: 'Faire les demandes de permis et de RAMS',
+  event: 'Toolbox, briefings, formations avec les présences',
+  registers: 'Ajouter et contrôler les équipements, les produits dangereux',
   audit: 'Lancer des audits et noter les critères',
   details: 'Rouvrir ses audits passés (sinon : uniquement ses chiffres)',
   export: 'Générer les rapports PDF et Excel',
@@ -5175,7 +5179,12 @@ function jobForm(state, companies = []) {
     <datalist id="comp-list">${[...new Set(companies.filter(Boolean))].sort(natural).map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
 }
 function bindJobForm(state, onChange) {
-  $('#a-job').onchange = e => { state.job = e.target.value; onChange(); };
+  $('#a-job').onchange = e => {
+    state.job = e.target.value;
+    const pre = cloud.JOB_PERMS[state.job];
+    if (pre) { state.perms = { ...state.perms, ...pre }; document.querySelectorAll('[data-perm]').forEach(i => { i.checked = !!state.perms[i.dataset.perm]; }); toast('Droits proposés pour cette fonction'); }
+    onChange();
+  };
   $('#a-comp').oninput = e => { state.company = e.target.value; onChange(); };
 }
 async function companyNames() {
@@ -5186,7 +5195,7 @@ function accessForm(state, projects) {
   return `
     <label class="f">Rôle</label>
     <div class="seg type-seg" id="a-role">
-      <button type="button" data-role="inspector" class="${state.role !== 'admin' ? 'on' : ''}">HSE<small>application de terrain</small></button>
+      <button type="button" data-role="inspector" class="${state.role !== 'admin' ? 'on' : ''}">Utilisateur<small>droits selon sa fonction</small></button>
       <button type="button" data-role="admin" class="${state.role === 'admin' ? 'on' : ''}">Administrateur<small>voit tout, gère l’équipe</small></button></div>
     <div id="a-hse" ${state.role === 'admin' ? 'hidden' : ''}>
       <label class="f">Droits</label>
@@ -5331,7 +5340,7 @@ async function vMember(id) {
     ${p.role === 'admin' ? '' : `<button class="btn block" id="m-pw" style="margin-bottom:10px">${ic('lock')} Mot de passe oublié → en créer un provisoire</button>`}
     <button class="btn block ${p.active ? 'danger' : 'primary'}" id="m-act">${p.active ? 'Bloquer l’accès' : 'Réactiver l’accès'}</button>`}`;
   const saveJob = debounce(async () => {
-    try { await cloud.setAccess(id, { job: state.job, company: state.company }); await cloud.refreshDirectory().catch(() => {}); toast('Fonction mise à jour'); } catch (e) { toast(e.message, 4000); }
+    try { await cloud.setAccess(id, { job: state.job, company: state.company, ...(p.role !== 'admin' && p.id !== cloud.uid() ? { perms: state.perms } : {}) }); await cloud.refreshDirectory().catch(() => {}); toast('Fonction et droits mis à jour'); } catch (e) { toast(e.message, 4000); }
   }, 700);
   onCleanup(() => pendingSaves.has(saveJob) && saveJob.flush());
   bindJobForm(state, saveJob);
