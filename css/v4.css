@@ -849,3 +849,32 @@ button.who-row:active { background: var(--surface-2); }
 .zq-sec button { min-height: 42px; padding: 0 16px; font-size: 15px; }
 .zq-sec button.on { background: var(--brand-2); }
 .zq-rec button { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--brand-2) 45%, var(--line-2)); }
+/* plan (v4.16) : un seul filtre visible, zones discrètes, légende repliée */
+.map-top { display: flex; gap: 8px; align-items: center; padding: 10px 0; }
+.map-top .map-views { flex: 1; min-width: 0; }
+.map-top .map-views button { padding: 0 6px; font-size: 14px; }
+.map-filt { flex: none; min-height: 44px; padding: 0 12px; gap: 6px; }
+.map-filt.set { background: var(--brand-2); color: #fff; border-color: transparent; }
+.map-page .pv-area.k-zone { fill-opacity: .05; stroke-width: 1px; stroke-opacity: .5; }
+.map-page .pv-alabel.k-zone { font-size: 11px; padding: 0 5px; opacity: .85; }
+.map-key { position: relative; }
+.mk-info { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border-radius: 50%; border: 0; background: var(--surface-2); color: var(--brand); font: italic 700 14px Georgia, serif; z-index: 1; }
+@media (max-width: 1023px) {
+  .map-key:not(.open) .mk-row { display: none; }
+  .map-key:not(.open) .mk-foot { border-top: 0; padding-top: 0; padding-right: 34px; }
+  .map-key .mk-foot { padding-right: 34px; }
+}
+@media (min-width: 1024px) { .mk-info { display: none; } }
+/* téléphone (v4.17) : Enregistrer · À faire · Plan · Suivi — chaque onglet a un seul rôle */
+.t-ph { display: none; }
+@media (max-width: 1023px) {
+  .t-pc { display: none; } .t-ph { display: inline; }
+  #tabbar a[data-tab="home"] { order: 1; } #tabbar a[data-tab="todo"] { order: 2; } #tabbar a[data-tab="map"] { order: 3; } #tabbar a[data-tab="menu"] { order: 4; }
+  .v-home #my-items, .v-home .kpi-strip, .v-home .kpi-strip + *, .v-home #team-week, .pc-block { display: none !important; }
+  .v-home .section-head:has(+ .kpi-strip), .v-home .section-head:has(+ #team-week) { display: none; }
+}
+.todo-banner { display: flex; align-items: center; gap: 12px; margin: 4px 0 14px; padding: 12px 14px; border-radius: 16px; background: var(--brand); color: #fff; text-decoration: none; box-shadow: var(--sh-1); }
+.todo-banner .tb-n { min-width: 40px; height: 40px; padding: 0 8px; border-radius: 12px; display: grid; place-items: center; background: #F5B400; color: #1A1A1A; font-weight: 800; font-size: 18px; }
+.todo-banner b { display: block; font-size: 15.5px; } .todo-banner small { display: block; opacity: .8; font-size: 13px; }
+@media (min-width: 1024px) { .todo-banner { display: none !important; } }
+#tabbar a > .t-ph, #tabbar a > .t-pc { font: inherit; letter-spacing: inherit; color: inherit; margin: 0; padding: 0; }

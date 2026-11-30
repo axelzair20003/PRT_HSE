@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.16.0';
+export const APP_VERSION = '4.17.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -625,13 +625,16 @@ function registerGrid() {
   return `<div class="section-head"><span>Que voulez-vous enregistrer ?</span></div>
     <div class="reg-grid">${MODULES.map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
       <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-txt"><span class="reg-l">${esc(m.label)}</span></span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}</div>
-    <div class="reg-links"><a href="#/kb">${ic('file', 20)}<span>Knowledge base</span>${ic('chevron', 16)}</a><a href="#/metrics">${ic('chart', 20)}<span>Metrics HSE</span>${ic('chevron', 16)}</a></div>`;
+    <div class="reg-links pc-block"><a href="#/kb">${ic('file', 20)}<span>Knowledge base</span>${ic('chevron', 16)}</a><a href="#/metrics">${ic('chart', 20)}<span>Metrics HSE</span>${ic('chevron', 16)}</a></div>`;
 }
 function bindRegisterGrid() {
   view.querySelectorAll('[data-mod]').forEach(b => b.onclick = () => {
     const m = MODULES.find(x => x.k === b.dataset.mod);
     if (!modReady(m)) { toast(`« ${m.label} » arrive bientôt dans l’app`); return; }
-    if (m.run) m.run(); else location.hash = m.href;
+    const phone = matchMedia('(max-width: 1023px)').matches;
+    const NEW = { observation: () => newObservationSheet(), inspection: () => { location.hash = cloud.can('audit') ? '#/start' : '#/audits'; }, incident: () => newIncident(), action: () => newActionSheet(),
+      communication: () => newEvent(), permit: () => newPermit(), rams: () => newRams(), equipment: () => newEquip(), hazard: () => newRegItem('chemical') };
+    if (phone && NEW[m.k]) NEW[m.k](); else if (m.run) m.run(); else location.hash = m.href;
   });
 }
 /** Accueil téléphone : l'essentiel en un coup d'œil (3 chiffres touchables) */
@@ -841,6 +844,7 @@ async function vHome() {
   view.innerHTML = `
     ${cloud.enabled ? '<button class="sync-pill" id="sync-now" hidden></button>' : ''}
     <div class="greet-row"><section class="greet"><small>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</small><h1>${hello}${fn ? ' ' + esc(fn) : ''}</h1></section></div>
+    <a class="todo-banner" id="todo-banner" href="#/todo" hidden></a>
     ${notices}
     <section class="home-hero">
       <div class="hero-id">
@@ -874,7 +878,7 @@ async function vHome() {
     if (plan?.blobId && hero) hero.style.setProperty('--hero-img', `url("${await db.blobURL(plan.blobId)}")`);
     $('#hero-logo').src = BRAND.logo;
   })();
-  bindRegisterGrid();
+  bindRegisterGrid(); setTodoBadge();
   view.querySelector('[data-help]')?.addEventListener('click', () => helpMail('help'));
   view.querySelector('[data-idea]')?.addEventListener('click', () => helpMail('idea'));
   bindItems(acts, subs, prof);
@@ -4178,7 +4182,11 @@ async function homeInbox(acts, subs, prof) {
 }
 
 // ---------- téléphone : onglets « À faire » et « Menu » ----------
-function setTodoBadge(n) {
+let lastTodoN = 0;
+function setTodoBadge(n = lastTodoN) {
+  lastTodoN = n;
+  const tb = document.getElementById('todo-banner');
+  if (tb) { tb.hidden = !n; tb.innerHTML = `<span class="tb-n">${n}</span><span class="grow"><b>élément${n > 1 ? 's' : ''} à faire ou à approuver</b><small>Voir ma liste</small></span>${ic('chevron', 18)}`; }
   document.querySelectorAll('#tabbar a[data-tab="todo"]').forEach(t => {
     let b = t.querySelector('.tab-badge');
     if (!n) { b?.remove(); t.removeAttribute('aria-label'); return; }
@@ -4192,23 +4200,31 @@ async function vTodo() {
   const prof = cloud.enabled ? await db.getMeta('profiles', {}) : {};
   view.innerHTML = (await homeInbox(acts, subs, prof)).replace('<h2 class="items-title">Mes éléments à faire, vérifier ou suivre</h2>', '');
 }
-function vMenu() {
-  setTop({ title: 'Menu', sub: PROJECT?.name || '' });
+async function vMenu() {
+  setTop({ title: 'Suivi', sub: PROJECT?.name || '', actions: [{ icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }] });
+  const [insps, acts, incs, perms, rams, evs, eqs, chems, obs, mets] = await Promise.all(['inspections', 'actions', 'incidents', 'permits', 'rams', 'events', 'equipment', 'chemicals', 'observations', 'metrics'].map(x => pAll(x).then(l => l.filter(r => !r.deleted))));
+  const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const month = insps.filter(i => i.date >= since), pcts = month.map(i => overallScore(i.scores, i.bonus, i.penalty).pct).filter(x => x !== null);
+  const avgPct = pcts.length ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null;
+  const C = { observation: obs.length, inspection: insps.length, incident: incs.filter(i => !['closed', 'cancelled'].includes(i.stage)).length, action: acts.filter(a => a.status !== 'Closed').length,
+    communication: evs.length, permit: perms.filter(p => ['pending', 'approved'].includes(p.status)).length, rams: rams.filter(r => r.status === 'approved').length,
+    equipment: eqs.map(eqNorm).filter(e => eqState(e) === 'overdue').length, hazard: chems.length, subs: null };
+  const CL = { observation: 'observations', inspection: 'audits', incident: 'ouverts', action: 'ouvertes', communication: 'événements', permit: 'en cours', rams: 'approuvées', equipment: 'en retard', hazard: 'produits' };
   const row = (href, icon, c, l, s) => `<a class="menu-row" href="${href}"><span class="ib-dot" style="--c:${c}">${ic(icon, 18)}</span><span class="grow"><b>${esc(l)}</b>${s ? `<small>${esc(s)}</small>` : ''}</span>${ic('chevron', 18)}</a>`;
-  const mods = MODULES.filter(m => m.href).map(m => row(m.href, m.icon, m.c, m.label, ''));
-  view.innerHTML = `<div class="section-head"><span>Modules</span></div><div class="card menu-list">${mods.join('')}</div>
-    <div class="section-head"><span>Suivi</span></div><div class="card menu-list">
-      ${row('#/audits', 'file', '#0B2D5B', 'Audits PRT', 'Tous les audits et leurs scores')}
-      ${row('#/actions', 'check', '#2E7D32', 'Actions', 'Toutes les actions du chantier')}
-      ${row('#/map', 'map', '#1A56A8', 'Plan', 'Les éléments sur le plan du chantier')}
-      ${row('#/metrics', 'chart', '#0B7285', 'Metrics HSE', 'Heures travaillées par mois')}
+  const mods = MODULES.filter(m => m.href).map(m => row(m.href, m.icon, m.c, m.k === 'inspection' ? 'Audits PRT' : m.label, C[m.k] === null || C[m.k] === undefined ? '' : `${C[m.k]} ${CL[m.k]}`));
+  view.innerHTML = `${await kpiStrip(month, avgPct, acts.filter(isLate).length, acts.filter(a => a.status !== 'Closed').length)}
+    <div class="section-head"><span>Registres</span></div><div class="card menu-list">${mods.join('')}</div>
+    <div class="section-head"><span>Chantier</span></div><div class="card menu-list">
+      ${row('#/metrics', 'chart', '#0B7285', 'Metrics HSE', `${mets.length} mois déclarés`)}
       ${row('#/kb', 'file', '#1565C0', 'Knowledge base', 'Définitions, notes et procédures')}
       ${cloud.isAdmin() || !cloud.enabled ? row('#/stats', 'chart', '#6A4BC4', 'Pilotage', 'Indicateurs et export Power BI') : ''}</div>
     <div class="section-head"><span>Réglages</span></div><div class="card menu-list">
       ${row('#/settings', 'gear', '#37474F', 'Réglages', 'Compte, projets, équipe, plans')}</div>`;
+  view.querySelector('.kpi-strip')?.previousElementSibling?.remove();
 }
 // ---------- carte / plan ----------
-const mapF = { view: 'audits', period: 30, sub: '' };
+const mapF = { view: 'all', period: 30, sub: '', scores: false };
+const inPoly = (pt, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > pt.y) !== (b.y > pt.y) && pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
 async function vMap(q) {
   view.classList.add('full', 'map-page');
   const { subs, subList, plans, planList } = await maps();
@@ -4221,16 +4237,14 @@ async function vMap(q) {
   const team = cloud.can('team') ? (await cloud.teamAudits()).filter(a => (!PROJECT || a.projectId === PROJECT.id)) : [];
   const active = subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name));
   const pctOf = i => overallScore(i.scores, i.bonus, i.penalty).pct;
-  const VIEWS = [['audits', 'Audits'], ['obs', 'Observations'], ['actions', 'Actions'], ['zones', 'Scores']];
+  const VIEWS = [['all', 'Tout'], ['audits', 'Audits'], ['obs', 'Observations'], ['actions', 'Actions']];
+  if (mapF.view === 'zones') { mapF.view = 'audits'; mapF.scores = true; }
+  const V = () => mapF.scores && ['all', 'audits'].includes(mapF.view) ? 'zones' : mapF.view;
   view.innerHTML = `
     <div class="map-bar">
       ${onlyInsp || onlyTeam ? `<div class="map-only"><span class="grow"><b>Un seul audit affiché</b></span><a class="btn small-btn" href="#/map?plan=${planId}">Tout afficher</a></div>` : `
-      <div class="seg map-views">${VIEWS.map(([k, l]) => `<button data-mv="${k}" class="${mapF.view === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="map-sels">
-        <select class="in f-sel" id="m-per">${[[7, '7 jours'], [30, '30 jours'], [90, '3 mois'], [0, 'Depuis le début']].map(([v, l]) => `<option value="${v}" ${mapF.period === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        <select class="in f-sel ${mapF.sub ? 'set' : ''}" id="m-sub"><option value="">Entreprises</option>${active.map(s => `<option value="${s.id}" ${mapF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
-        ${planList.length > 1 ? `<select class="in f-sel" id="m-plan">${planList.map(p => `<option value="${p.id}" ${p.id === planId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}
-      </div>`}
+      <div class="map-top"><div class="seg map-views">${VIEWS.map(([k, l]) => `<button data-mv="${k}" class="${mapF.view === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      </div><button type="button" class="btn map-filt ${mapF.sub || mapF.period !== 30 || mapF.scores || planList.length > 1 ? 'set' : ''}" id="m-filt">${ic('filter', 18)}<span>Filtres</span></button></div>`}
     </div>
     <div class="map-main"><div id="map" class="pv map-fill"></div><aside class="map-side" id="m-side" aria-label="Éléments affichés sur le plan"></aside></div>
     <div class="map-key" id="m-key"></div>`;
@@ -4273,8 +4287,8 @@ async function vMap(q) {
   const visObs = () => obs.filter(o => (o.planId || '') === planId && o.pin && o.date >= since() && (!mapF.sub || o.subId === mapF.sub));
   const computeAreas = () => {
     const ps = places(), used = new Set(ps.map(e => e.area?.zoneId).filter(Boolean));
-    const zonesView = mapF.view === 'zones';
-    const out = planZones().filter(z => !used.has(z.id)).map(z => ({ id: 'z:' + z.id, pts: z.pts, kind: 'zone', label: zonesView ? z.name : '', color: '#607D8B' }));
+    const zonesView = V() === 'zones';
+    const out = planZones().filter(z => !used.has(z.id)).map(z => ({ id: 'z:' + z.id, pts: z.pts, kind: 'zone', label: z.name, color: '#607D8B' }));
     if ((mapF.view === 'actions' || mapF.view === 'obs') && !onlyInsp) return out;
     for (const e of ps) if (e.area) {
       const one = e.list.length === 1 ? e.list[0] : null;
@@ -4293,20 +4307,15 @@ async function vMap(q) {
       acts.filter(a => a.planId === planId && a.pin && a.inspectionId === onlyInsp).forEach(a => out.push({ id: 'a:' + a.id, ...a.pin, label: '!', kind: 'action' }));
       return out;
     }
-    if (mapF.view === 'actions') {
-      visActs().forEach(a => out.push({ id: 'a:' + a.id, ...a.pin, label: '!', kind: 'action' }));
-      return out;
-    }
-    if (mapF.view === 'obs') {
-      visObs().forEach(o => out.push({ id: 'o:' + o.id, ...o.pin, color: OBS_TYPES[o.type]?.c || '#607D8B', label: OBS_TYPES[o.type]?.ab || 'OBS' }));
-      return out;
-    }
+    if (mapF.view === 'actions' || mapF.view === 'all') visActs().forEach(a => out.push({ id: 'a:' + a.id, ...a.pin, label: '!', kind: 'action' }));
+    if (mapF.view === 'obs' || mapF.view === 'all') visObs().forEach(o => out.push({ id: 'o:' + o.id, ...o.pin, color: OBS_TYPES[o.type]?.c || '#607D8B', label: OBS_TYPES[o.type]?.ab || 'OBS' }));
+    if (mapF.view === 'actions' || mapF.view === 'obs') return out;
     for (const e of places()) if (!e.area && e.pin) {
       const one = e.list.length === 1 ? e.list[0] : null;
-      if (mapF.view === 'zones') out.push({ id: 'p:' + e.k, ...e.pin, fixed: true, color: e.pct === null ? '#9E9E9E' : rating(e.pct).color, label: e.pct === null ? '—' : Math.round(e.pct * 100) });
+      if (V() === 'zones') out.push({ id: 'p:' + e.k, ...e.pin, fixed: true, color: e.pct === null ? '#9E9E9E' : rating(e.pct).color, label: e.pct === null ? '—' : Math.round(e.pct * 100) });
       else out.push({ id: one ? 'i:' + one.id : 'p:' + e.k, ...e.pin, fixed: !one, count: e.list.length, color: one ? auditColor(one, subs) : '#0B2D5B', label: one ? auditAbbr(one, subs) : String(e.list.length) });
     }
-    if (mapF.view === 'audits') team.filter(a => a.planId === planId && a.pin && !a.area?.pts && (onlyTeam ? a.id === onlyTeam : a.date >= since() && (!mapF.sub || (a.subIds || []).includes(mapF.sub))))
+    if (mapF.view === 'audits' || mapF.view === 'all') team.filter(a => a.planId === planId && a.pin && !a.area?.pts && (onlyTeam ? a.id === onlyTeam : a.date >= since() && (!mapF.sub || (a.subIds || []).includes(mapF.sub))))
       .forEach(a => out.push({ id: 't:' + a.id, ...a.pin, fixed: true, color: teamColor(a, subs), label: (a.subIds || []).length === 1 ? abbr(subs[a.subIds[0]]?.name) : 'ZON', ghost: true }));
     return out;
   };
@@ -4315,6 +4324,7 @@ async function vMap(q) {
     .map(id => `<span><i style="background:${esc(subs[id].color || '#9E9E9E')}"></i>${esc(subs[id].name)}</span>`).join('');
   /** Éléments affichés sur le plan, du plus récent au plus ancien : entreprise, HSE, type, date, zone */
   const feed = () => {
+    if (mapF.view === 'all') { const keep = mapF.view; const all = ['audits', 'obs', 'actions'].flatMap(v => { mapF.view = v; const l = feed(); mapF.view = keep; return l; }); return all; }
     if (mapF.view === 'obs') return visObs().map(o => ({ id: 'o:' + o.id, pin: o.pin, date: o.date, color: OBS_TYPES[o.type]?.c || '#607D8B', tag: OBS_TYPES[o.type]?.ab || 'OBS',
       what: OBS_TYPES[o.type]?.l || 'Observation', who: [subs[o.subId]?.name, personFull(o.owner, o.inspectors || '')].filter(Boolean).join(' · '), text: o.description, zone: o.zone }));
     if (mapF.view === 'actions') return visActs().map(a => ({ id: 'a:' + a.id, pin: a.pin, date: a.dueDate || '', due: true, color: '#D32F2F', tag: '!', late: isLate(a),
@@ -4340,7 +4350,7 @@ async function vMap(q) {
     const list = feed();
     const per = mapF.view === 'actions' ? 'actions ouvertes' : PERIOD_FR[mapF.period];
     const listBtn = `<button type="button" class="mk-list" id="mk-list">${ic('list', 16)} Liste</button>`;
-    k.innerHTML = mapF.view === 'zones'
+    k.innerHTML = V() === 'zones'
       ? `<div class="mk-row">${RATINGS.map((r, i) => `<span><i style="background:${r.color}"></i>${['≥ 90 %', '80–89', '70–79', '50–69', '< 50 %'][i]}</span>`).join('')}<span><i style="background:#9E9E9E"></i>non noté</span></div><div class="mk-foot">Score du dernier audit de chaque zone</div>`
       : mapF.view === 'obs'
         ? `<div class="mk-row">${Object.values(OBS_TYPES).map(t => `<span><i class="mk-pin" style="background:${t.c}">${t.ab}</i>${t.l}</span>`).join('')}</div><div class="mk-foot"><span>${list.length} observation${list.length > 1 ? 's' : ''} · ${per}</span>${listBtn}</div>`
@@ -4348,6 +4358,10 @@ async function vMap(q) {
           ? `<div class="mk-row"><span><i class="k-act">!</i>Action ouverte</span><span class="muted">l’entreprise est dans la liste</span></div><div class="mk-foot"><span>${list.length} ${per}</span>${listBtn}</div>`
           : `<div class="mk-row">${subKey(visible().flatMap(i => subIdsOf(i)))}${visible().some(i => !subIdsOf(i).length) ? '<span><i style="background:#0B2D5B"></i>Audit de zone</span>' : ''}<span><i class="mk-zone"></i>Zone auditée</span></div>
              <div class="mk-foot"><span>${list.length} audit${list.length > 1 ? 's' : ''} · ${per}</span>${listBtn}</div>`;
+    if (mapF.view === 'all') k.innerHTML = `<div class="mk-row"><span><i style="background:#0B2D5B"></i>Audit</span><span><i class="mk-pin" style="background:#2E7D32">OBS</i>Observation</span><span><i class="k-act">!</i>Action ouverte</span></div><div class="mk-foot"><span>${list.length} élément${list.length > 1 ? 's' : ''} · ${per}</span>${listBtn}</div>`;
+    k.insertAdjacentHTML('afterbegin', '<button type="button" class="mk-info" id="mk-info" aria-label="Légende">i</button>');
+    k.classList.toggle('open', !!mapF.keyOpen);
+    $('#mk-info').onclick = () => { mapF.keyOpen = !mapF.keyOpen; k.classList.toggle('open', mapF.keyOpen); };
     if (side) { side.hidden = false; side.innerHTML = `<div class="mf-head"><b>Sur le plan</b><span class="muted small">${list.length} · ${per}</span></div>${feedHTML(list)}`; }
     $('#mk-list')?.addEventListener('click', () => openSheet(`<h3>Sur le plan</h3><p class="muted small">${esc(VIEWS.find(v => v[0] === mapF.view)?.[1] || '')} · ${per}${mapF.sub && subs[mapF.sub] ? ' · ' + esc(subs[mapF.sub].name) : ''}</p>
       <div class="mf-list">${feedHTML(feed())}</div><button class="btn block" data-close style="margin-top:10px">Fermer</button>`,
@@ -4361,6 +4375,18 @@ async function vMap(q) {
       ${o.description ? `<p>${esc(o.description)}</p>` : ''}
       <div class="btns"><a class="btn primary" href="#/obs/${o.id}" data-close>Ouvrir l’observation</a><button class="btn" data-close>Fermer</button></div>`);
   };
+  const zoneSheet = (zid, x, y) => {
+    const z = planZones().find(q => q.id === zid); if (!z) return newObservationHere(planId, { x, y }, subList);
+    const inside = f => f.pin && inPoly(f.pin, z.pts) || (f.zone && f.zone === z.name);
+    const keep = mapF.view; mapF.view = 'all'; const list = feed().filter(inside); mapF.view = keep;
+    openSheet(`<h3>Zone ${esc(z.name)}</h3><p class="muted small">${list.length ? list.length + ' élément' + (list.length > 1 ? 's' : '') + ' · ' + PERIOD_FR[mapF.period] : 'Rien d’enregistré ici sur la période'}</p>
+      ${list.length ? `<div class="mf-list">${feedHTML(list)}</div>` : ''}
+      <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="zs-new">${ic('plus', 18)} Nouvelle observation ici</button><button class="btn block" data-close>Fermer</button></div>`,
+    (el, close) => {
+      el.querySelector('#zs-new').onclick = () => { close(); setTimeout(() => newObservationHere(planId, { x, y }, subList, z.name), 220); };
+      el.addEventListener('click', e => { const r = e.target.closest('[data-f]'); if (r) { close(); setTimeout(() => focusItem(r.dataset.f), 220); } });
+    });
+  };
   const placeSheet = k => {
     const e = places().find(x => x.k === k); if (!e) return;
     openSheet(`<h3>${esc(e.zone || 'Lieu')}</h3>
@@ -4372,7 +4398,7 @@ async function vMap(q) {
     imageURL: await db.blobURL(plans[planId].blobId), pins: computePins(), areas: computeAreas(), cover: 6, cluster: !onlyInsp,
     focus: onlyInsp ? (insps.find(i => i.id === onlyInsp)?.pin) : onlyTeam ? team.find(a => a.id === onlyTeam)?.pin : null,
     onPinTap: p => p.id.startsWith('t:') ? teamSheet(team.find(a => a.id === p.id.slice(2)), subs) : p.id.startsWith('p:') ? placeSheet(p.id.slice(2)) : p.id.startsWith('o:') ? obsPinSheet(p.id.slice(2)) : pinSheet(p.id, { subs, insps, acts }),
-    onZoneTap: (z, x, y) => z.id.startsWith('p:') ? placeSheet(z.id.slice(2)) : z.id.startsWith('ta:') ? teamSheet(team.find(a => a.id === z.id.slice(3)), subs) : newObservationHere(planId, { x, y }, subList, planZones().find(pz => 'z:' + pz.id === z.id)?.name || ''),
+    onZoneTap: (z, x, y) => z.id.startsWith('p:') ? placeSheet(z.id.slice(2)) : z.id.startsWith('ta:') ? teamSheet(team.find(a => a.id === z.id.slice(3)), subs) : (z.id.startsWith('z:') ? zoneSheet(z.id.slice(2), x, y) : newObservationHere(planId, { x, y }, subList)),
     // appui long sur une épingle puis glisser : on la déplace
     onPinMove: cloud.can('actions') ? async (p, x, y) => {
       const [kind, id] = p.id.split(':');
@@ -4386,16 +4412,24 @@ async function vMap(q) {
   });
   onCleanup(() => pv.destroy());
   if (onlyInsp) { const ia = insps.find(i => i.id === onlyInsp)?.area?.pts; if (ia) setTimeout(() => pv.focusArea(ia), 150); }
-  const redraw = () => { pv.setPins(computePins()); pv.setAreas(computeAreas()); drawKey(); };
+  const redraw = () => { pv.setPins(computePins()); pv.setAreas(computeAreas()); drawKey(); $('#m-filt')?.classList.toggle('set', !!(mapF.sub || mapF.period !== 30 || mapF.scores)); };
   drawKey();
   view.querySelector('.map-views')?.addEventListener('click', e => {
     const b = e.target.closest('[data-mv]'); if (!b) return;
-    mapF.view = b.dataset.mv; view.querySelectorAll('[data-mv]').forEach(x => x.classList.toggle('on', x === b));
-    $('#m-per').disabled = mapF.view === 'actions'; redraw();
+    mapF.view = b.dataset.mv; view.querySelectorAll('[data-mv]').forEach(x => x.classList.toggle('on', x === b)); redraw();
   });
-  if ($('#m-per')) { $('#m-per').disabled = mapF.view === 'actions'; $('#m-per').onchange = e => { mapF.period = +e.target.value; redraw(); }; }
-  $('#m-sub')?.addEventListener('change', e => { mapF.sub = e.target.value; e.target.classList.toggle('set', !!mapF.sub); redraw(); });
-  $('#m-plan')?.addEventListener('change', e => { location.hash = '#/map?plan=' + e.target.value; });
+  $('#m-filt')?.addEventListener('click', () => openSheet(`<h3>Filtres du plan</h3>
+    <label class="f" style="margin-top:0">Période</label><div class="seg" id="mf-per">${[[7, '7 j'], [30, '30 j'], [90, '3 mois'], [0, 'Tout']].map(([v, l]) => `<button type="button" data-v="${v}" class="${mapF.period === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <label class="f">Entreprise</label><select class="in" id="mf-sub"><option value="">Toutes les entreprises</option>${active.map(x => `<option value="${x.id}" ${mapF.sub === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+    ${planList.length > 1 ? `<label class="f">Plan</label><select class="in" id="mf-plan">${planList.map(x => `<option value="${x.id}" ${x.id === planId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
+    <label class="perm-row" style="margin-top:14px"><span class="grow"><b>Scores PRT des zones</b><small>colore les zones auditées selon leur dernier score</small></span><input type="checkbox" class="switch" id="mf-sc" ${mapF.scores ? 'checked' : ''}></label>
+    <div style="display:grid;gap:10px;margin-top:14px"><button class="btn primary block" data-close>Voir le plan</button></div>`,
+  el => {
+    el.querySelector('#mf-per').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; mapF.period = +b.dataset.v; el.querySelectorAll('#mf-per button').forEach(x => x.classList.toggle('on', x === b)); redraw(); };
+    el.querySelector('#mf-sub').onchange = e => { mapF.sub = e.target.value; redraw(); };
+    el.querySelector('#mf-sc').onchange = e => { mapF.scores = e.target.checked; redraw(); };
+    el.querySelector('#mf-plan')?.addEventListener('change', e => { location.hash = '#/map?plan=' + e.target.value; });
+  }));
 }
 function pinSheet(pid, { subs, insps, acts }) {
   const [kind, id] = pid.split(':');
@@ -5634,6 +5668,7 @@ const routes = [
   [/^\/chem\/([^/]+)$/, id => vRegItem('chemical', id), 'chem'],
   [/^\/todo$/, vTodo, 'todo'],
   [/^\/menu$/, vMenu, 'menu'],
+  [/^\/suivi$/, vMenu, 'menu'],
   [/^\/metrics$/, vMetrics, 'metrics'],
   [/^\/kb$/, vKb, 'kb'],
   [/^\/kb\/([^/]+)$/, vArticle, 'kb'],
