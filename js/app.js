@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.13.0';
+export const APP_VERSION = '4.13.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -829,10 +829,7 @@ async function vHome() {
   view.classList.add('v-home');
   view.innerHTML = `
     ${cloud.enabled ? '<button class="sync-pill" id="sync-now" hidden></button>' : ''}
-    <div class="greet-row"><section class="greet"><small>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</small><h1>${hello}${fn ? ' ' + esc(fn) : ''}</h1></section>
-    <div class="help-bar"><button type="button" class="hb hb-help" data-help>${ic('lifebuoy', 20)}<span>Aide</span></button>
-    <button type="button" class="hb hb-idea" data-idea>${ic('bulb', 20)}<span>Proposer une amélioration</span></button></div></div>
-    ${glance(acts, avgPct)}
+    <div class="greet-row"><section class="greet"><small>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</small><h1>${hello}${fn ? ' ' + esc(fn) : ''}</h1></section></div>
     ${notices}
     <section class="home-hero">
       <div class="hero-id">
@@ -848,15 +845,15 @@ async function vHome() {
       ${cloud.can('audit') ? `<a class="hero-cta" href="#/start">${ic('plus')} Nouvel audit</a>` : ''}
     </section>
     ${resume}
+    ${registerGrid()}
+    ${myItems(acts, subs, prof)}
     ${await homeIncidents(subs)}
     ${await homePermits(subs)}
     ${await homeMetrics()}
     ${await homeKb()}
-    ${registerGrid()}
     ${insps.length ? pulseCard(insps, month, avgPct, late.length, openActs) : ''}
     ${teamCard}
-    ${cloud.can('audit') && !subList.some(s => !s.archived) ? noCompanyCard() : ''}
-    ${myItems(acts, subs, prof)}`;
+    ${cloud.can('audit') && !subList.some(s => !s.archived) ? noCompanyCard() : ''}`;
   if (teamAdmin && navigator.onLine) cloud.team().then(async () => {
     const html = await teamWeekCard(), box = view.querySelector('#team-week');
     if (!view.isConnected) return;

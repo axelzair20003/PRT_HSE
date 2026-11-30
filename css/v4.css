@@ -791,3 +791,7 @@ button.who-row:active { background: var(--surface-2); }
 .pv-alabel.k-sel { transform: translate(-50%, 55%) scale(var(--inv, 1)); transform-origin: 50% 0; }
 .eq-req { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .eq-req label { grid-column: 1 / -1; display: grid; gap: 4px; }
+/* accueil : finitions (30/11) */
+.section-head a { text-decoration: none; font-weight: 600; color: var(--brand-2); }
+.reg-links a span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15.5px; }
+.reg-l { overflow-wrap: normal; hyphens: none; font-size: clamp(14px, 3.9vw, 16px); }
