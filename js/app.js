@@ -669,7 +669,7 @@ function myItems(acts, subs, prof = {}) {
     ? [['todo', 'Mes éléments à faire', 'À faire', L.todo], ['approve', 'À approuver par moi', 'À approuver', L.approve], ['assigned', 'Assignés par moi', 'Assignés par moi', L.assigned], ['late', 'En retard', 'En retard', L.late]]
     : [['todo', 'Mes actions à faire', 'À faire', L.todo], ['late', 'Actions en retard', 'En retard', L.late]];
   const cur = tabs.find(t => t[0] === itemsTab) || tabs[0];
-  const empty = { todo: 'Rien à faire pour l’instant 👍', late: 'Aucune action en retard 👍', approve: 'Rien à approuver 👍', assigned: 'Vous n’avez rien assigné à quelqu’un d’autre.' }[cur[0]];
+  const empty = { todo: 'Rien à faire pour l’instant', late: 'Aucun élément en retard', approve: 'Rien à approuver', assigned: 'Vous n’avez rien assigné à quelqu’un d’autre' }[cur[0]];
   const more = k => `#/actions${k === 'late' ? '?late=1' : k === 'todo' ? '' : '?mine=' + k}`;
   const pcTabs = tabs.filter(t => teamOn() ? t[0] !== 'late' : true);
   return `<div id="my-items"><h2 class="items-title">Mes éléments</h2>
