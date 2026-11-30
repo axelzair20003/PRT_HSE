@@ -58,7 +58,7 @@ create table if not exists public.docs (
 );
 alter table public.docs add column if not exists project text;
 alter table public.docs drop constraint if exists docs_kind_check;
-alter table public.docs add constraint docs_kind_check check (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'sub', 'plan', 'project', 'summary'));
+alter table public.docs add constraint docs_kind_check check (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'sub', 'plan', 'project', 'summary'));
 create index if not exists docs_updated_idx on public.docs (updated_at);
 create index if not exists docs_owner_idx on public.docs (owner);
 
@@ -135,7 +135,7 @@ create policy "docs: lecture" on public.docs
   for select to authenticated using (
     (select app_private.is_active()) and (
       kind = 'sub' or owner = (select auth.uid()) or (select app_private.is_admin())
-      or (kind in ('plan', 'project') and app_private.can_project(project))
+      or (kind in ('plan', 'project', 'event') and app_private.can_project(project))
       or (kind = 'summary' and (select app_private.has_perm('team')) and app_private.can_project(project))
       or (kind = 'action' and (select app_private.has_perm('teamActions')) and app_private.can_project(project))
       or (kind in ('action', 'incident', 'permit', 'rams') and (data -> 'participants') ? (select auth.uid())::text and app_private.can_project(project))
@@ -146,20 +146,20 @@ create policy "docs: lecture" on public.docs
 drop policy if exists "docs: création" on public.docs;
 create policy "docs: création" on public.docs
   for insert to authenticated with check (
-    (select app_private.is_active()) and ((kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'summary') and owner = (select auth.uid()) and app_private.can_project(project)) or (select app_private.is_admin()))
+    (select app_private.is_active()) and ((kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'sub', 'summary') and owner = (select auth.uid()) and app_private.can_project(project)) or (select app_private.is_admin()))
   );
 
 drop policy if exists "docs: modification" on public.docs;
 create policy "docs: modification" on public.docs
   for update to authenticated
   using ((select app_private.is_active()) and (
-    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'summary') and owner = (select auth.uid()))
+    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'sub', 'summary') and owner = (select auth.uid()))
     or (select app_private.is_admin())
     or (kind = 'action' and ((data ->> 'assignee') = (select auth.uid())::text or (data ->> 'verifier') = (select auth.uid())::text) and app_private.can_project(project))
     or (kind in ('incident', 'rams') and (data -> 'editors') ? (select auth.uid())::text and app_private.can_project(project))
     or (kind in ('permit', 'rams') and (data ->> 'approver') = (select auth.uid())::text and app_private.can_project(project))))
   with check ((select app_private.is_active()) and (
-    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'summary') and owner = (select auth.uid()) and app_private.can_project(project))
+    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'sub', 'summary') and owner = (select auth.uid()) and app_private.can_project(project))
     or (select app_private.is_admin())
     or (kind in ('action', 'incident', 'permit', 'rams') and (data -> 'participants') ? (select auth.uid())::text and app_private.can_project(project))));
 
@@ -269,6 +269,16 @@ create policy "photos: actions partagées" on storage.objects for select
       and ((d.data -> 'photos') ? storage.filename(name) or (d.data -> 'photosAfter') ? storage.filename(name)
            or (d.kind = 'rams' and exists (select 1 from jsonb_array_elements(d.data -> 'signatures') s where s ->> 'blobId' = storage.filename(name))))
       and (d.owner::text = (storage.foldername(name))[1] or (d.data -> 'photoBy' ->> storage.filename(name)) = (storage.foldername(name))[1])));
+
+-- Photos et signatures de présence des communications : visibles de l'équipe du projet
+drop policy if exists "photos: communication" on storage.objects;
+create policy "photos: communication" on storage.objects for select
+  using (bucket_id = 'photos' and app_private.is_active() and exists (
+    select 1 from public.docs d
+    where d.kind = 'event' and not d.deleted and app_private.can_project(d.project)
+      and d.owner::text = (storage.foldername(name))[1]
+      and ((d.data -> 'photos') ? storage.filename(name)
+           or exists (select 1 from jsonb_array_elements(d.data -> 'attendees') s where s ->> 'blobId' = storage.filename(name)))));
 
 drop policy if exists "shared: lecture" on storage.objects;
 create policy "shared: lecture" on storage.objects for select

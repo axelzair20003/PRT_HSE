@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.8.1';
+export const APP_VERSION = '4.9.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -309,7 +309,7 @@ async function migrateProjects() {
 async function maps() {
   const [subs, plans] = await Promise.all([db.all('subs', { includeDeleted: true }), db.all('plans')]);
   const named = subs.filter(s => !s.deleted && (s.name || '').trim());
-  const inProj = s => !PROJECT || !Array.isArray(PROJECT.companyIds) || PROJECT.companyIds.includes(s.id);
+  const inProj = s => !PROJECT || !Array.isArray(PROJECT.companyIds) || PROJECT.companyIds.includes(s.id) || (s.projectIds || []).includes(PROJECT.id);
   const projPlans = plans.filter(inProject);
   return { subs: Object.fromEntries(subs.map(s => [s.id, s])), subList: named.filter(inProj), allSubs: named,
     plans: Object.fromEntries(plans.map(p => [p.id, p])), planList: projPlans };
@@ -613,7 +613,7 @@ const MODULES = [
   { k: 'inspection', label: 'Inspection', icon: 'clipboard', c: '#0B2D5B', href: '#/audits' },
   { k: 'incident', label: 'Incident', icon: 'siren', c: '#C62828', href: '#/incidents' },
   { k: 'action', label: 'Action', icon: 'action', c: '#2E7D32', href: '#/actions' },
-  { k: 'communication', label: 'Communication', icon: 'megaphone', c: '#6A1B9A' },
+  { k: 'communication', label: 'Communication', icon: 'megaphone', c: '#6A1B9A', href: '#/events' },
   { k: 'subs', ill: 'subs', label: 'Sous-traitants', icon: 'users', c: '#00695C', href: '#/subs' },
   { k: 'permit', label: 'Permis', icon: 'permit', c: '#B45309', href: '#/permits' },
   { k: 'rams', label: 'RAMS', icon: 'rams', c: '#37474F', href: '#/rams' },
@@ -1875,6 +1875,9 @@ async function exportPowerBI() {
     permis: x.ref, type: PERMIT_TYPES[x.type]?.l || x.type, statut: PSTATUS[x.status]?.fr || x.status, etape: x.status === 'pending' ? x.step + 1 : null, en_attente_de: x.status === 'pending' ? personFull(x.approver, '') : '',
     entreprise: subs[x.subId]?.name || x.company || '', titulaire: x.holderName || '', zone: x.zone || '', debut: D(x.startDate), heure_debut: x.startTime || '', fin: D(x.endDate), heure_fin: x.endTime || '',
     description: x.description || '', rams: x.ramsId || '', refus: x.refusal?.note || '', refuse_par: x.refusal ? personFull(x.refusal.by, '') : '', approuve_le: x.approvedAt ? D(x.approvedAt.slice(0, 10)) : null }));
+  const evRows = (admin ? await db.all('events') : await pAll('events')).filter(x => !x.deleted).map(x => ({ date: D(x.date), heure: x.time || '', type: EVENT_TYPES[x.type]?.l || x.type, sujet: x.title || '',
+    anime_par: x.presenter || '', duree_min: x.duration ?? null, participants: (x.attendees || []).length || x.headcount || 0, signatures: (x.attendees || []).length, entreprises: (x.subIds || []).map(id => subs[id]?.name).filter(Boolean).join(', '), zone: x.zone || '' }));
+  if (evRows.length) add(evRows, 'Communication', { sujet: 40, entreprises: 30 });
   if (permRows.length) add(permRows, 'Permis', { description: 40, refus: 30, type: 24, entreprise: 20 });
   const ramsRows = (admin ? await db.all('rams') : await pAll('rams')).filter(x => !x.deleted).map(x => ({
     rams: x.ref || '', nom: x.name || '', statut: RSTATUS[ramsState(x)]?.fr || '', entreprise: subs[x.subId]?.name || 'JDN-Besix', type_document: x.docType || '', debut: D(x.startDate), valable_jusqu_au: D(x.validUntil),
@@ -3365,32 +3368,8 @@ async function ramsGo(r, op) {
 }
 /** Signature d'un ouvrier (nom, badge, signature au doigt) sur le téléphone du conducteur — sans compte */
 function workerSignSheet(r) {
-  openSheet(`<h3>Signature de l’ouvrier</h3><p class="muted small" style="margin-top:-6px">L’ouvrier confirme avoir reçu le briefing de la RAMS ${esc(r.ref || '')} et en avoir compris les risques et mesures.</p>
-    <div class="btns" style="margin:0"><div><label class="f" style="margin-top:0">Nom complet</label><input class="in" id="ws-n" autocomplete="off"></div><div><label class="f" style="margin-top:0">N° de badge</label><input class="in" id="ws-b" autocomplete="off" inputmode="numeric"></div></div>
-    <label class="f">Signature</label><canvas class="sig-pad" id="ws-c"></canvas>
-    <div class="btns" style="margin-top:10px"><button class="btn" id="ws-x">Effacer</button><button class="btn primary" id="ws-ok">Valider</button></div>`,
-  (el, close) => {
-    const cv = el.querySelector('#ws-c'), b = cv.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
-    cv.width = b.width * dpr; cv.height = b.height * dpr;
-    const g = cv.getContext('2d'); g.scale(dpr, dpr); g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#0A1322';
-    let drawing = false, inked = false, last = null;
-    const pt = e => { const q = cv.getBoundingClientRect(); return { x: e.clientX - q.left, y: e.clientY - q.top }; };
-    cv.addEventListener('pointerdown', e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); drawing = true; last = pt(e); });
-    cv.addEventListener('pointermove', e => { if (!drawing) return; const p = pt(e); g.beginPath(); g.moveTo(last.x, last.y); g.lineTo(p.x, p.y); g.stroke(); last = p; inked = true; });
-    const up = () => { drawing = false; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-    el.querySelector('#ws-x').onclick = () => { g.clearRect(0, 0, cv.width, cv.height); inked = false; };
-    el.querySelector('#ws-ok').onclick = async () => {
-      const name = el.querySelector('#ws-n').value.trim(), badge = el.querySelector('#ws-b').value.trim();
-      if (!name) return toast('Nom de l’ouvrier');
-      if (!inked) return toast('Signez dans le cadre');
-      const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height;
-      const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height); o.drawImage(cv, 0, 0);
-      const blobId = await db.putBlob(await new Promise(rs => out.toBlob(rs, 'image/jpeg', 0.85)));
-      r.signatures = [...(r.signatures || []), { name, badge, blobId, at: new Date().toISOString(), by: cloud.uid() }];
-      photoBy(r, [blobId]);
-      await db.put('rams', r); close(); toast(`Signature de ${name} enregistrée`); render();
-    };
-  });
+  personSignSheet({ title: 'Signature de l’ouvrier', intro: `L’ouvrier confirme avoir reçu le briefing de la RAMS ${esc(r.ref || '')} et en avoir compris les risques et mesures.`,
+    onSave: async a => { r.signatures = [...(r.signatures || []), a]; photoBy(r, [a.blobId]); await db.put('rams', r); toast(`Signature de ${a.name} enregistrée`); render(); } });
 }
 const ramsF = { st: 'valid' };
 async function vRamsList() {
@@ -3427,6 +3406,140 @@ async function homePermits(subs) {
   if (!items.length) return '';
   return `<div class="section-head"><span>Permis et RAMS</span><a class="small" href="#/permits">Tout voir</a></div>
     <div class="inc-alerts">${items.slice(0, 5).map(x => `<a class="inc-alert" href="${x.href}"><span class="ia-ic" style="background:color-mix(in srgb, ${x.c} 14%, var(--surface));color:${x.c}">${ic(x.icon, 20)}</span><span class="grow"><b class="ellip">${esc(x.t)}</b><small class="ellip" style="${x.bad ? 'color:var(--danger)' : ''}">${esc(x.s)}</small></span>${ic('chevron', 18)}</a>`).join('')}</div>`;
+}
+
+// ---------- Communication (C&T events) : toolbox, briefing, formation, campagne… ----------
+const EVENT_TYPES = {
+  toolbox: { l: 'Toolbox talk', c: '#1565C0' }, briefing: { l: 'Safety briefing', c: '#0B7285' }, training: { l: 'Training', c: '#6A1B9A' },
+  standdown: { l: 'Safety stand-down', c: '#C62828' }, campaign: { l: 'Campaign / awareness', c: '#E8590C' }, kickoff: { l: 'Kick-off / induction', c: '#2E7D32' }, other: { l: 'Other', c: '#607D8B' },
+};
+/** Signature d'une personne sur le téléphone (nom, n° de badge, signature au doigt) — sans compte */
+function personSignSheet({ title, intro, withCompany = false, onSave }) {
+  openSheet(`<h3>${esc(title)}</h3><p class="muted small" style="margin-top:-6px">${intro}</p>
+    <div class="btns" style="margin:0"><div><label class="f" style="margin-top:0">Nom complet</label><input class="in" id="ws-n" autocomplete="off"></div><div><label class="f" style="margin-top:0">N° de badge</label><input class="in" id="ws-b" autocomplete="off" inputmode="numeric"></div></div>
+    ${withCompany ? `<label class="f">Entreprise</label><input class="in" id="ws-c2" autocomplete="off">` : ''}
+    <label class="f">Signature</label><canvas class="sig-pad" id="ws-c"></canvas>
+    <div class="btns" style="margin-top:10px"><button class="btn" id="ws-x">Effacer</button><button class="btn primary" id="ws-ok">Valider</button></div>`,
+  (el, close) => {
+    const cv = el.querySelector('#ws-c'), b = cv.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = b.width * dpr; cv.height = b.height * dpr;
+    const g = cv.getContext('2d'); g.scale(dpr, dpr); g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#0A1322';
+    let drawing = false, inked = false, last = null;
+    const pt = e => { const q = cv.getBoundingClientRect(); return { x: e.clientX - q.left, y: e.clientY - q.top }; };
+    cv.addEventListener('pointerdown', e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); drawing = true; last = pt(e); });
+    cv.addEventListener('pointermove', e => { if (!drawing) return; const p = pt(e); g.beginPath(); g.moveTo(last.x, last.y); g.lineTo(p.x, p.y); g.stroke(); last = p; inked = true; });
+    const up = () => { drawing = false; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    el.querySelector('#ws-x').onclick = () => { g.clearRect(0, 0, cv.width, cv.height); inked = false; };
+    el.querySelector('#ws-ok').onclick = async () => {
+      const name = el.querySelector('#ws-n').value.trim(), badge = el.querySelector('#ws-b').value.trim(), company = el.querySelector('#ws-c2')?.value.trim() || '';
+      if (!name) return toast('Nom de la personne');
+      if (!inked) return toast('Signez dans le cadre');
+      const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height;
+      const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height); o.drawImage(cv, 0, 0);
+      const blobId = await db.putBlob(await new Promise(rs => out.toBlob(rs, 'image/jpeg', 0.85)));
+      close(); onSave({ name, badge, company, blobId, at: new Date().toISOString(), by: cloud.uid() });
+    };
+  });
+}
+async function newEvent() {
+  openSheet(`<h3>Nouvelle communication</h3><p class="muted">Quel type ?</p>
+    <div class="theme-pick">${Object.entries(EVENT_TYPES).map(([k, t]) => `<button type="button" data-et="${k}"><span class="tp-n" style="background:${t.c};color:#fff">${ic('megaphone', 16)}</span><span class="grow">${esc(t.l)}</span>${ic('chevron', 16)}</button>`).join('')}</div>
+    <button class="btn block" data-close style="margin-top:10px">Annuler</button>`,
+  (el, close) => el.addEventListener('click', async e => {
+    const b = e.target.closest('[data-et]'); if (!b) return; close();
+    const now = new Date();
+    const ev = await db.put('events', { owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, type: b.dataset.et, title: '', date: todayISO(), time: now.toTimeString().slice(0, 5), duration: 15,
+      zone: '', subIds: [], presenter: cloud.enabled ? cloud.myName() : (await getSettings()).inspector || '', topics: '', link: '', attendees: [], headcount: null, photos: [] });
+    location.hash = '#/event/' + ev.id;
+  }));
+}
+async function vEvent(id) {
+  const ev = await db.get('events', id);
+  if (!ev || ev.deleted) return vNotFound();
+  await loadDir();
+  const { subs, subList, plans, planList } = await maps();
+  const T = EVENT_TYPES[ev.type] || EVENT_TYPES.other, edit = isMine(ev);
+  setTop({ title: T.l, sub: ev.title || 'Communication', back: '#/events' });
+  const save = debounce(() => db.put('events', ev), 300);
+  onCleanup(() => save.flush());
+  const F = [{ k: 'title', l: 'Sujet', t: 'text', req: 1 }, { k: 'date', l: 'Date', t: 'date', req: 1 }, { k: 'time', l: 'Heure', t: 'time' }, { k: 'duration', l: 'Durée (minutes)', t: 'num' },
+    { k: 'presenter', l: 'Animé par', t: 'text', req: 1 }, { k: 'topics', l: 'Points abordés', t: 'area' }, { k: 'link', l: 'Support (lien SharePoint)', t: 'text' }];
+  const n = (ev.attendees || []).length;
+  view.innerHTML = `
+    <div class="card inc-head" style="box-shadow:inset 4px 0 0 ${T.c}, var(--sh-2)">
+      <div class="row wrap" style="gap:8px"><span class="stage-chip" style="--sc:${T.c};--sf:#fff">${esc(T.l)}</span><span class="grow"></span><span class="muted small">${dateFR(ev.date)}${ev.time ? ' · ' + esc(ev.time) : ''}</span></div>
+      <div class="act-head-title">${esc(ev.title || 'Communication à compléter')}</div>
+      <div class="ev-stats"><span><b>${n || ev.headcount || 0}</b><small>participant${(n || ev.headcount) > 1 ? 's' : ''}</small></span><span><b>${(ev.subIds || []).length || '—'}</b><small>entreprise${(ev.subIds || []).length > 1 ? 's' : ''}</small></span><span><b>${ev.duration || '—'}</b><small>minutes</small></span></div>
+    </div>
+    <div class="section-head"><span>Détails</span></div>
+    <div class="card" id="e-f">${F.map(f => fieldHTML(f, ev[f.k], !edit)).join('')}
+      ${ev.link && /^https:\/\//.test(ev.link) && !edit ? `<a class="btn block" href="${esc(ev.link)}" target="_blank" rel="noopener" style="margin-top:10px">${ic('file')} Ouvrir le support</a>` : ''}
+      <label class="f">Entreprises concernées</label>
+      <div class="chips-wrap">${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<button type="button" class="pchip ${(ev.subIds || []).includes(s.id) ? 'on' : ''}" data-es="${s.id}" ${edit ? '' : 'disabled'}>${esc(s.name)}</button>`).join('') || '<span class="muted small">Aucune entreprise sur ce projet.</span>'}</div>
+      ${edit ? `<label class="f" for="e-zone">Zone</label><input class="in" id="e-zone" value="${esc(ev.zone || '')}" autocomplete="off" placeholder="ex. base vie, zone B2">` : `<div class="kv"><span>Zone</span><b>${esc(ev.zone || '—')}</b></div>`}
+      <label class="f">Photos</label>${edit ? `<label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="e-photo" multiple></label>` : ''}<div class="thumbs" id="e-thumbs"></div>
+    </div>
+    <div class="section-head"><span>Présence</span><span class="muted small">${n ? n + ' signature' + (n > 1 ? 's' : '') : ''}</span></div>
+    ${(ev.attendees || []).map(a => `<div class="card wit-card"><div class="row" style="gap:12px"><span class="p-av">${initialsOf(a.name)}</span><span class="grow"><b>${esc(a.name)}</b><small class="muted">${esc([a.company, a.badge ? 'Badge ' + a.badge : ''].filter(Boolean).join(' · '))}</small></span><img class="sig-mini" data-sig="${esc(a.blobId)}" alt="Signature de ${esc(a.name)}"></div></div>`).join('')}
+    ${edit ? `<button class="btn primary block" id="e-sign">${ic('edit')} Faire signer un participant</button>
+      <div class="card"><label class="f" style="margin-top:0">Ou nombre de participants (sans signatures)</label><input class="in" type="number" min="0" inputmode="numeric" id="e-head" value="${esc(ev.headcount ?? '')}"></div>
+      <button class="btn danger block" id="e-del" style="margin-top:16px">${ic('trash')} Supprimer</button>` : ''}`;
+  bindFields($('#e-f'), ev, fl => fl ? save.flush() : save());
+  $('#e-thumbs').innerHTML = await thumbsHTML(ev.photos);
+  for (const im of view.querySelectorAll('[data-sig]')) im.src = await db.blobURL(im.dataset.sig).catch(() => '');
+  if (edit) { zonePicker($('#e-zone'), plans[planList[0]?.id]); $('#e-zone').addEventListener('input', e => { ev.zone = e.target.value; save(); }); }
+  $('#e-head')?.addEventListener('input', e => { ev.headcount = e.target.value === '' ? null : +e.target.value; save(); });
+  $('#e-photo')?.addEventListener('change', async e => { toast('Compression…'); ev.photos = [...(ev.photos || []), ...await addPhotos(e.target.files)]; save.flush(); $('#e-thumbs').innerHTML = await thumbsHTML(ev.photos); e.target.value = ''; });
+  view.addEventListener('click', async e => {
+    const sb = e.target.closest('[data-es]');
+    if (sb && !sb.disabled) { const s2 = new Set(ev.subIds || []); s2.has(sb.dataset.es) ? s2.delete(sb.dataset.es) : s2.add(sb.dataset.es); ev.subIds = [...s2]; sb.classList.toggle('on'); save.flush(); return; }
+    const ph = e.target.closest('[data-photo]');
+    if (ph) photoViewer(ph.dataset.photo, !edit ? null : async () => { ev.photos = ev.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#e-thumbs').innerHTML = await thumbsHTML(ev.photos); }, null);
+    if (e.target.closest('#e-sign')) { save.flush(); personSignSheet({ title: 'Présence', intro: `Le participant confirme avoir suivi « ${esc(ev.title || T.l)} ».`, withCompany: true, onSave: async a => { ev.attendees = [...(ev.attendees || []), a]; await db.put('events', ev); toast(`${a.name} : présence signée`); render(); } }); }
+    if (e.target.closest('#e-del') && await confirmBox('Supprimer cette communication ?', '', 'Supprimer')) { await db.remove('events', ev.id); location.replace('#/events'); }
+  });
+}
+const evF = { type: '' };
+async function vEvents() {
+  setTop({ title: 'Communication', sub: PROJECT?.name || '' });
+  const { subs } = await maps();
+  const all = (await pAll('events')).sort((a, b) => ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || '')));
+  const month = todayISO().slice(0, 7), thisMonth = all.filter(e => (e.date || '').startsWith(month));
+  const people = list => list.reduce((s, e) => s + ((e.attendees || []).length || e.headcount || 0), 0);
+  const draw = () => {
+    const list = all.filter(e => !evF.type || e.type === evF.type);
+    $('#ebody').innerHTML = `<div class="chips-wrap" style="margin-bottom:12px"><button type="button" class="pchip ${!evF.type ? 'on' : ''}" data-ef="">Toutes · ${all.length}</button>${Object.entries(EVENT_TYPES).filter(([k]) => all.some(e => e.type === k)).map(([k, t]) => `<button type="button" class="pchip ${evF.type === k ? 'on' : ''}" data-ef="${k}">${esc(t.l)} · ${all.filter(e => e.type === k).length}</button>`).join('')}</div>
+      ${list.map(e => { const t = EVENT_TYPES[e.type] || EVENT_TYPES.other, np = (e.attendees || []).length || e.headcount || 0; return `<a class="card link inc-card" href="#/event/${e.id}" style="box-shadow:inset 4px 0 0 ${t.c}, var(--sh-1)">
+        <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${t.c};--sf:#fff">${esc(t.l)}</span><span class="grow"></span><span class="muted small">${dateFR(e.date)}</span></div>
+        <div class="act-title">${esc(e.title || 'À compléter')}</div>
+        <div class="muted small act-meta"><span class="ellip">${esc([np ? np + ' participant' + (np > 1 ? 's' : '') : '', e.presenter ? 'par ' + e.presenter : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '))}</span>${(e.subIds || []).slice(0, 2).map(id => subs[id] ? subChip(subs[id]) : '').join('')}</div></a>`; }).join('') || '<div class="empty">Aucune communication pour l’instant.</div>'}`;
+  };
+  view.innerHTML = `<button class="btn primary big mod-new" id="e-new">${ic('plus')} Nouvelle communication</button>
+    <div class="glance ev-glance"><a><b>${thisMonth.length}</b><span>Ce mois-ci</span></a><a><b>${people(thisMonth)}</b><span>Participants</span></a><a><b>${all.length}</b><span>Au total</span></a></div>
+    <div id="ebody"></div>`;
+  draw();
+  $('#e-new').onclick = () => newEvent();
+  view.addEventListener('click', e => { const b = e.target.closest('[data-ef]'); if (b) { evF.type = b.dataset.ef; draw(); } });
+}
+/** Un conducteur (ou tout utilisateur) ajoute une entreprise au projet ; l'admin la retrouve dans la liste */
+function addCompanySheet(onDone) {
+  openSheet(`<h3>Ajouter une entreprise</h3><p class="muted">Elle sera ajoutée au projet ${esc(PROJECT?.name || '')}.</p>
+    <label class="f" style="margin-top:0">Nom de l’entreprise</label><input class="in" id="nc-n" autocomplete="off">
+    <label class="f">Type</label><div class="seg type-seg" id="nc-t"><button type="button" data-t="entreprise" class="on">Entreprise<small>livre, travaille sur le chantier</small></button><button type="button" data-t="sub">Sub<small>intervient et repart</small></button></div>
+    <div class="btns" style="margin-bottom:0"><div><label class="f">Contact</label><input class="in" id="nc-c" autocomplete="off"></div><div><label class="f">Téléphone</label><input class="in" id="nc-p" type="tel" autocomplete="off"></div></div>
+    <div style="display:grid;gap:10px;margin-top:14px"><button class="btn primary block" id="nc-ok">Ajouter</button><button class="btn block" data-close>Annuler</button></div>`,
+  (el, close) => {
+    let type = 'entreprise';
+    el.querySelector('#nc-t').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; type = b.dataset.t; el.querySelectorAll('#nc-t button').forEach(x => x.classList.toggle('on', x === b)); };
+    el.querySelector('#nc-ok').onclick = async () => {
+      const name = el.querySelector('#nc-n').value.trim(); if (!name) { toast('Nom de l’entreprise'); return; }
+      const existing = await db.all('subs', { includeDeleted: true });
+      if (existing.some(s => !s.deleted && (s.name || '').trim().toLowerCase() === name.toLowerCase())) { toast('Cette entreprise existe déjà'); return; }
+      const s = await db.put('subs', { name, type, contact: el.querySelector('#nc-c').value.trim(), phone: el.querySelector('#nc-p').value.trim(), color: PALETTE[existing.length % PALETTE.length], archived: false,
+        owner: cloud.uid(), projectIds: PROJECT ? [PROJECT.id] : [], addedBy: cloud.enabled ? cloud.myName() : '' });
+      close(); toast(`${name} ajoutée au projet`); onDone?.(s);
+    };
+  });
 }
 
 // ---------- carte / plan ----------
@@ -3775,7 +3888,7 @@ async function vAudits(q) {
 }
 
 async function vSubs() {
-  setTop({ title: 'Audits', actions: cloud.isAdmin() ? [{ icon: 'plus', aria: 'Ajouter', onClick: newSub }] : [] });
+  setTop({ title: 'Sous-traitants', actions: cloud.isAdmin() ? [{ icon: 'plus', aria: 'Ajouter', onClick: newSub }] : [] });
   const [{ subList: subs }, insps, acts] = await Promise.all([maps(), pAll('inspections'), pAll('actions')]);
   const rows = subs.filter(s => showArchived || !s.archived).map(s => {
     const mine = insps.filter(i => hasSub(i, s.id)).map(i => ({ i, pct: overallScore(i.scores, i.bonus, i.penalty).pct })).filter(x => x.pct !== null).sort((a, b) => b.i.date.localeCompare(a.i.date));
@@ -3784,11 +3897,13 @@ async function vSubs() {
   }).sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1) || a.s.name.localeCompare(b.s.name));
   let rank = 0;
   view.innerHTML = `
+    ${cloud.isAdmin() ? '' : `<button class="btn primary big mod-new" id="nc-new">${ic('plus')} Ajouter une entreprise</button>`}
     ${auditTabs('sub')}
     <div class="section-head"><span>Classement — dernier audit</span></div>
     ${rows.map(({ s, pct, open, late, n, last, trend }) => `<a class="card link row sub-row" href="#/sub/${s.id}" style="--c:${esc(s.color)};${s.archived ? 'opacity:.5' : ''}">
         <span class="rank">${pct === null ? '–' : ++rank}</span>
         <div class="grow"><b>${esc(s.name || 'Sans nom')}</b>
+          ${s.addedBy && !(PROJECT?.companyIds || []).includes(s.id) ? `<div class="small" style="color:var(--brand-2);font-weight:600">Ajoutée par ${esc(s.addedBy)}</div>` : ''}
           <div class="small muted">${n ? `${n} audit${n > 1 ? 's' : ''} · dernier le ${dateFR(last.date).slice(0, 5)}` : 'Pas encore audité'}${trend !== null && trend !== 0 ? ` · <span class="trend ${trend > 0 ? 'up' : 'down'}">${trend > 0 ? '▲ +' : '▼ '}${trend} pts</span>` : ''}</div>
           ${open ? `<div class="small ${late ? 'late' : 'muted'}">${open} action${open > 1 ? 's' : ''} ouverte${open > 1 ? 's' : ''}${late ? ` · ${late} en retard` : ''}</div>` : ''}</div>
         ${pct === null ? '' : badge(pct)}</a>`).join('') || '<div class="empty">Aucune entreprise</div>'}
@@ -3796,6 +3911,7 @@ async function vSubs() {
       <label class="row small" style="gap:8px"><input type="checkbox" id="arch" ${showArchived ? 'checked' : ''} style="width:22px;height:22px"> Archivés</label>
       ${cloud.isAdmin() ? '<button class="link-btn" id="bulk">Import rapide</button>' : ''}</div>`;
   $('#arch').onchange = e => { showArchived = e.target.checked; render(); };
+  $('#nc-new')?.addEventListener('click', () => addCompanySheet(() => render()));
   $('#bulk') && ($('#bulk').onclick = () => openSheet(`<h3>Import rapide</h3>
     <p class="muted small">Un nom d’entreprise par ligne (copier-coller depuis Excel possible).</p>
     <textarea class="in" id="bulk-t" style="min-height:180px" placeholder="Entreprise A&#10;Entreprise B"></textarea>
@@ -4783,6 +4899,8 @@ const routes = [
   [/^\/levels$/, vLevels, 'home'],
   [/^\/observations$/, vObservations, 'obs'],
   [/^\/incidents$/, vIncidents, 'inc'],
+  [/^\/events$/, vEvents, 'events'],
+  [/^\/event\/([^/]+)$/, vEvent, 'events'],
   [/^\/permits$/, vPermits, 'perm'],
   [/^\/permit\/([^/]+)$/, vPermit, 'perm'],
   [/^\/rams$/, vRamsList, 'rams'],

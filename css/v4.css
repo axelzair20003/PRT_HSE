@@ -708,3 +708,13 @@ button.who-row:active { background: var(--surface-2); }
 .k-flow > span small { font-size: 11.5px; color: var(--muted); font-weight: 600; }
 .k-flow > svg { color: var(--muted); margin-top: 14px; }
 .k-flow .grow { align-self: end; padding-bottom: 6px; }
+
+/* =========================================================================
+   v4.9 — Communication (C&T events)
+   ========================================================================= */
+.ev-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.ev-stats span { display: grid; justify-items: center; padding: 10px 4px; border-radius: 12px; background: var(--surface-2); }
+.ev-stats b { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ev-stats small { color: var(--muted); font-size: 12.5px; }
+.ev-glance { margin-bottom: 14px; }
+.ev-glance a { cursor: default; }
