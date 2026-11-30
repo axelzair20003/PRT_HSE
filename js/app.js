@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.14.0';
+export const APP_VERSION = '4.15.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -3812,7 +3812,7 @@ function placeHTML(key, rec, plan, { edit = true, req = false, ph = 'ex. B3, niv
   const zones = planZonesOf(plan).sort((a, b) => natural(a.name, b.name));
   return `${edit ? `<label class="f" style="margin-top:0" for="${key}-zone">Zone${req ? ' <span class="req">*</span>' : ''}</label><input class="in" id="${key}-zone" value="${esc(rec.zone || '')}" autocomplete="off" placeholder="${esc(zones.length ? 'Touchez une zone ci-dessous ou sur le plan' : ph)}">`
       : `<div class="kv"><span>Zone</span><b>${esc(rec.zone || '—')}</b></div>`}
-    ${edit && zones.length ? `<div class="zq" id="${key}-zq">${zones.map(z => `<button type="button" class="${z.name === rec.zone ? 'on' : ''}" data-zq="${esc(z.id)}">${esc(z.name)}</button>`).join('')}</div>` : ''}
+    ${edit && zones.length ? `<div id="${key}-zpick" class="zpick"></div><div class="zq" id="${key}-zq">${zones.map(z => `<button type="button" class="${z.name === rec.zone ? 'on' : ''}" data-zq="${esc(z.id)}" data-zsec="${esc(z.sector || '')}">${esc(z.name)}</button>`).join('')}</div>` : ''}
     ${plan ? `<div id="${key}-plan" class="pv plan-box" style="height:${h}vh;margin-top:12px"></div>
       ${edit ? `<p class="muted small place-hint">${zones.length ? 'Touchez une zone du plan : elle est choisie et l’épingle se place à l’endroit touché.' : 'Touchez le plan pour placer l’épingle.'}${!zones.length && cloud.isAdmin() ? ` <a href="#/plan/${plan.id}/zones">Tracer les zones de ce plan</a>` : ''}</p>` : ''}` : ''}`;
 }
@@ -3824,13 +3824,32 @@ async function bindPlace(key, rec, plan, { edit = true, color = '#0B2D5B', label
   const areas = () => zones.map(z => z.name === rec.zone ? { id: z.id, pts: z.pts, kind: 'sel', tap: true, label: z.name } : { id: z.id, pts: z.pts, kind: 'zone', label: z.name });
   const pins = () => rec.pin && (!rec.planId || rec.planId === plan?.id) ? [{ id: key, ...rec.pin, color, label }] : [];
   const sync = () => { if (input && input.value !== (rec.zone || '')) input.value = rec.zone || ''; $('#' + key + '-zq')?.querySelectorAll('[data-zq]').forEach(b => b.classList.toggle('on', b.textContent === rec.zone)); pv?.setAreas(areas()); pv?.setPins(pins()); };
-  const pick = (z, pt, focus) => { rec.zone = z.name; rec.planId = plan.id; rec.pin = pt || centroid(z.pts); sync(); onChange?.(true); navigator.vibrate?.(15); if (focus) pv?.focusArea(z.pts); };
+  const RK = 'zrec:' + (plan?.id || ''), recent = () => { try { return JSON.parse(localStorage.getItem(RK) || '[]'); } catch { return []; } };
+  const remember = name => { try { localStorage.setItem(RK, JSON.stringify([name, ...recent().filter(x => x !== name)].slice(0, 4))); } catch { /* stockage indisponible */ } };
+  const pick = (z, pt, focus) => { rec.zone = z.name; rec.planId = plan.id; rec.pin = pt || centroid(z.pts); remember(z.name); sync(); onChange?.(true); navigator.vibrate?.(15); if (focus) pv?.focusArea(z.pts); };
+  // secteurs (si l'admin en a défini) : on choisit le secteur, puis la zone ; les dernières zones utilisées en tête
+  const sectors = [...new Set(zones.map(z => z.sector).filter(Boolean))];
+  let secSel = zones.find(z => z.name === rec.zone)?.sector || '';
+  const drawPick = () => {
+    const box = $('#' + key + '-zpick'), chips = $('#' + key + '-zq'); if (!box || !chips) return;
+    const rec4 = recent().map(nm => zones.find(z => z.name === nm)).filter(Boolean);
+    box.innerHTML = (rec4.length ? `<div class="zp-l">Dernières zones</div><div class="zq zq-rec">${rec4.map(z => `<button type="button" class="${z.name === rec.zone ? 'on' : ''}" data-zq="${esc(z.id)}">${esc(z.name)}</button>`).join('')}</div>` : '')
+      + (sectors.length ? `<div class="zp-l">Secteur</div><div class="zq zq-sec">${sectors.map(q => `<button type="button" class="${q === secSel ? 'on' : ''}" data-zs="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : '');
+    chips.hidden = !!sectors.length && !secSel;
+    chips.querySelectorAll('[data-zq]').forEach(b => { b.hidden = !!sectors.length && b.dataset.zsec !== secSel; });
+  };
   if (input && edit) {
     zonePicker(input, plan);
     input.addEventListener('input', () => { rec.zone = input.value; onChange?.(false); const z = zones.find(x => x.name === rec.zone); pv?.setAreas(areas()); if (z) $('#' + key + '-zq')?.querySelectorAll('[data-zq]').forEach(b => b.classList.toggle('on', b.dataset.zq === z.id)); });
     input.addEventListener('change', () => { rec.zone = input.value.trim(); onChange?.(true); sync(); });
   }
-  $('#' + key + '-zq')?.addEventListener('click', e => { const b = e.target.closest('[data-zq]'); if (!b) return; const z = zones.find(x => x.id === b.dataset.zq); if (z) pick(z, null, true); });
+  const zClick = e => {
+    const s2 = e.target.closest('[data-zs]');
+    if (s2) { secSel = secSel === s2.dataset.zs ? '' : s2.dataset.zs; drawPick(); const pts = zones.filter(z => z.sector === secSel).flatMap(z => z.pts); if (pts.length) pv?.focusArea(pts); return; }
+    const b = e.target.closest('[data-zq]'); if (!b) return; const z = zones.find(x => x.id === b.dataset.zq); if (z) { secSel = z.sector || secSel; pick(z, null, true); drawPick(); }
+  };
+  $('#' + key + '-zq')?.addEventListener('click', zClick); $('#' + key + '-zpick')?.addEventListener('click', zClick);
+  drawPick();
   if (plan && $('#' + key + '-plan')) {
     const sel = zones.find(z => z.name === rec.zone);
     pv = createPlanViewer($('#' + key + '-plan'), { imageURL: await db.blobURL(plan.blobId), pins: pins(), areas: areas(), focus: rec.pin || (sel ? centroid(sel.pts) : null),
@@ -4148,6 +4167,7 @@ async function homeInbox(acts, subs, prof) {
   ].filter(b => team || ['todo'].includes(b.k) || (b.rows && b.rows.length));
   const n = b => (b.acts || b.rows).length;
   const any = B.some(n);
+  setTodoBadge(B.filter(b => !['assigned', 'req'].includes(b.k)).reduce((t, b) => t + n(b), 0));
   const head = b => `<div class="ib-h"><span class="ib-dot" style="--c:${b.c}">${ic(b.icon, 16)}</span><b>${esc(b.t)}</b><span class="ib-n">${n(b)}</span></div>`;
   const row = r => `<a class="ib-row ${r.late ? 'late' : ''}" href="${r.href}"><span class="grow"><b class="ellip">${esc(r.title)}</b><small class="ellip">${esc([r.ref, r.sub].filter(Boolean).join(' · '))}</small></span>${r.date ? `<span class="ib-date">${dateFR(r.date)}</span>` : ''}${r.badge ? `<span class="stage-chip" style="--sc:${r.badge.c};--sf:${r.badge.fg || '#fff'}">${esc(r.badge.t)}</span>` : ''}</a>`;
   const block = b => `<section class="ib-block ${n(b) ? '' : 'ib-empty'}">${head(b)}
@@ -4157,6 +4177,36 @@ async function homeInbox(acts, subs, prof) {
     ${any ? `<div class="ib-grid">${B.map(block).join('')}</div>` : '<p class="empty ib-allclear">Rien à faire pour l’instant</p>'}</div>`;
 }
 
+// ---------- téléphone : onglets « À faire » et « Menu » ----------
+function setTodoBadge(n) {
+  document.querySelectorAll('#tabbar a[data-tab="todo"]').forEach(t => {
+    let b = t.querySelector('.tab-badge');
+    if (!n) { b?.remove(); t.removeAttribute('aria-label'); return; }
+    if (!b) { b = document.createElement('i'); b.className = 'tab-badge'; b.setAttribute('aria-hidden', 'true'); t.appendChild(b); }
+    b.textContent = n > 99 ? '99+' : n; t.setAttribute('aria-label', `À faire, ${n} éléments`);
+  });
+}
+async function vTodo() {
+  setTop({ title: 'À faire', sub: PROJECT?.name || '' });
+  const [{ subs }, acts] = await Promise.all([maps(), pAll('actions')]);
+  const prof = cloud.enabled ? await db.getMeta('profiles', {}) : {};
+  view.innerHTML = (await homeInbox(acts, subs, prof)).replace('<h2 class="items-title">Mes éléments à faire, vérifier ou suivre</h2>', '');
+}
+function vMenu() {
+  setTop({ title: 'Menu', sub: PROJECT?.name || '' });
+  const row = (href, icon, c, l, s) => `<a class="menu-row" href="${href}"><span class="ib-dot" style="--c:${c}">${ic(icon, 18)}</span><span class="grow"><b>${esc(l)}</b>${s ? `<small>${esc(s)}</small>` : ''}</span>${ic('chevron', 18)}</a>`;
+  const mods = MODULES.filter(m => m.href).map(m => row(m.href, m.icon, m.c, m.label, ''));
+  view.innerHTML = `<div class="section-head"><span>Modules</span></div><div class="card menu-list">${mods.join('')}</div>
+    <div class="section-head"><span>Suivi</span></div><div class="card menu-list">
+      ${row('#/audits', 'file', '#0B2D5B', 'Audits PRT', 'Tous les audits et leurs scores')}
+      ${row('#/actions', 'check', '#2E7D32', 'Actions', 'Toutes les actions du chantier')}
+      ${row('#/map', 'map', '#1A56A8', 'Plan', 'Les éléments sur le plan du chantier')}
+      ${row('#/metrics', 'chart', '#0B7285', 'Metrics HSE', 'Heures travaillées par mois')}
+      ${row('#/kb', 'file', '#1565C0', 'Knowledge base', 'Définitions, notes et procédures')}
+      ${cloud.isAdmin() || !cloud.enabled ? row('#/stats', 'chart', '#6A4BC4', 'Pilotage', 'Indicateurs et export Power BI') : ''}</div>
+    <div class="section-head"><span>Réglages</span></div><div class="card menu-list">
+      ${row('#/settings', 'gear', '#37474F', 'Réglages', 'Compte, projets, équipe, plans')}</div>`;
+}
 // ---------- carte / plan ----------
 const mapF = { view: 'audits', period: 30, sub: '' };
 async function vMap(q) {
@@ -4759,11 +4809,12 @@ async function vZones(id) {
   };
   const startEdit = z => { setMode('edit'); editing = z; pv.setAreas(areas()); pv.focusArea(z.pts); pv.setEditArea(z.pts, async pts => { z.pts = pts; await save(); }); tools(); };
   const editZone = z => openSheet(`<h3>Zone</h3><label class="f" style="margin-top:0">Nom</label><input class="in" id="zr" value="${esc(z.name)}">
+    <label class="f">Secteur <span class="muted small">(regroupe les zones pour les choisir en 2 touchers)</span></label><input class="in" id="zsec" list="zsecs" value="${esc(z.sector || '')}" placeholder="ex. Bâtiment, Nord, Utilities…" autocomplete="off"><datalist id="zsecs">${[...new Set(plan.zones.map(q => q.sector).filter(Boolean))].map(q => `<option value="${esc(q)}">`).join('')}</datalist>
     <button class="btn block" id="zshape" style="margin-top:12px">${ic('fit', 18)} Modifier la forme</button>
     <div class="btns" style="margin-top:14px"><button class="btn danger" id="zd">${ic('trash', 18)} Supprimer</button><button class="btn primary" id="zo">Enregistrer</button></div>`,
   (el, close) => {
     el.querySelector('#zshape').onclick = () => { close(); startEdit(z); };
-    el.querySelector('#zo').onclick = async () => { z.name = el.querySelector('#zr').value.trim() || z.name; await save(); close(); drawList(); };
+    el.querySelector('#zo').onclick = async () => { z.name = el.querySelector('#zr').value.trim() || z.name; z.sector = el.querySelector('#zsec').value.trim() || null; await save(); close(); drawList(); };
     el.querySelector('#zd').onclick = async () => { if (!await confirmBox(`Supprimer la zone ${z.name} ?`, 'Les audits déjà faits gardent leur zone.', 'Supprimer')) return; plan.zones = plan.zones.filter(x => x !== z); await save(); close(); drawList(); };
   });
   pv = createPlanViewer($('#zmap'), {
@@ -4805,7 +4856,7 @@ async function vZones(id) {
       const names = new Set(plan.zones.map(z => z.name)), add = (list || []).filter(ok).filter(z => !names.has(z.name.trim())).slice(0, 300);
       if (!add.length) { toast('Aucune nouvelle zone dans ce fichier'); return; }
       if (!await confirmBox(`Importer ${add.length} zone${add.length > 1 ? 's' : ''} ?`, 'Elles s’ajoutent à ce plan et seront proposées dans tous les formulaires.', 'Importer')) return;
-      plan.zones.push(...add.map(z => ({ id: db.uid(), name: z.name.trim().slice(0, 60), pts: z.pts.map(q => ({ x: Math.min(1, Math.max(0, +q.x)), y: Math.min(1, Math.max(0, +q.y)) })) })));
+      plan.zones.push(...add.map(z => ({ id: db.uid(), name: z.name.trim().slice(0, 60), sector: typeof z.sector === 'string' ? z.sector.trim().slice(0, 40) || null : null, pts: z.pts.map(q => ({ x: Math.min(1, Math.max(0, +q.x)), y: Math.min(1, Math.max(0, +q.y)) })) })));
       await save(); pv.setAreas(areas()); drawList(); toast(`${add.length} zones importées`);
     } catch { toast('Fichier de zones illisible'); }
   };
@@ -4952,13 +5003,31 @@ async function vCompanies() {
 }
 
 // ---------- réglages ----------
+/** Réglages : notifications sur ce téléphone (Web Push) */
+async function pushCard() {
+  const box = $('#push-card'); if (!box) return;
+  const st = await cloud.pushState().catch(() => 'unsupported');
+  const install = cloud.pushNeedsInstall();
+  box.innerHTML = install ? `<p style="margin:0"><b>Installez d’abord l’app</b> sur l’écran d’accueil : bouton Partager de Safari → « Sur l’écran d’accueil ». Ouvrez-la ensuite depuis son icône pour activer les notifications.</p>`
+    : st === 'unsupported' ? '<p class="muted" style="margin:0">Ce navigateur ne permet pas les notifications.</p>'
+    : st === 'denied' ? '<p style="margin:0">Notifications bloquées. Autorisez-les dans les réglages du téléphone (Notifications → Audit HSE).</p>'
+    : `<div class="row" style="gap:12px"><span class="grow"><b>${st === 'on' ? 'Activées sur ce téléphone' : 'Recevoir les notifications'}</b><small class="muted" style="display:block">Incident à valider, permis à approuver, action assignée, refus…</small></span>
+      <button class="btn ${st === 'on' ? '' : 'primary'}" id="push-tg">${st === 'on' ? 'Désactiver' : 'Activer'}</button></div>`;
+  $('#push-tg')?.addEventListener('click', async () => {
+    try { st === 'on' ? await cloud.pushDisable() : await cloud.pushEnable(); toast(st === 'on' ? 'Notifications désactivées' : 'Notifications activées'); }
+    catch { toast('Impossible d’activer les notifications sur ce téléphone'); }
+    pushCard();
+  });
+}
 async function vSettings() {
   setTop({ title: 'Réglages', back: '#/' });
+  setTimeout(pushCard, 0);
   const st = await getSettings();
   let est = '';
   try { const e = await navigator.storage?.estimate?.(); if (e) est = `${(e.usage / 1048576).toFixed(1)} Mo utilisés`; } catch { /* ignore */ }
   const persisted = await navigator.storage?.persisted?.().catch(() => false);
   view.innerHTML = `
+    ${cloud.enabled ? '<div class="section-head"><span>Notifications</span></div><div class="card" id="push-card"></div>' : ''}
     ${cloud.enabled ? `<div class="card row member">
       <span class="avatar">${esc((cloud.myName() || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase())}</span>
       <div class="grow"><b>${esc(cloud.myName())}</b> ${cloud.isAdmin() ? '<span class="chip role">Admin</span>' : '<span class="chip role insp">Inspecteur</span>'}
@@ -5553,6 +5622,8 @@ const routes = [
   [/^\/equip\/([^/]+)$/, vEquip, 'equip'],
   [/^\/chemicals$/, () => vRegList('chemical'), 'chem'],
   [/^\/chem\/([^/]+)$/, id => vRegItem('chemical', id), 'chem'],
+  [/^\/todo$/, vTodo, 'todo'],
+  [/^\/menu$/, vMenu, 'menu'],
   [/^\/metrics$/, vMetrics, 'metrics'],
   [/^\/kb$/, vKb, 'kb'],
   [/^\/kb\/([^/]+)$/, vArticle, 'kb'],

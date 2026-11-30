@@ -1,6 +1,6 @@
 // Service worker : tout le code de l'app est mis en cache → fonctionnement 100 % hors ligne.
 // Pour publier une mise à jour : modifier CACHE (ex. v1.0.1), puis rouvrir l'app 2 fois.
-const CACHE = 'prt-hse-v4.14.0';
+const CACHE = 'prt-hse-v4.15.0';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/v4.css',
   'assets/fonts/plex-400.woff2', 'assets/fonts/plex-500.woff2', 'assets/fonts/plex-600.woff2', 'assets/fonts/plex-700.woff2',
@@ -26,4 +26,18 @@ self.addEventListener('fetch', e => {
       return res;
     }).catch(() => e.request.mode === 'navigate' ? caches.match('index.html') : Response.error()))
   );
+});
+
+// notifications (Web Push) : affichage et ouverture de l'élément concerné
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data.json(); } catch { d = { title: 'Audit HSE', body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Audit HSE', { body: d.body || '', tag: d.tag, data: { url: d.url }, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = e.notification.data && e.notification.data.url || './';
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => {
+    for (const c of l) { if ('focus' in c) { c.navigate(url); return c.focus(); } }
+    return clients.openWindow(url);
+  }));
 });

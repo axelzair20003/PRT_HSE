@@ -357,3 +357,27 @@ export const OPT_IN = ['team', 'teamActions'];
 export const can = p => OPT_IN.includes(p) ? enabled && !isAdmin() && profile?.perms?.[p] === true : (!enabled || isAdmin() || profile?.perms?.[p] !== false);
 /** Projet accessible ? (null = tous les projets) */
 export const canProject = id => !enabled || isAdmin() || !Array.isArray(profile?.projects) || profile.projects.includes(id);
+
+// ---------- notifications sur ce téléphone (Web Push) ----------
+export const VAPID_PUBLIC = 'BNckti1XCKA7PaQQ0uhzfUfxhlKgIlZe9MWstymiru4OAbfSBYMlIZg_XX3xRB5Yo--k-JhsSvFE_I7hGZS__U4';
+export function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+export function pushNeedsInstall() { return /iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches; }
+export async function pushState() {
+  if (!pushSupported()) return 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+  return sub ? 'on' : 'off';
+}
+export async function pushEnable() {
+  if (await Notification.requestPermission() !== 'granted') throw new Error('refusé');
+  const reg = await navigator.serviceWorker.ready;
+  const key = Uint8Array.from(atob(VAPID_PUBLIC.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - VAPID_PUBLIC.length % 4) % 4)), ch => ch.charCodeAt(0));
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  const j = sub.toJSON();
+  const { error } = await sb.from('push_subs').upsert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent.slice(0, 120) }, { onConflict: 'endpoint' });
+  if (error) throw error;
+}
+export async function pushDisable() {
+  const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+  if (sub) { await sb.from('push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
+}
