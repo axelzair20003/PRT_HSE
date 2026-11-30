@@ -58,7 +58,7 @@ create table if not exists public.docs (
 );
 alter table public.docs add column if not exists project text;
 alter table public.docs drop constraint if exists docs_kind_check;
-alter table public.docs add constraint docs_kind_check check (kind in ('inspection', 'action', 'sub', 'plan', 'project', 'summary'));
+alter table public.docs add constraint docs_kind_check check (kind in ('inspection', 'action', 'observation', 'sub', 'plan', 'project', 'summary'));
 create index if not exists docs_updated_idx on public.docs (updated_at);
 create index if not exists docs_owner_idx on public.docs (owner);
 
@@ -145,18 +145,18 @@ create policy "docs: lecture" on public.docs
 drop policy if exists "docs: création" on public.docs;
 create policy "docs: création" on public.docs
   for insert to authenticated with check (
-    (select app_private.is_active()) and ((kind in ('inspection', 'action', 'summary') and owner = (select auth.uid()) and app_private.can_project(project)) or (select app_private.is_admin()))
+    (select app_private.is_active()) and ((kind in ('inspection', 'action', 'observation', 'summary') and owner = (select auth.uid()) and app_private.can_project(project)) or (select app_private.is_admin()))
   );
 
 drop policy if exists "docs: modification" on public.docs;
 create policy "docs: modification" on public.docs
   for update to authenticated
   using ((select app_private.is_active()) and (
-    (kind in ('inspection', 'action', 'summary') and owner = (select auth.uid()))
+    (kind in ('inspection', 'action', 'observation', 'summary') and owner = (select auth.uid()))
     or (select app_private.is_admin())
     or (kind = 'action' and ((data ->> 'assignee') = (select auth.uid())::text or (data ->> 'verifier') = (select auth.uid())::text) and app_private.can_project(project))))
   with check ((select app_private.is_active()) and (
-    (kind in ('inspection', 'action', 'summary') and owner = (select auth.uid()) and app_private.can_project(project))
+    (kind in ('inspection', 'action', 'observation', 'summary') and owner = (select auth.uid()) and app_private.can_project(project))
     or (select app_private.is_admin())
     or (kind = 'action' and (data -> 'participants') ? (select auth.uid())::text and app_private.can_project(project))));
 

@@ -11,7 +11,7 @@ let sb = null;
 export let session = null;
 export let profile = null;
 
-const KIND = { projects: 'project', inspections: 'inspection', actions: 'action', subs: 'sub', plans: 'plan' };
+const KIND = { projects: 'project', inspections: 'inspection', actions: 'action', observations: 'observation', subs: 'sub', plans: 'plan' };
 const ADMIN_ONLY = ['subs', 'plans', 'projects'];
 const STORE = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [v, k]));
 
@@ -94,7 +94,7 @@ export async function signOut() {
 
 /** Les audits faits avant la connexion deviennent ceux de l'utilisateur */
 async function afterLogin() {
-  for (const store of ['inspections', 'actions']) {
+  for (const store of ['inspections', 'actions', 'observations']) {
     for (const r of await db.all(store, { includeDeleted: true })) if (!r.owner) await db.put(store, { ...r, owner: uid() });
   }
   if (!isAdmin()) { // l'inspecteur reçoit les sous-traitants/plans du serveur
@@ -138,7 +138,7 @@ export function sync() {
 }
 
 const photosOf = (store, r) => store === 'inspections' ? [...Object.values(r.scores || {}).flatMap(s => s?.photos || []), ...(r.goods || []).flatMap(g => g.photos || []), r.signature?.blobId]
-  : store === 'actions' ? [...(r.photos || []), ...(r.photosAfter || [])] : store === 'plans' ? [r.blobId] : store === 'projects' ? [r.logoId, r.logo2Id, r.appLogoId] : store === 'subs' ? [r.logoId] : [];
+  : store === 'actions' ? [...(r.photos || []), ...(r.photosAfter || [])] : store === 'observations' ? [...(r.photos || [])] : store === 'plans' ? [r.blobId] : store === 'projects' ? [r.logoId, r.logo2Id, r.appLogoId] : store === 'subs' ? [r.logoId] : [];
 const blobPath = (store, owner, id, rec = null) => ADMIN_ONLY.includes(store) ? { bucket: 'shared', path: id } : { bucket: 'photos', path: `${rec?.photoBy?.[id] || owner}/${id}` };
 /** Personnes qui ont accès à l'action : créateur, personne assignée, vérificateur (et ceux qui l'ont eue avant) */
 const participantsOf = (r, owner) => [...new Set([...(r.participants || []), owner, r.assignee, r.verifier].filter(Boolean))];

@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.5.1';
+export const APP_VERSION = '4.6.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -608,7 +608,7 @@ async function resumeCard(subs) {
 /** « Pouls du chantier » : score moyen 30 j, tendance, courbe des 8 dernières semaines */
 /** Modules façon Oasis : « Que voulez-vous enregistrer ? » (ready = disponible aujourd'hui) */
 const MODULES = [
-  { k: 'observation', label: 'Observation', icon: 'eye', c: '#1565C0' },
+  { k: 'observation', label: 'Observation', icon: 'eye', c: '#1565C0', run: () => newObservationSheet() },
   { k: 'inspection', label: 'Inspection', icon: 'clipboard', c: '#0B2D5B', href: '#/new', perm: 'audit' },
   { k: 'incident', label: 'Incident', icon: 'siren', c: '#C62828' },
   { k: 'action', label: 'Action', icon: 'action', c: '#2E7D32', run: () => newActionSheet(), perm: 'actions' },
@@ -658,7 +658,7 @@ function itemsTable(list, subs, prof) {
       <td class="it-due">${a.dueDate ? dateFR(a.dueDate) : '—'}${isLate(a) ? `<br>${dueChip(a)}` : ''}</td>
       <td>${subs[a.subId] ? subChip(subs[a.subId]) : '<span class="muted">—</span>'}</td>
       <td>${resp(a)}</td>${teamOn() ? `<td>${a.verifier ? esc(personFull(a.verifier)) : '<span class="muted">Admin HSE</span>'}</td>` : ''}<td>${who(a)}</td><td>${projName(a)}</td>
-      <td>${a.inspectionId ? `<a href="#/insp/${a.inspectionId}">${esc(a.inspectionRef || 'Audit')}</a>` : '<span class="muted">Action libre</span>'}</td></tr>`).join('')
+      <td>${a.inspectionId ? `<a href="#/insp/${a.inspectionId}">${esc(a.inspectionRef || 'Audit')}</a>` : a.obsId ? `<a href="#/obs/${a.obsId}">Observation</a>` : '<span class="muted">Action libre</span>'}</td></tr>`).join('')
       || `<tr><td colspan="10" class="it-empty">Aucun élément</td></tr>`}</tbody></table></div>`;
 }
 function myItems(acts, subs, prof = {}) {
@@ -1339,7 +1339,7 @@ function actionCard(a, subs) {
     <div class="row">${subChip(subs[a.subId])}<span class="prio-txt p-${a.priority}">${PRIO_FR[a.priority] || a.priority}</span><span class="grow"></span>${dueChip(a)}</div>
     <div class="act-title">${esc(a.observation || a.corrective || 'Observation à compléter')}</div>
     ${a.refusal && a.status !== 'Closed' && a.status !== 'To verify' ? `<div class="act-refused">${ic('alert', 14)} Refusée : ${esc(a.refusal.note || '')}</div>` : ''}
-    <div class="muted small act-meta"><span class="ellip">${esc(actionRef(a) || 'Action libre')}${a.status === 'In progress' ? ' · <b>En cours</b>' : ''}</span>${who}</div></a>`;
+    <div class="muted small act-meta"><span class="ellip">${esc(actionRef(a) || (a.obsId ? 'Depuis une observation' : 'Action libre'))}${a.status === 'In progress' ? ' · <b>En cours</b>' : ''}</span>${who}</div></a>`;
 }
 
 // ---------- formulaire inspection (création + modification) ----------
@@ -1840,6 +1840,14 @@ async function exportPowerBI() {
       echeance: due, cloturee_le: a.closedAt ? D(a.closedAt) : null, en_retard: late ? 'Oui' : 'Non',
       jours_de_retard: late && due ? Math.max(0, Math.round((Date.now() - due) / 864e5)) : 0, photos_avant: (a.photos || []).length, photos_apres: (a.photosAfter || []).length };
   });
+  // 4) Observations : une ligne par observation (séparées des audits)
+  const obsRows = (admin ? await db.all('observations') : await pAll('observations')).filter(o => !o.deleted).map(o => {
+    const th = o.themeRef && THEMES.find(t => t.ref === o.themeRef), sc = th && o.rate ? themeScore(th, o.scores || {}) : null;
+    return { observation_id: o.id, date: D(o.date), projet: projects.find(p => p.id === o.projectId)?.name || '', type: OBS_TYPES[o.type]?.l || '', entreprise: subs[o.subId]?.name || '',
+      zone: o.zone || '', theme: o.themeRef ? themeLabel(o.themeRef) : 'Observation générale', score_theme: sc && sc.pct !== null ? r3(sc.pct) : null,
+      description: o.description || '', mesure_immediate: o.immediate || '', par: personFull(o.owner, o.inspectors || ''), photos: (o.photos || []).length,
+      actions_liees: acts.filter(a => a.obsId === o.id).length };
+  });
   const wb = XLSX.utils.book_new();
   const add = (rows, name, widths) => {
     const ws = XLSX.utils.json_to_sheet(rows, { cellDates: true, dateNF: 'dd/mm/yyyy' });
@@ -1850,6 +1858,7 @@ async function exportPowerBI() {
   add(auditRows, 'Audits', { visite: 26, entreprise: 22, hse: 18, projet: 14, zone: 16, reference: 26 });
   add(critRows, 'Criteres', { theme: 30, critere: 40, commentaire: 40, entreprise: 22 });
   if (actRows.length) add(actRows, 'Actions', { constat: 40, action_corrective: 40, critere: 34, entreprise: 22 });
+  if (obsRows.length) add(obsRows, 'Observations', { description: 40, mesure_immediate: 34, theme: 30, entreprise: 22 });
   const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', cellDates: true, compression: true });
   readySheet(new File([out], `AuditHSE-donnees-${todayISO()}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
 }
@@ -1889,7 +1898,7 @@ async function vActions(q) {
       <a class="kcard-main" href="#/action/${a.id}">
         <span class="row" style="gap:6px"><span class="mono xs" style="--c:${esc(s?.color || '#9E9E9E')}">${esc(abbr(s?.name))}</span><span class="prio-txt p-${a.priority}">${PRIO_FR[a.priority] || ''}</span><span class="grow"></span>${dueChip(a)}</span>
         <b>${esc(a.observation || 'Observation à compléter')}</b>
-        <span class="muted small ellip">${esc(actionRef(a) || 'Action libre')}</span></a>
+        <span class="muted small ellip">${esc(actionRef(a) || (a.obsId ? 'Depuis une observation' : 'Action libre'))}</span></a>
       ${teamOn() && (a.assignee || a.verifier) ? `<span class="kwho">${a.assignee ? `${ic('user', 13)} ${esc(personName(a.assignee))}` : ''}${a.verifier ? `<span>${ic('shield', 13)} ${esc(personName(a.verifier))}</span>` : ''}</span>` : ''}
       ${editable && next ? `<button class="knext" data-next="${a.id}" aria-label="Passer à ${next.label}">${next.label} ${ic('chevron', 16)}</button>` : ''}
     </div>`;
@@ -2106,7 +2115,7 @@ async function vAction(id) {
     <div class="card act-head prio-${a.priority}">
       <div class="row wrap">${subChip(subs[a.subId])}${dueChip(a)}</div>
       <div class="act-head-title">${esc(a.observation || 'Observation à compléter')}</div>
-      <div class="muted small">${crit ? `<a href="#/insp/${a.inspectionId}/t/${themeOfRef(a.critRef).ref}">${esc(actionRef(a))}</a>` : 'Action libre'}${insp ? ` · <a href="#/insp/${insp.id}">audit du ${dateFR(insp.date)}</a>` : ''}</div>
+      <div class="muted small">${crit ? `<a href="#/insp/${a.inspectionId}/t/${themeOfRef(a.critRef).ref}">${esc(actionRef(a))}</a>` : a.obsId ? `<a href="#/obs/${a.obsId}">Depuis une observation</a>` : 'Action libre'}${insp ? ` · <a href="#/insp/${insp.id}">audit du ${dateFR(insp.date)}</a>` : ''}</div>
       ${actStepper(a)}
       ${a.refusal && a.status !== 'Closed' && a.status !== 'To verify' ? `<div class="flow-refused">${ic('alert', 18)}<span><b>Refusée par ${esc(personFull(a.refusal.by))}</b><small>${esc(a.refusal.note || '')}</small></span></div>` : ''}
       ${team ? `<div class="who-box">${whoRow('assignee', a, work && a.status !== 'Closed' && a.status !== 'To verify')}${whoRow('verifier', a, (roleOn(a).owner || roleOn(a).admin) && work && a.status !== 'Closed' && a.status !== 'To verify')}</div>` : ''}
@@ -2248,6 +2257,179 @@ async function vAction(id) {
   }
 }
 
+// ---------- observations HSE (séparées des audits) ----------
+// Observation générale, ou sur un thème PRT (décrite, et si on veut notée critère par critère), ou audit complet.
+// Les notes d'une observation ne comptent pas dans le score PRT des audits.
+const OBS_TYPES = {
+  good: { l: 'Bonne pratique', c: '#2E7D32', ab: 'BP', icon: 'check' },
+  act: { l: 'Acte dangereux', c: '#C62828', ab: 'AD', icon: 'user' },
+  condition: { l: 'Condition dangereuse', c: '#D9480F', ab: 'CD', icon: 'alert' },
+};
+const themeLabel = ref => { const t = THEMES.find(x => x.ref === ref); return t ? `${parseInt(ref, 10)}. ${THEME_FR[ref] || t.name}` : ''; };
+async function newObservationSheet(at = {}) {
+  const mine = (await pAll('observations')).filter(isMine).length;
+  const row = (k, icon, c, title, sub) => `<button type="button" class="obs-choice" data-o="${k}"><span class="help-ic" style="--mc:${c}">${ic(icon, 24)}</span><span class="grow"><b>${title}</b><small>${sub}</small></span>${ic('chevron', 18)}</button>`;
+  openSheet(`<h3>Nouvelle observation</h3>${at.zone ? `<p class="muted">Zone ${esc(at.zone)}</p>` : ''}
+    <div class="obs-choices">
+      ${row('general', 'eye', '#1565C0', 'Observation générale', 'Ce que vous voyez : type, photo, entreprise')}
+      ${row('theme', 'clipboard', '#6A1B9A', 'Sur un thème PRT', 'Décrite, et si vous voulez notée critère par critère')}
+      ${cloud.can('audit') ? row('audit', 'shield', '#0B2D5B', 'Audit complet', 'Les 13 thèmes PRT d’une entreprise') : ''}
+    </div>
+    <div style="display:grid;gap:8px;margin-top:12px">${mine ? `<a class="btn block" href="#/observations" data-close>${cloud.isAdmin() && cloud.enabled ? 'Toutes les observations' : 'Mes observations'} (${mine})</a>` : ''}<button class="btn block" data-close>Annuler</button></div>`,
+  (el, close) => el.addEventListener('click', e => {
+    const b = e.target.closest('[data-o]'); if (!b) return;
+    close();
+    if (b.dataset.o === 'audit') { location.hash = '#/start'; return; }
+    if (b.dataset.o === 'theme') { setTimeout(() => themeChoiceSheet(at), 200); return; }
+    createObservation(at);
+  }));
+}
+function themeChoiceSheet(at) {
+  openSheet(`<h3>Quel thème ?</h3>
+    <div class="theme-pick">${THEMES.map(t => `<button type="button" data-t="${t.ref}"><span class="tp-n">${parseInt(t.ref, 10)}</span><span class="grow">${esc(THEME_FR[t.ref] || t.name)}</span>${ic('chevron', 16)}</button>`).join('')}</div>
+    <button class="btn block" data-close style="margin-top:10px">Annuler</button>`,
+  (el, close) => el.addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; close(); createObservation({ ...at, themeRef: b.dataset.t }); }));
+}
+async function createObservation({ planId = null, pin = null, zone = '', themeRef = null, subId = null } = {}) {
+  const o = await db.put('observations', {
+    owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, date: todayISO(), type: null, themeRef, subId, planId, pin, zone,
+    description: '', immediate: '', photos: [], scores: {}, rate: false, inspectors: cloud.enabled ? cloud.myName() : (await getSettings()).inspector || '',
+  });
+  location.hash = '#/obs/' + o.id;
+}
+function obsCard(o, subs) {
+  const T = OBS_TYPES[o.type], th = o.themeRef && THEMES.find(t => t.ref === o.themeRef);
+  const sc = th && o.rate ? themeScore(th, o.scores).pct : null;
+  return `<a class="card link obs-card" href="#/obs/${o.id}" style="--oc:${T?.c || '#9AA6B8'}">
+    <div class="row"><span class="obs-tag">${T ? ic(T.icon, 14) + ' ' + T.l : 'Type à choisir'}</span><span class="grow"></span><span class="muted small">${dateFR(o.date)}</span></div>
+    <div class="act-title">${esc(o.description || 'Description à compléter')}</div>
+    <div class="muted small act-meta"><span class="ellip">${esc([o.themeRef ? themeLabel(o.themeRef) : 'Observation générale', o.zone ? 'Zone ' + o.zone : ''].filter(Boolean).join(' · '))}</span>${o.subId && subs[o.subId] ? subChip(subs[o.subId]) : ''}${sc !== null ? badge(sc) : ''}</div></a>`;
+}
+const obsF = { type: '', sub: '' };
+async function vObservations() {
+  setTop({ title: 'Observations', sub: PROJECT?.name || '', actions: [{ icon: 'plus', aria: 'Nouvelle observation', onClick: () => newObservationSheet() }] });
+  const { subs, subList } = await maps();
+  const all = (await pAll('observations')).sort((a, b) => (b.date + (b.createdAt || '')).localeCompare(a.date + (a.createdAt || '')));
+  const draw = () => {
+    const pool = all.filter(o => !obsF.sub || o.subId === obsF.sub);
+    const list = pool.filter(o => !obsF.type || o.type === obsF.type);
+    $('#obody').innerHTML = `<div class="seg obs-filter">${[['', 'Toutes'], ...Object.entries(OBS_TYPES).map(([k, t]) => [k, t.l])].map(([k, l]) => `<button type="button" data-ot="${k}" class="${obsF.type === k ? 'on' : ''}" ${k ? `style="--oc:${OBS_TYPES[k].c}"` : ''}>${l}<b>${k ? pool.filter(o => o.type === k).length : pool.length}</b></button>`).join('')}</div>
+      ${list.map(o => obsCard(o, subs)).join('') || `<div class="empty">${all.length ? 'Aucune observation pour ce filtre.' : 'Aucune observation pour l’instant.<br><span class="muted small">Touchez + pour en créer une, ou une zone sur le plan.</span>'}</div>`}`;
+  };
+  view.innerHTML = `<button class="btn primary big" id="o-new">${ic('plus')} Nouvelle observation</button>
+    <select class="in" id="o-sub" style="margin:12px 0 10px"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${obsF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+    <div id="obody"></div>`;
+  draw();
+  $('#o-new').onclick = () => newObservationSheet();
+  $('#o-sub').onchange = e => { obsF.sub = e.target.value; draw(); };
+  view.addEventListener('click', e => { const b = e.target.closest('[data-ot]'); if (b) { obsF.type = b.dataset.ot; draw(); } });
+}
+async function vObs(id) {
+  const o = await db.get('observations', id);
+  if (!o || o.deleted) return vNotFound();
+  const { subs, subList, plans, planList } = await maps();
+  const theme = o.themeRef ? THEMES.find(t => t.ref === o.themeRef) : null;
+  setTop({ title: 'Observation', sub: theme ? themeLabel(o.themeRef) : 'Observation générale', back: true });
+  const save = debounce(() => db.put('observations', o), 300);
+  onCleanup(() => save.flush());
+  const edit = isMine(o);
+  const acts = (await pAll('actions')).filter(a => a.obsId === o.id);
+  const planId = o.planId && plans[o.planId] ? o.planId : planList[0]?.id || null;
+  const tScore = () => theme ? themeScore(theme, o.scores || {}) : null;
+  view.innerHTML = `
+    <div class="card obs-head" style="--oc:${OBS_TYPES[o.type]?.c || 'var(--line-2)'}">
+      <div class="muted small">${dateFR(o.date)}${o.owner || o.inspectors ? ' · ' + esc(personFull(o.owner, o.inspectors || '')) : ''}</div>
+      <label class="f" style="margin-top:8px">Type d’observation</label>
+      <div class="obs-types">${Object.entries(OBS_TYPES).map(([k, t]) => `<button type="button" data-type="${k}" class="${o.type === k ? 'on' : ''}" style="--oc:${t.c}">${ic(t.icon, 18)}<span>${t.l}</span></button>`).join('')}</div>
+      ${!o.type ? '<p class="obs-need">Choisissez le type</p>' : ''}
+    </div>
+    <div class="section-head"><span>Constat</span></div>
+    <div class="card">
+      <label class="f" style="margin-top:0">Entreprise</label>
+      <select class="in" data-k="subId"><option value="">Aucune · observation générale</option>${subList.filter(s => !s.archived || s.id === o.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === o.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <label class="f">Description</label><textarea class="in" data-k="description" placeholder="Ce que vous avez vu">${esc(o.description)}</textarea>
+      <label class="f">Photos</label>
+      <label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="o-photo" multiple></label>
+      <div class="thumbs" id="o-thumbs"></div>
+      <label class="f">Mesure immédiate prise</label><textarea class="in" data-k="immediate" placeholder="ex. travaux arrêtés, zone balisée, rappel fait au chef d’équipe">${esc(o.immediate)}</textarea>
+    </div>
+    ${theme ? `<div class="section-head"><span>${esc(themeLabel(o.themeRef))}</span><span id="o-tscore">${o.rate ? badge(tScore().pct) : ''}</span></div>
+    <div class="card">
+      <label class="perm-row" style="padding:0"><span class="grow"><b>Noter les critères</b><small>Facultatif · notes 0 à 5 comme dans un audit, sans compter dans le score PRT des audits</small></span><input type="checkbox" class="switch" id="o-rate" ${o.rate ? 'checked' : ''}></label>
+      <div id="o-crits" ${o.rate ? '' : 'hidden'}>${theme.criteria.map(c => { const v = o.scores?.[c.ref]?.v; return `<div class="o-crit" data-ref="${c.ref}"><div class="o-cname"><b>${c.ref} ${esc(c.name)}</b>${CRIT_FR[c.ref] ? `<small>${esc(CRIT_FR[c.ref])}</small>` : ''}</div>
+        <div class="scores">${[0, 1, 2, 3, 4, 5, NA].map(x => `<button type="button" data-v="${x}" class="${x === NA ? 'na' : ''} ${v === x ? 'on' : ''}">${x === NA ? 'N/A' : x}</button>`).join('')}</div></div>`; }).join('')}</div>
+    </div>` : ''}
+    <div class="section-head"><span>Lieu</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
+    <div class="card">
+      <label class="f" style="margin-top:0" for="o-zone">Zone</label><input class="in" id="o-zone" data-k="zone" value="${esc(o.zone || '')}" autocomplete="off" placeholder="ex. B3, niveau +1">
+      ${planId ? `<div id="o-plan" class="pv plan-box" style="height:34vh;margin-top:12px"></div>
+        <button class="btn block" id="o-mv" style="margin-top:8px">${o.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'}</button>` : ''}
+    </div>
+    <div class="section-head"><span>Suivi</span><span class="muted small">${acts.length || ''}</span></div>
+    ${acts.map(a => actionCard(a, subs)).join('')}
+    ${edit && o.type !== 'good' ? `<button class="btn block" id="o-act">${ic('plus')} Créer une action corrective</button>` : ''}
+    ${o.type === 'good' && !acts.length ? '<div class="card muted small">Bonne pratique : rien à suivre. Pensez à la partager avec l’entreprise.</div>' : ''}
+    ${edit ? `<button class="btn danger block" id="o-del" style="margin-top:20px">${ic('trash')} Supprimer l’observation</button>` : ''}
+    <p class="muted small" style="text-align:center">Enregistrement automatique</p>`;
+  if (!edit) {
+    view.insertAdjacentHTML('afterbegin', `<div class="card muted small ro-note">${ic('eye', 16)} Observation d’une autre personne — consultation seule.</div>`);
+    view.querySelectorAll('input, textarea, select, .obs-types button, .scores button').forEach(el => { el.disabled = true; });
+    view.querySelectorAll('label.btn, #o-mv').forEach(el => el.remove());
+  }
+  const drawThumbs = async () => { $('#o-thumbs').innerHTML = await thumbsHTML(o.photos); };
+  drawThumbs();
+  if (edit) zonePicker($('#o-zone'), plans[planId]);
+  view.addEventListener('input', e => { const k = e.target.dataset.k; if (!k || k === 'subId') return; o[k] = e.target.value; save(); });
+  view.addEventListener('change', async e => {
+    if (e.target.dataset.k === 'subId') { o.subId = e.target.value || null; save.flush(); return; }
+    if (e.target.id === 'o-rate') { o.rate = e.target.checked; $('#o-crits').hidden = !o.rate; $('#o-tscore').innerHTML = o.rate ? badge(tScore().pct) : ''; save.flush(); return; }
+    if (e.target.id !== 'o-photo') return;
+    toast('Compression…'); o.photos = [...(o.photos || []), ...await addPhotos(e.target.files)]; save.flush(); drawThumbs(); e.target.value = '';
+  });
+  view.addEventListener('click', async e => {
+    const t = e.target.closest('[data-type]');
+    if (t && !t.disabled) {
+      o.type = t.dataset.type; save.flush(); navigator.vibrate?.(10);
+      view.querySelectorAll('[data-type]').forEach(b => b.classList.toggle('on', b === t));
+      const head = view.querySelector('.obs-head'); head.style.setProperty('--oc', OBS_TYPES[o.type].c); head.querySelector('.obs-need')?.remove();
+      return;
+    }
+    const sb = e.target.closest('.o-crit [data-v]');
+    if (sb && !sb.disabled) {
+      const ref = sb.closest('.o-crit').dataset.ref, v = sb.dataset.v === NA ? NA : +sb.dataset.v;
+      const cur = o.scores?.[ref]?.v;
+      o.scores = { ...(o.scores || {}), [ref]: { ...(o.scores?.[ref] || {}), v: cur === v ? null : v } };
+      sb.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === sb && cur !== v));
+      $('#o-tscore').innerHTML = badge(tScore().pct); save.flush(); navigator.vibrate?.(8);
+      return;
+    }
+    const ph = e.target.closest('[data-photo]');
+    if (ph) photoViewer(ph.dataset.photo, !edit ? null : async () => { o.photos = o.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); drawThumbs(); },
+      !edit ? null : async nid => { const old = ph.dataset.photo; o.photos = o.photos.map(p => p === old ? nid : p); save.flush(); drawThumbs(); db.deleteBlob(old).catch(() => {}); });
+  });
+  $('#o-act')?.addEventListener('click', async () => {
+    save.flush();
+    const a = await createAction(null, { subId: o.subId || null, planId: o.pin ? planId : null, pin: o.pin || null, observation: o.description || '', priority: o.type === 'act' ? 'High' : 'Medium' });
+    a.obsId = o.id; a.zone = o.zone || ''; await db.put('actions', a);
+    location.hash = '#/action/' + a.id;
+  });
+  $('#o-del')?.addEventListener('click', async () => {
+    if (!await confirmBox('Supprimer cette observation ?', acts.length ? 'Les actions créées depuis cette observation sont conservées.' : '', 'Supprimer')) return;
+    await db.remove('observations', id); toast('Observation supprimée'); location.replace('#/observations');
+  });
+  if (planId) {
+    let moving = false;
+    const pins = () => o.pin && (o.planId || planId) === planId ? [{ id: 'o', ...o.pin, color: OBS_TYPES[o.type]?.c || '#607D8B', label: OBS_TYPES[o.type]?.ab || 'OBS', ghost: moving }] : [];
+    const pv = createPlanViewer($('#o-plan'), {
+      imageURL: await db.blobURL(plans[planId].blobId), pins: pins(), focus: o.pin,
+      areas: (plans[planId].zones || []).filter(z => o.zone && z.name === o.zone).map(z => ({ id: 'z', pts: z.pts, kind: 'area', color: '#1A56A8' })),
+      onTap: (x, y) => { if (!moving) return; o.pin = { x, y }; o.planId = planId; moving = false; $('#o-mv').textContent = 'Déplacer l’épingle'; $('#o-mv').classList.remove('primary'); pv.setPins(pins()); save.flush(); toast('Épingle placée'); },
+    });
+    onCleanup(() => pv.destroy());
+    $('#o-mv')?.addEventListener('click', e => { moving = !moving; e.target.textContent = moving ? 'Touchez l’emplacement sur le plan…' : (o.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'); e.target.classList.toggle('primary', moving); pv.setPins(pins()); });
+  }
+}
+
 // ---------- carte / plan ----------
 const mapF = { view: 'audits', period: 30, sub: '' };
 async function vMap(q) {
@@ -2258,11 +2440,11 @@ async function vMap(q) {
   const planId = q.get('plan') && plans[q.get('plan')] ? q.get('plan') : (plans[await db.getMeta('lastPlan')] ? await db.getMeta('lastPlan') : planList[0].id);
   await db.setMeta('lastPlan', planId);
   const onlyInsp = q.get('insp'), onlyTeam = q.get('team');
-  const [insps, acts] = await Promise.all([pAll('inspections'), pAll('actions')]);
+  const [insps, acts, obs] = await Promise.all([pAll('inspections'), pAll('actions'), pAll('observations')]);
   const team = cloud.can('team') ? (await cloud.teamAudits()).filter(a => (!PROJECT || a.projectId === PROJECT.id)) : [];
   const active = subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name));
   const pctOf = i => overallScore(i.scores, i.bonus, i.penalty).pct;
-  const VIEWS = [['audits', 'Audits'], ['actions', 'Actions'], ['zones', 'Zones · score']];
+  const VIEWS = [['audits', 'Audits'], ['obs', 'Observations'], ['actions', 'Actions'], ['zones', 'Scores']];
   view.innerHTML = `
     <div class="map-bar">
       ${onlyInsp || onlyTeam ? `<div class="map-only"><span class="grow"><b>Un seul audit affiché</b></span><a class="btn small-btn" href="#/map?plan=${planId}">Tout afficher</a></div>` : `
@@ -2273,7 +2455,7 @@ async function vMap(q) {
         ${planList.length > 1 ? `<select class="in f-sel" id="m-plan">${planList.map(p => `<option value="${p.id}" ${p.id === planId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}
       </div>`}
     </div>
-    <div id="map" class="pv map-fill"></div>
+    <div class="map-main"><div id="map" class="pv map-fill"></div><aside class="map-side" id="m-side" aria-label="Éléments affichés sur le plan"></aside></div>
     <div class="map-key" id="m-key"></div>`;
   // le plan occupe exactement la place restante (la barre de filtres peut faire 1 ou 2 lignes)
   const sizeMap = () => {
@@ -2281,6 +2463,7 @@ async function vMap(q) {
     const tb = document.getElementById('tabbar')?.getBoundingClientRect();
     const bottom = tb && tb.top > innerHeight / 2 ? innerHeight - tb.top : 0;
     m.style.height = Math.max(260, innerHeight - m.getBoundingClientRect().top - window.scrollY * 0 - bottom - 2) + 'px';
+    const side = $('#m-side'); if (side) side.style.height = m.style.height;
   };
   sizeMap(); addEventListener('resize', sizeMap); onCleanup(() => removeEventListener('resize', sizeMap));
 
@@ -2309,11 +2492,13 @@ async function vMap(q) {
     });
   };
   const planZones = () => plans[planId].zones || [];
+  const visActs = () => acts.filter(a => a.planId === planId && a.pin && a.status !== 'Closed' && (!mapF.sub || a.subId === mapF.sub));
+  const visObs = () => obs.filter(o => (o.planId || '') === planId && o.pin && o.date >= since() && (!mapF.sub || o.subId === mapF.sub));
   const computeAreas = () => {
     const ps = places(), used = new Set(ps.map(e => e.area?.zoneId).filter(Boolean));
     const zonesView = mapF.view === 'zones';
     const out = planZones().filter(z => !used.has(z.id)).map(z => ({ id: 'z:' + z.id, pts: z.pts, kind: 'zone', label: zonesView ? z.name : '', color: '#607D8B' }));
-    if (mapF.view === 'actions' && !onlyInsp) return out;
+    if ((mapF.view === 'actions' || mapF.view === 'obs') && !onlyInsp) return out;
     for (const e of ps) if (e.area) {
       const one = e.list.length === 1 ? e.list[0] : null;
       const color = zonesView ? (e.pct === null ? '#9E9E9E' : rating(e.pct).color) : one && subIdsOf(one).length ? auditColor(one, subs) : '#1A56A8';
@@ -2332,8 +2517,11 @@ async function vMap(q) {
       return out;
     }
     if (mapF.view === 'actions') {
-      acts.filter(a => a.planId === planId && a.pin && a.status !== 'Closed' && (!mapF.sub || a.subId === mapF.sub))
-        .forEach(a => out.push({ id: 'a:' + a.id, ...a.pin, label: '!', kind: 'action' }));
+      visActs().forEach(a => out.push({ id: 'a:' + a.id, ...a.pin, label: '!', kind: 'action' }));
+      return out;
+    }
+    if (mapF.view === 'obs') {
+      visObs().forEach(o => out.push({ id: 'o:' + o.id, ...o.pin, color: OBS_TYPES[o.type]?.c || '#607D8B', label: OBS_TYPES[o.type]?.ab || 'OBS' }));
       return out;
     }
     for (const e of places()) if (!e.area && e.pin) {
@@ -2345,14 +2533,56 @@ async function vMap(q) {
       .forEach(a => out.push({ id: 't:' + a.id, ...a.pin, fixed: true, color: teamColor(a, subs), label: (a.subIds || []).length === 1 ? abbr(subs[a.subIds[0]]?.name) : 'ZON', ghost: true }));
     return out;
   };
+  const PERIOD_FR = { 7: '7 jours', 30: '30 jours', 90: '3 mois', 0: 'depuis le début' };
+  const subKey = ids => [...new Set(ids.filter(id => subs[id]?.name))].sort((x, y) => subs[x].name.localeCompare(subs[y].name))
+    .map(id => `<span><i style="background:${esc(subs[id].color || '#9E9E9E')}"></i>${esc(subs[id].name)}</span>`).join('');
+  /** Éléments affichés sur le plan, du plus récent au plus ancien : entreprise, HSE, type, date, zone */
+  const feed = () => {
+    if (mapF.view === 'obs') return visObs().map(o => ({ id: 'o:' + o.id, pin: o.pin, date: o.date, color: OBS_TYPES[o.type]?.c || '#607D8B', tag: OBS_TYPES[o.type]?.ab || 'OBS',
+      what: OBS_TYPES[o.type]?.l || 'Observation', who: [subs[o.subId]?.name, personFull(o.owner, o.inspectors || '')].filter(Boolean).join(' · '), text: o.description, zone: o.zone }));
+    if (mapF.view === 'actions') return visActs().map(a => ({ id: 'a:' + a.id, pin: a.pin, date: a.dueDate || '', due: true, color: '#D32F2F', tag: '!', late: isLate(a),
+      what: `Action · ${(PRIO_FR[a.priority] || '').toLowerCase()}`, who: [subs[a.subId]?.name, teamOn() && a.assignee ? personFull(a.assignee) : ''].filter(Boolean).join(' · '), text: a.corrective || a.observation, zone: a.zone || '' }));
+    return visible().filter(i => i.pin || areaKey(i)).map(i => { const pc = pctOf(i); return { id: 'i:' + i.id, pin: i.pin || (i.area?.pts ? centroid(i.area.pts) : null), area: i.area?.pts, date: i.date, color: auditColor(i, subs), tag: auditAbbr(i, subs),
+      what: `Audit PRT${pc === null ? '' : ' · ' + Math.round(pc * 100) + ' %'}`, who: [auditLabel(i, subs), i.inspectors || personFull(i.owner, '')].filter(Boolean).join(' · '), zone: i.zone || i.area?.name || '' }; });
+  };
+  const feedHTML = list => list.length ? list.sort((x, y) => mapF.view === 'actions' ? (x.date || '9').localeCompare(y.date || '9') : (y.date || '').localeCompare(x.date || '')).map(f => `
+    <button type="button" class="mf-row" data-f="${esc(f.id)}"><span class="mf-tag" style="--c:${esc(f.color)}">${esc(f.tag)}</span>
+      <span class="grow"><b class="ellip">${esc(f.who || 'Sans entreprise')}</b><small>${esc(f.what)}${f.zone ? ' · Zone ' + esc(f.zone) : ''}</small>${f.text ? `<small class="ellip mf-text">${esc(f.text)}</small>` : ''}</span>
+      <span class="mf-date ${f.late ? 'late' : ''}">${f.due ? '<small>échéance</small>' : ''}${f.date ? esc(dateFR(f.date).slice(0, 5)) : '—'}</span></button>`).join('')
+    : `<div class="empty small">Rien à afficher${mapF.view === 'actions' ? '' : ' sur la période'}.</div>`;
+  const focusItem = id => {
+    const f = feed().find(x => x.id === id); if (!f) return;
+    if (f.area) pv.focusArea(f.area); else if (f.pin) pv.focus(f.pin.x, f.pin.y, 3);
+    const [k, rid] = id.split(':');
+    if (k === 'o') obsPinSheet(rid); else pinSheet(id, { subs, insps, acts });
+  };
   const drawKey = () => {
-    const ps = places(), nA = ps.reduce((a, e) => a + e.list.length, 0);
-    const nAct = acts.filter(a => a.planId === planId && a.pin && a.status !== 'Closed' && (!mapF.sub || a.subId === mapF.sub)).length;
-    const k = $('#m-key'); if (!k) return;
-    k.innerHTML = onlyInsp || onlyTeam ? '' : mapF.view === 'zones'
-      ? `${RATINGS.map((r, k) => `<span><i style="background:${r.color}"></i>${['≥ 90 %', '80–89', '70–79', '50–69', '< 50 %'][k]}</span>`).join('')}<span><i style="background:#9E9E9E"></i>non noté</span>`
-      : mapF.view === 'actions' ? `<span><i class="k-act">!</i>${nAct} action${nAct > 1 ? 's' : ''} ouverte${nAct > 1 ? 's' : ''}</span>`
-      : `<span><b>${nA}</b> audit${nA > 1 ? 's' : ''} · ${ps.length} lieu${ps.length > 1 ? 'x' : ''}</span><span class="muted">bulle = audits regroupés · touchez pour zoomer</span>`;
+    const k = $('#m-key'), side = $('#m-side');
+    if (!k) return;
+    if (onlyInsp || onlyTeam) { k.innerHTML = ''; if (side) side.hidden = true; return; }
+    const list = feed();
+    const per = mapF.view === 'actions' ? 'actions ouvertes' : PERIOD_FR[mapF.period];
+    const listBtn = `<button type="button" class="mk-list" id="mk-list">${ic('list', 16)} Liste</button>`;
+    k.innerHTML = mapF.view === 'zones'
+      ? `<div class="mk-row">${RATINGS.map((r, i) => `<span><i style="background:${r.color}"></i>${['≥ 90 %', '80–89', '70–79', '50–69', '< 50 %'][i]}</span>`).join('')}<span><i style="background:#9E9E9E"></i>non noté</span></div><div class="mk-foot">Score du dernier audit de chaque zone</div>`
+      : mapF.view === 'obs'
+        ? `<div class="mk-row">${Object.values(OBS_TYPES).map(t => `<span><i class="mk-pin" style="background:${t.c}">${t.ab}</i>${t.l}</span>`).join('')}</div><div class="mk-foot"><span>${list.length} observation${list.length > 1 ? 's' : ''} · ${per}</span>${listBtn}</div>`
+        : mapF.view === 'actions'
+          ? `<div class="mk-row"><span><i class="k-act">!</i>Action ouverte</span><span class="muted">l’entreprise est dans la liste</span></div><div class="mk-foot"><span>${list.length} ${per}</span>${listBtn}</div>`
+          : `<div class="mk-row">${subKey(visible().flatMap(i => subIdsOf(i)))}${visible().some(i => !subIdsOf(i).length) ? '<span><i style="background:#0B2D5B"></i>Audit de zone</span>' : ''}<span><i class="mk-zone"></i>Zone auditée</span></div>
+             <div class="mk-foot"><span>${list.length} audit${list.length > 1 ? 's' : ''} · ${per}</span>${listBtn}</div>`;
+    if (side) { side.hidden = false; side.innerHTML = `<div class="mf-head"><b>Sur le plan</b><span class="muted small">${list.length} · ${per}</span></div>${feedHTML(list)}`; }
+    $('#mk-list')?.addEventListener('click', () => openSheet(`<h3>Sur le plan</h3><p class="muted small">${esc(VIEWS.find(v => v[0] === mapF.view)?.[1] || '')} · ${per}${mapF.sub && subs[mapF.sub] ? ' · ' + esc(subs[mapF.sub].name) : ''}</p>
+      <div class="mf-list">${feedHTML(feed())}</div><button class="btn block" data-close style="margin-top:10px">Fermer</button>`,
+      (el, close) => el.addEventListener('click', e => { const r = e.target.closest('[data-f]'); if (r) { close(); setTimeout(() => focusItem(r.dataset.f), 220); } })));
+  };
+  $('#m-side')?.addEventListener('click', e => { const r = e.target.closest('[data-f]'); if (r) focusItem(r.dataset.f); });
+  const obsPinSheet = id => {
+    const o = obs.find(x => x.id === id); if (!o) return;
+    openSheet(`<h3>${esc(OBS_TYPES[o.type]?.l || 'Observation')}</h3>
+      <p class="muted">${esc([subs[o.subId]?.name, dateFR(o.date), personFull(o.owner, o.inspectors || ''), o.zone ? 'Zone ' + o.zone : ''].filter(Boolean).join(' · '))}</p>
+      ${o.description ? `<p>${esc(o.description)}</p>` : ''}
+      <div class="btns"><a class="btn primary" href="#/obs/${o.id}" data-close>Ouvrir l’observation</a><button class="btn" data-close>Fermer</button></div>`);
   };
   const placeSheet = k => {
     const e = places().find(x => x.k === k); if (!e) return;
@@ -2364,14 +2594,15 @@ async function vMap(q) {
   const pv = createPlanViewer($('#map'), {
     imageURL: await db.blobURL(plans[planId].blobId), pins: computePins(), areas: computeAreas(), cover: 6, cluster: !onlyInsp,
     focus: onlyInsp ? (insps.find(i => i.id === onlyInsp)?.pin) : onlyTeam ? team.find(a => a.id === onlyTeam)?.pin : null,
-    onPinTap: p => p.id.startsWith('t:') ? teamSheet(team.find(a => a.id === p.id.slice(2)), subs) : p.id.startsWith('p:') ? placeSheet(p.id.slice(2)) : pinSheet(p.id, { subs, insps, acts }),
-    onZoneTap: (z, x, y) => z.id.startsWith('p:') ? placeSheet(z.id.slice(2)) : z.id.startsWith('ta:') ? teamSheet(team.find(a => a.id === z.id.slice(3)), subs) : newObservationHere(planId, { x, y }, subList),
+    onPinTap: p => p.id.startsWith('t:') ? teamSheet(team.find(a => a.id === p.id.slice(2)), subs) : p.id.startsWith('p:') ? placeSheet(p.id.slice(2)) : p.id.startsWith('o:') ? obsPinSheet(p.id.slice(2)) : pinSheet(p.id, { subs, insps, acts }),
+    onZoneTap: (z, x, y) => z.id.startsWith('p:') ? placeSheet(z.id.slice(2)) : z.id.startsWith('ta:') ? teamSheet(team.find(a => a.id === z.id.slice(3)), subs) : newObservationHere(planId, { x, y }, subList, planZones().find(pz => 'z:' + pz.id === z.id)?.name || ''),
     // appui long sur une épingle puis glisser : on la déplace
     onPinMove: cloud.can('actions') ? async (p, x, y) => {
       const [kind, id] = p.id.split(':');
-      const rec = kind === 'i' ? insps.find(i => i.id === id) : acts.find(a => a.id === id);
-      if (!rec) return;
-      rec.pin = { x, y }; await db.put(kind === 'i' ? 'inspections' : 'actions', rec);
+      const store = { i: 'inspections', a: 'actions', o: 'observations' }[kind]; if (!store) return;
+      const rec = (kind === 'i' ? insps : kind === 'a' ? acts : obs).find(r => r.id === id);
+      if (!rec || !isMine(rec)) return;
+      rec.pin = { x, y }; await db.put(store, rec);
       toast('Épingle déplacée');
     } : null,
     onTap: (x, y) => newObservationHere(planId, { x, y }, subList),
@@ -2393,7 +2624,7 @@ function pinSheet(pid, { subs, insps, acts }) {
   const [kind, id] = pid.split(':');
   if (kind === 'i') {
     const i = insps.find(x => x.id === id); const o = overallScore(i.scores, i.bonus, i.penalty);
-    openSheet(`<h3>${esc(auditLabel(i, subs))}</h3><div class="row"><span class="grow muted">${dateFR(i.date)} · ${esc(i.inspectors || '')}</span>${badge(o.pct)}</div>
+    openSheet(`<h3>${esc(auditLabel(i, subs))}</h3><div class="row"><span class="grow muted">Audit PRT · ${dateFR(i.date)}${i.inspectors ? ' · par ' + esc(i.inspectors) : ''}</span>${badge(o.pct)}</div>
       ${i.zone ? `<p>${esc(i.zone)}</p>` : ''}
       <div class="btns"><a class="btn primary" href="#/insp/${i.id}" data-close>Ouvrir l’audit</a><button class="btn" data-close>Fermer</button></div>`);
   } else {
@@ -2402,18 +2633,21 @@ function pinSheet(pid, { subs, insps, acts }) {
       <div class="btns"><a class="btn primary" href="#/action/${a.id}" data-close>Ouvrir</a><button class="btn" data-close>Fermer</button></div>`);
   }
 }
-function newObservationHere(planId, pin, subList) {
-  const active = subList.filter(s => !s.archived);
-  if (!active.length) { toast('Ajoutez d’abord une entreprise'); return; }
-  openSheet(`<h3>Nouvelle action à cet endroit</h3><p class="muted">Choisissez l’entreprise concernée :</p>
-    <div class="sub-pick">${active.map(s => `<button data-s="${s.id}"><span class="dot" style="background:${esc(s.color)};width:26px;height:26px"></span>${esc(s.name)}</button>`).join('')}</div>
+/** Toucher le plan (ou une zone) : créer une observation ou une action à cet endroit */
+function newObservationHere(planId, pin, subList, zone = '') {
+  openSheet(`<h3>${zone ? 'Zone ' + esc(zone) : 'À cet endroit'}</h3><p class="muted">Que voulez-vous enregistrer ici ?</p>
+    <div class="obs-choices">
+      <button type="button" class="obs-choice" data-h="obs"><span class="help-ic" style="--mc:#1565C0">${ic('eye', 24)}</span><span class="grow"><b>Observation</b><small>Bonne pratique, acte ou condition dangereuse</small></span>${ic('chevron', 18)}</button>
+      ${cloud.can('actions') ? `<button type="button" class="obs-choice" data-h="act"><span class="help-ic" style="--mc:#2E7D32">${ic('action', 24)}</span><span class="grow"><b>Action corrective</b><small>Quelque chose à corriger par une entreprise</small></span>${ic('chevron', 18)}</button>` : ''}
+    </div>
     <button class="btn block" data-close style="margin-top:10px">Annuler</button>`,
-    (el, close) => el.addEventListener('click', async e => {
-      const b = e.target.closest('[data-s]'); if (!b) return;
-      close();
-      const a = await createAction(null, { subId: b.dataset.s, planId, pin });
-      location.hash = '#/action/' + a.id;
-    }));
+  (el, close) => el.addEventListener('click', async e => {
+    const b = e.target.closest('[data-h]'); if (!b) return;
+    close();
+    if (b.dataset.h === 'obs') return setTimeout(() => newObservationSheet({ planId, pin, zone }), 200);
+    const a = await createAction(null, { subId: null, planId, pin }); a.zone = zone; await db.put('actions', a);
+    location.hash = '#/action/' + a.id;
+  }));
 }
 
 // ---------- sous-traitants ----------
@@ -3547,6 +3781,8 @@ const routes = [
   [/^\/invite$/, vInvite, 'home'],
   [/^\/member\/([^/]+)$/, vMember, 'home'],
   [/^\/levels$/, vLevels, 'home'],
+  [/^\/observations$/, vObservations, 'obs'],
+  [/^\/obs\/([^/]+)$/, vObs, 'obs'],
 ];
 
 let renderSeq = 0;

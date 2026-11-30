@@ -4,8 +4,8 @@
 // et pousser les changements — voir js/sync.js.
 
 const DB_NAME = 'prt-hse';
-const DB_VERSION = 2; // v2 : ajout des projets
-export const STORES = ['projects', 'subs', 'plans', 'inspections', 'actions', 'blobs', 'meta', 'outbox'];
+const DB_VERSION = 3; // v2 : ajout des projets ; v3 : observations HSE
+export const STORES = ['projects', 'subs', 'plans', 'inspections', 'actions', 'observations', 'blobs', 'meta', 'outbox'];
 
 let dbp = null;
 function open() {
@@ -17,7 +17,7 @@ function open() {
       for (const s of STORES) {
         if (db.objectStoreNames.contains(s)) continue;
         const os = db.createObjectStore(s, { keyPath: s === 'outbox' ? 'seq' : 'id', autoIncrement: s === 'outbox' });
-        if (s === 'inspections' || s === 'actions') { os.createIndex('subId', 'subId'); os.createIndex('planId', 'planId'); }
+        if (s === 'inspections' || s === 'actions' || s === 'observations') { os.createIndex('subId', 'subId'); os.createIndex('planId', 'planId'); }
         if (s === 'actions') os.createIndex('inspectionId', 'inspectionId');
       }
     };
