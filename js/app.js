@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.12.0';
+export const APP_VERSION = '4.12.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -3816,7 +3816,7 @@ async function bindPlace(key, rec, plan, { edit = true, color = '#0B2D5B', label
   const input = $('#' + key + '-zone');
   const zones = planZonesOf(plan);
   let pv = null;
-  const areas = () => zones.map(z => z.name === rec.zone ? { id: z.id, pts: z.pts, kind: 'sel', tap: true, label: '' } : { id: z.id, pts: z.pts, kind: 'zone', label: z.name });
+  const areas = () => zones.map(z => z.name === rec.zone ? { id: z.id, pts: z.pts, kind: 'sel', tap: true, label: z.name } : { id: z.id, pts: z.pts, kind: 'zone', label: z.name });
   const pins = () => rec.pin && (!rec.planId || rec.planId === plan?.id) ? [{ id: key, ...rec.pin, color, label }] : [];
   const sync = () => { if (input && input.value !== (rec.zone || '')) input.value = rec.zone || ''; $('#' + key + '-zq')?.querySelectorAll('[data-zq]').forEach(b => b.classList.toggle('on', b.textContent === rec.zone)); pv?.setAreas(areas()); pv?.setPins(pins()); };
   const pick = (z, pt, focus) => { rec.zone = z.name; rec.planId = plan.id; rec.pin = pt || centroid(z.pts); sync(); onChange?.(true); navigator.vibrate?.(15); if (focus) pv?.focusArea(z.pts); };

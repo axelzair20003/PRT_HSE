@@ -39,7 +39,7 @@ export function createPlanViewer(container, opts) {
   // un nom de zone n'apparaît que si la zone est assez large à l'écran (sinon les noms se chevauchent)
   const fitLabels = () => alabels.querySelectorAll('.pv-alabel').forEach(el => {
     if (el.classList.contains('k-sel')) return;
-    const need = el.classList.contains('k-zone') ? 150 : Math.min(80, el.offsetWidth * 0.6 + 24);
+    const need = el.classList.contains('k-zone') ? el.offsetWidth + 6 : Math.min(80, el.offsetWidth * 0.6 + 24);
     el.classList.toggle('pv-hide', +el.dataset.aw * s < need);
   });
   const renderAreas = () => {

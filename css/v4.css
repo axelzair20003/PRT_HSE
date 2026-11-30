@@ -783,3 +783,9 @@ button.who-row:active { background: var(--surface-2); }
 .kb-src { min-height: 260px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14.5px; }
 .check-row { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .check-row input { width: 20px; height: 20px; }
+/* zones du plan : remplies, sobres (une seule teinte de la marque), nom lisible */
+.pv-area.k-zone { fill: #1A56A8; stroke: #0B2D5B; fill-opacity: .16; stroke-dasharray: none; stroke-width: 1.75px; stroke-opacity: .85; }
+.pv-area.k-sel { fill: #1A56A8; stroke: #0B2D5B; fill-opacity: .42; stroke-width: 3.5px; }
+.pv-alabel.k-zone { opacity: 1; padding: 1px 7px; font-size: 12px; font-weight: 700; color: #0B2D5B; background: rgba(255,255,255,.92); box-shadow: 0 0 0 1px rgba(11,45,91,.25), 0 1px 3px rgba(0,0,0,.18); }
+.pv-alabel.k-sel { font-size: 13.5px; color: #fff; background: #0B2D5B; }
+.pv-alabel.k-sel { transform: translate(-50%, 55%) scale(var(--inv, 1)); transform-origin: 50% 0; }
