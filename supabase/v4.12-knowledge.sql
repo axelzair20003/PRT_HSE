@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Audit HSE v4.12 — Knowledge base (modèle Oasis) ; à appliquer après v4.11-metrics.sql
 -- Mise à jour d'une base existante (déjà intégrée dans schema.sql). Peut être relancé sans risque.
---   • articles écrits et publiés par les admins ; lus par tous (ou par les projets choisis)
+--   • articles écrits et publiés par les admins seulement ; lus par tous (ou par les projets choisis)
 --   • « à lire et confirmer » : chacun ajoute seulement sa propre confirmation
 -- =====================================================================
 alter table public.docs drop constraint if exists docs_kind_check;
@@ -25,14 +25,14 @@ create policy "docs: lecture" on public.docs
 drop policy if exists "docs: création" on public.docs;
 create policy "docs: création" on public.docs
   for insert to authenticated with check (
-    (select app_private.is_active()) and ((kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'article', 'sub', 'summary') and owner = (select auth.uid()) and app_private.can_project(project)) or (select app_private.is_admin()))
+    (select app_private.is_active()) and ((kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'sub', 'summary') and owner = (select auth.uid()) and app_private.can_project(project)) or (select app_private.is_admin()))
   );
 
 drop policy if exists "docs: modification" on public.docs;
 create policy "docs: modification" on public.docs
   for update to authenticated
   using ((select app_private.is_active()) and (
-    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'article', 'sub', 'summary') and owner = (select auth.uid()))
+    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'sub', 'summary') and owner = (select auth.uid()))
     or (select app_private.is_admin())
     or (kind in ('equipment', 'chemical') and app_private.can_project(project))
     or (kind = 'action' and ((data ->> 'assignee') = (select auth.uid())::text or (data ->> 'verifier') = (select auth.uid())::text) and app_private.can_project(project))
@@ -41,7 +41,7 @@ create policy "docs: modification" on public.docs
     or (kind = 'metric' and (data ->> 'validator') = (select auth.uid())::text and app_private.can_project(project))
     or (kind = 'article' and (data ->> 'status') = 'published')))
   with check ((select app_private.is_active()) and (
-    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'article', 'sub', 'summary') and owner = (select auth.uid()) and app_private.can_project(project))
+    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'sub', 'summary') and owner = (select auth.uid()) and app_private.can_project(project))
     or (select app_private.is_admin())
     or (kind in ('equipment', 'chemical') and app_private.can_project(project))
     or (kind in ('action', 'incident', 'permit', 'rams', 'metric') and (data -> 'participants') ? (select auth.uid())::text and app_private.can_project(project))
