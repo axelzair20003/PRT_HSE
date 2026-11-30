@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.4.2';
+export const APP_VERSION = '4.4.3';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1111,7 +1111,7 @@ const natural = (a, b) => a.localeCompare(b, 'fr', { numeric: true, sensitivity:
 async function zoneOptions() {
   const used = (await pAll('inspections')).sort((a, b) => (b.date + (b.updatedAt || '')).localeCompare(a.date + (a.updatedAt || ''))).map(i => (i.zone || '').trim()).filter(Boolean);
   const all = new Map();
-  [...used, ...((await db.getMeta('locations')) || SEED_LOCATIONS)].forEach(z => { z = String(z).trim(); if (!z || /^\d+(\.\d+)?$/.test(z)) return; const k = zoneKey(z); if (!all.has(k)) all.set(k, z.charAt(0).toUpperCase() + z.slice(1)); });
+  [...used, ...(PROJECT?.zoneNames || []), ...((await db.getMeta('locations')) || SEED_LOCATIONS)].forEach(z => { z = String(z).trim(); if (!z || /^\d+(\.\d+)?$/.test(z)) return; const k = zoneKey(z); if (!all.has(k)) all.set(k, z.charAt(0).toUpperCase() + z.slice(1)); });
   const recent = [...new Map(used.map(z => [zoneKey(z), z])).values()].slice(0, 6);
   return { list: [...all.values()].sort(natural), recent };
 }
@@ -2442,7 +2442,27 @@ async function replacePlanImage(f, plan) {
   toast('Image du plan mise à jour');
   return plan;
 }
+/** Plan + zones déjà tracées (fichier .json « PRT-HSE-PLAN ») : ajoute un plan sans rien effacer */
+async function importPlanPackage(f, projectId) {
+  const pk = JSON.parse(await f.text());
+  if (pk?.app !== 'PRT-HSE-PLAN' || !pk.image) throw new Error('fichier de plan non reconnu');
+  const blob = await (await fetch(pk.image)).blob();
+  if (!/^image\//.test(blob.type)) throw new Error('image du plan invalide');
+  const blobId = await db.putBlob(blob);
+  const zones = (pk.zones || []).filter(z => z?.name && Array.isArray(z.pts) && z.pts.length >= 3)
+    .map(z => ({ id: db.uid(), name: String(z.name).slice(0, 60), pts: z.pts.map(q => ({ x: clamp01(+q.x), y: clamp01(+q.y) })) }));
+  const plan = await db.put('plans', { name: String(pk.name || 'Plan des zones').slice(0, 80), code: '', blobId, projectId, zones });
+  const names = (pk.names || []).map(n => String(n).trim().slice(0, 60)).filter(Boolean);
+  let zoneNames;
+  if (names.length) {
+    const pr = await db.get('projects', projectId);
+    if (pr) { zoneNames = pr.zoneNames = [...new Set([...(pr.zoneNames || []), ...names])]; await db.put('projects', pr); if (PROJECT?.id === pr.id) PROJECT.zoneNames = pr.zoneNames; }
+  }
+  toast(`Plan importé avec ${zones.length} zones`);
+  return { ...plan, zoneNames };
+}
 async function importPlanFile(f, projectId) {
+  if (/\.json$/i.test(f.name) || /json/i.test(f.type)) return importPlanPackage(f, projectId);
   let page = 1;
   if (/pdf/i.test(f.type) || /\.pdf$/i.test(f.name)) {
     toast('Lecture du PDF…');
@@ -2589,7 +2609,7 @@ async function vProject(id) {
       <label class="btn small-btn" title="Nouvelle image du même plan (épingles et zones conservées)" aria-label="Mettre à jour l’image">${ic('upload', 18)}<input type="file" accept="image/*,application/pdf,.pdf" class="hidden-input" data-prep="${x.id}"></label>
       <button class="btn danger small-btn" data-pdel="${x.id}" aria-label="Supprimer">${ic('trash', 18)}</button></div>`).join('')}
     ${plans.length ? '<p class="muted small" style="margin:-2px 2px 8px">' + ic('upload', 14) + ' = nouvelle image du même plan : audits, épingles et zones restent en place.</p>' : ''}
-    <label class="btn block">${ic('upload')} Ajouter un plan (image ou PDF)<input type="file" accept="image/*,application/pdf,.pdf" class="hidden-input" id="p-in"></label>
+    <label class="btn block">${ic('upload')} Ajouter un plan (image, PDF ou plan avec zones)<input type="file" accept="image/*,application/pdf,.pdf,.json,application/json" class="hidden-input" id="p-in"></label>
     <div class="section-head"><span>Entreprises du projet</span><span class="muted small" id="ncomp">${(p.companyIds || []).length} sélectionnée(s)</span></div>
     <p class="muted small" style="margin:-4px 2px 8px">Cochez les entreprises qui travaillent sur ce projet. <a href="#/companies">Gérer l’annuaire</a></p>
     ${[['entreprise', COMPANY_TYPES.entreprise.plural], ['sub', COMPANY_TYPES.sub.plural]].map(([t, label]) => types[t].length ? `
@@ -2629,7 +2649,7 @@ async function vProject(id) {
     const f = e.target.files[0]; if (!f) return;
     try { if (await replacePlanImage(f, plans.find(x => x.id === inp.dataset.prep))) render(); } catch (err) { toast('Import impossible : ' + err.message, 4000); }
   });
-  $('#p-in').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { await importPlanFile(f, p.id); render(); } catch (err) { toast('Import impossible : ' + err.message, 4000); } };
+  $('#p-in').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const r = await importPlanFile(f, p.id); if (r?.zoneNames) p.zoneNames = r.zoneNames; render(); } catch (err) { toast('Import impossible : ' + err.message, 4000); } };
   view.addEventListener('click', async e => {
     const d = e.target.closest('[data-pdel]'); if (!d) return;
     if (await confirmBox('Supprimer ce plan ?', 'Les audits restent, mais leurs épingles ne seront plus visibles.')) {
