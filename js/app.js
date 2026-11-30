@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.12.1';
+export const APP_VERSION = '4.12.2';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4529,14 +4529,29 @@ async function vZones(id) {
     <label class="btn block" style="margin-top:12px">${ic('upload')} Importer des zones (fichier .json)<input type="file" accept="application/json,.json" class="hidden-input" id="z-imp"></label>
     <p class="muted small" style="margin:6px 2px 0">Le fichier doit correspondre à cette image de plan (même page, entière). Les zones déjà présentes portant le même nom sont gardées.</p>`;
   let mode = '', nPts = 0, editing = null;
-  const areas = () => mode === 'rect' || mode === 'poly' ? [] : plan.zones.filter(z => z !== editing).map(z => ({ id: z.id, pts: z.pts, kind: 'zone', label: z.name }));
+  const areas = () => mode === 'rect' || mode === 'poly' || mode.startsWith('cal') ? [] : plan.zones.filter(z => z !== editing).map(z => ({ id: z.id, pts: z.pts, kind: 'zone', label: z.name }));
   const B = (zt, icon, label, cls = '') => `<button type="button" class="btn ${cls}" data-zt="${zt}" ${cls === 'disabled' ? 'disabled' : ''}>${ic(icon, 18)} ${label}</button>`;
   const tools = () => { $('#ztools').innerHTML =
       mode === 'choose' ? `${B('rect', 'fit', 'Rectangle')}${B('poly', 'edit', 'Forme libre')}${B('cancel', 'x', 'Annuler')}`
       : mode === 'rect' ? `<p class="zhint">Glissez le doigt sur le plan pour tracer le rectangle.</p>${B('cancel', 'x', 'Annuler')}`
       : mode === 'poly' ? `<p class="zhint">Touchez les coins un par un (${nPts} posé${nPts > 1 ? 's' : ''}). Touchez le 1er coin ou « Terminer ».</p>${B('undo', 'back', 'Retour', nPts ? '' : 'disabled')}${B('finish', 'check', 'Terminer', nPts >= 3 ? 'primary' : 'disabled')}${B('cancel', 'x', 'Annuler')}`
       : mode === 'edit' ? `<p class="zhint">${esc(editing?.name || '')} : glissez un coin, un point jaune pour ajouter un coin, ou l’intérieur pour déplacer.</p>${B('done', 'check', 'Terminer', 'primary')}`
-      : B('draw', 'edit', 'Tracer une nouvelle zone', 'primary'); };
+      : mode === 'cal1' ? `<p class="zhint"><b>1/2</b> Touchez le <b>coin en haut à gauche du bâtiment</b> (début de FSA, juste sous la bande UTI.13).</p>${B('cancel', 'x', 'Annuler')}`
+      : mode === 'cal2' ? `<p class="zhint"><b>2/2</b> Touchez maintenant le <b>coin en bas à droite du bâtiment</b> (fin de DCH4).</p>${B('cancel', 'x', 'Annuler')}`
+      : B('draw', 'edit', 'Tracer une nouvelle zone', 'primary') + (plan.zones.length ? B('cal', 'fit', 'Caler les zones sur cette image') : ''); };
+  let c1 = null;
+  // caler toutes les zones d'un coup : 2 coins du bâtiment touchés sur l'image → échelle et décalage appliqués aux 43 zones
+  const calibrate = async c2 => {
+    plan.zoneSrc ||= Object.fromEntries(plan.zones.map(z => [z.id, z.pts.map(q => ({ ...q }))]));
+    const ref = plan.zones.filter(z => /^(FSA|DCH\d)/i.test(z.name) && plan.zoneSrc[z.id]);
+    const pts = (ref.length ? ref : plan.zones.filter(z => plan.zoneSrc[z.id])).flatMap(z => plan.zoneSrc[z.id]);
+    const x0 = Math.min(...pts.map(q => q.x)), x1 = Math.max(...pts.map(q => q.x)), y0 = Math.min(...pts.map(q => q.y)), y1 = Math.max(...pts.map(q => q.y));
+    const sx = (c2.x - c1.x) / (x1 - x0), sy = (c2.y - c1.y) / (y1 - y0);
+    if (!(sx > 0.05 && sy > 0.05)) { toast('Touchez d’abord le coin en haut à gauche, puis celui en bas à droite'); setMode(''); return; }
+    const tx = c1.x - sx * x0, ty = c1.y - sy * y0;
+    for (const z of plan.zones) if (plan.zoneSrc[z.id]) z.pts = plan.zoneSrc[z.id].map(q => ({ x: +(q.x * sx + tx).toFixed(4), y: +(q.y * sy + ty).toFixed(4) }));
+    await save(); setMode(''); pv.setPins([]); drawList(); toast('Zones calées sur l’image. Vérifiez ; recommencez si besoin.', 3500);
+  };
   const setMode = m => { mode = m; nPts = 0; pv.setDrawMode(m === 'rect' || m === 'poly', onDrawn, m === 'poly' ? 'poly' : 'rect', n => { nPts = n; tools(); }); if (m !== 'edit') { pv.setEditArea(null); editing = null; } pv.setAreas(areas()); tools(); };
   let pv = null;
   const drawList = () => {
@@ -4547,6 +4562,7 @@ async function vZones(id) {
       <button class="btn danger small-btn" data-zdel="${z.id}" aria-label="Supprimer">${ic('trash', 18)}</button></div>`).join('')
       : '<div class="empty">Aucune zone pour le moment.<br>Touchez « Tracer une nouvelle zone ».</div>';
     pv?.setAreas(areas());
+    if (!mode && pv) tools();
   };
   const startEdit = z => { setMode('edit'); editing = z; pv.setAreas(areas()); pv.focusArea(z.pts); pv.setEditArea(z.pts, async pts => { z.pts = pts; await save(); }); tools(); };
   const editZone = z => openSheet(`<h3>Zone</h3><label class="f" style="margin-top:0">Nom</label><input class="in" id="zr" value="${esc(z.name)}">
@@ -4560,6 +4576,10 @@ async function vZones(id) {
   pv = createPlanViewer($('#zmap'), {
     imageURL: await db.blobURL(plan.blobId), pins: [], areas: areas(), cover: 2.4,
     onZoneTap: a => { if (mode) return; const z = plan.zones.find(x => x.id === a.id); if (z) editZone(z); },
+    onTap: (x, y) => {
+      if (mode === 'cal1') { c1 = { x, y }; pv.setPins([{ id: 'c1', x, y, color: '#C62828', label: '1' }]); setMode('cal2'); pv.setPins([{ id: 'c1', x, y, color: '#C62828', label: '1' }]); navigator.vibrate?.(15); }
+      else if (mode === 'cal2') calibrate({ x, y });
+    },
   });
   onCleanup(() => pv.destroy());
   const onDrawn = pts => {
@@ -4580,7 +4600,8 @@ async function vZones(id) {
     else if (t === 'rect' || t === 'poly') setMode(t);
     else if (t === 'undo') pv.undoPoly();
     else if (t === 'finish') pv.finishPoly();
-    else if (t === 'cancel' || t === 'done') { setMode(''); drawList(); }
+    else if (t === 'cal') { c1 = null; setMode('cal1'); pv.setPins([]); }
+    else if (t === 'cancel' || t === 'done') { setMode(''); pv.setPins([]); drawList(); }
   });
   tools();
   $('#z-imp').onchange = async e => {
