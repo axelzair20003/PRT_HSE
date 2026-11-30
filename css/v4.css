@@ -676,3 +676,35 @@ button.who-row:active { background: var(--surface-2); }
 /* bouton « nouveau » en tête de chaque page de module */
 .mod-new { margin-bottom: 12px; }
 @media (min-width: 1024px) { .mod-new { max-width: 360px; } }
+
+/* =========================================================================
+   v4.8 — permis de travail + RAMS
+   ========================================================================= */
+.flow-ok { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 11px 13px; border-radius: 12px; background: color-mix(in srgb, #2E7D32 10%, var(--surface)); color: #2E7D32; }
+.flow-ok svg { flex: none; margin-top: 2px; }
+.flow-ok span { display: grid; gap: 2px; }
+.flow-ok small { color: var(--ink); font-size: 14.5px; }
+.p-steps li small { font-size: 11.5px; font-weight: 500; color: var(--muted); min-height: 14px; }
+.stepper li.ref i { background: var(--danger); box-shadow: none; }
+.stepper li.ref span { color: var(--danger); }
+/* RAMS : risques Kinney */
+.k-r { display: inline-grid; place-items: center; min-width: 52px; height: 30px; padding: 0 8px; border-radius: 9px; background: var(--kc); color: #fff; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
+.k-card .grow b { font-weight: 600; }
+.k-pes { display: grid; grid-template-columns: auto repeat(3, 1fr) auto; align-items: end; gap: 8px; margin-top: 12px; }
+.k-pes label { display: grid; gap: 2px; }
+.k-pes label small { color: var(--muted); font-weight: 600; font-size: 12px; text-align: center; }
+.k-pes select { padding-left: 8px; padding-right: 4px; min-width: 0; }
+.k-lab { font-size: 12.5px; font-weight: 600; color: var(--muted); padding-bottom: 14px; min-width: 58px; }
+.k-out { padding-bottom: 8px; }
+.k-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.k-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.k-legend i { width: 12px; height: 12px; border-radius: 4px; display: inline-block; }
+.sig-mini { width: 96px; height: 44px; object-fit: contain; border-radius: 8px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); flex: none; }
+.kv-long { grid-template-columns: 1fr; gap: 2px; }
+.kv .kv-no { color: var(--danger); }
+.kv a { font-weight: 600; }
+.k-flow { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.k-flow > span { display: grid; gap: 2px; justify-items: start; }
+.k-flow > span small { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.k-flow > svg { color: var(--muted); margin-top: 14px; }
+.k-flow .grow { align-self: end; padding-bottom: 6px; }

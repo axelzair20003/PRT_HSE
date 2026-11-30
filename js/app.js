@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.7.1';
+export const APP_VERSION = '4.8.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -444,14 +444,14 @@ function refuseSheet(a, onDone) {
   });
 }
 /** Choisir une personne parmi les comptes de l'app qui ont accès au projet */
-async function personSheet({ title, hint = '', current = null, noneLabel = '', above = undefined, exclude = null, onPick }) {
+async function personSheet({ title, hint = '', current = null, noneLabel = '', above = undefined, exclude = null, only = null, onPick }) {
   if (navigator.onLine) await cloud.refreshDirectory().catch(() => {});
   await loadDir();
   const everyone = Object.entries(DIR).map(([id, p]) => ({ id, ...p }))
     .filter(p => p.id !== exclude && (p.role === 'admin' || !Array.isArray(p.projects) || !p.projects.length || p.projects.includes(PROJECT?.id)))
     .sort((a, b) => (above !== undefined ? levelOf(b.id) - levelOf(a.id) : 0) || (b.id === cloud.uid()) - (a.id === cloud.uid()) || natural(a.name || '', b.name || ''));
   // vérification / approbation : uniquement les personnes au-dessus (l'admin peut forcer avec les autres)
-  const list = above === undefined ? everyone : everyone.filter(p => isAbove(p.id, above));
+  const list = (above === undefined ? everyone : everyone.filter(p => isAbove(p.id, above))).filter(p => !only || only(p));
   const others = above !== undefined && cloud.isAdmin() ? everyone.filter(p => p.id !== above && !isAbove(p.id, above)) : [];
   if (above !== undefined) hint += `${hint ? '<br>' : ''}<span class="small">Seules les personnes au-dessus de <b>${esc(personFull(above, 'la personne'))}</b> (fonction ou supérieur direct) sont proposées.</span>`;
   const row = p => `<button type="button" class="person-row ${p.id === current ? 'on' : ''}" data-pid="${esc(p.id)}" data-q="${esc([p.name, cloud.JOBS[p.job], p.company].join(' ').toLowerCase())}">
@@ -615,8 +615,8 @@ const MODULES = [
   { k: 'action', label: 'Action', icon: 'action', c: '#2E7D32', href: '#/actions' },
   { k: 'communication', label: 'Communication', icon: 'megaphone', c: '#6A1B9A' },
   { k: 'subs', ill: 'subs', label: 'Sous-traitants', icon: 'users', c: '#00695C', href: '#/subs' },
-  { k: 'permit', label: 'Permis', icon: 'permit', c: '#B45309' },
-  { k: 'rams', label: 'RAMS', icon: 'rams', c: '#37474F' },
+  { k: 'permit', label: 'Permis', icon: 'permit', c: '#B45309', href: '#/permits' },
+  { k: 'rams', label: 'RAMS', icon: 'rams', c: '#37474F', href: '#/rams' },
   { k: 'equipment', label: 'Équipement QHSE', icon: 'extinguisher', c: '#AD1457' },
   { k: 'hazard', label: 'Produits dangereux', icon: 'flask', c: '#E65100' },
 ];
@@ -848,6 +848,7 @@ async function vHome() {
     </section>
     ${resume}
     ${await homeIncidents(subs)}
+    ${await homePermits(subs)}
     ${registerGrid()}
     ${insps.length ? pulseCard(insps, month, avgPct, late.length, openActs) : ''}
     ${teamCard}
@@ -1870,6 +1871,16 @@ async function exportPowerBI() {
     point_chaud: x.hotWork === true ? 'Oui' : x.hotWork === false ? 'Non' : '', temoins: (x.witnessList || []).length, enquete: x.validation?.result === 'rca' ? 'RCA' : x.validation?.at ? 'Simple' : '',
     lsr: x.investigation?.lsr || '', declare_par: personFull(x.owner, x.reporterName || ''), qhse: (x.qhse || []).map(p => personFull(p, '')).join(', '), responsable: personFull(x.manager, ''),
     actions_liees: acts.filter(a => a.incidentId === x.id).length, cloture_le: x.closedAt ? D(x.closedAt.slice(0, 10)) : null }));
+  const permRows = (admin ? await db.all('permits') : await pAll('permits')).filter(x => !x.deleted && x.status !== 'draft').map(x => ({
+    permis: x.ref, type: PERMIT_TYPES[x.type]?.l || x.type, statut: PSTATUS[x.status]?.fr || x.status, etape: x.status === 'pending' ? x.step + 1 : null, en_attente_de: x.status === 'pending' ? personFull(x.approver, '') : '',
+    entreprise: subs[x.subId]?.name || x.company || '', titulaire: x.holderName || '', zone: x.zone || '', debut: D(x.startDate), heure_debut: x.startTime || '', fin: D(x.endDate), heure_fin: x.endTime || '',
+    description: x.description || '', rams: x.ramsId || '', refus: x.refusal?.note || '', refuse_par: x.refusal ? personFull(x.refusal.by, '') : '', approuve_le: x.approvedAt ? D(x.approvedAt.slice(0, 10)) : null }));
+  if (permRows.length) add(permRows, 'Permis', { description: 40, refus: 30, type: 24, entreprise: 20 });
+  const ramsRows = (admin ? await db.all('rams') : await pAll('rams')).filter(x => !x.deleted).map(x => ({
+    rams: x.ref || '', nom: x.name || '', statut: RSTATUS[ramsState(x)]?.fr || '', entreprise: subs[x.subId]?.name || 'JDN-Besix', type_document: x.docType || '', debut: D(x.startDate), valable_jusqu_au: D(x.validUntil),
+    permis_requis: (x.permits || []).map(k => PERMIT_TYPES[k]?.l || k).join(', '), hra: (x.hra || []).join(', '), risques: (x.risks || []).length,
+    risque_residuel_max: Math.max(0, ...(x.risks || []).map(k => kinneyR(k.p1, k.e1, k.s1))), signatures: (x.signatures || []).length }));
+  if (ramsRows.length) add(ramsRows, 'RAMS', { nom: 34, permis_requis: 30, hra: 34 });
   if (incRows.length) add(incRows, 'Incidents', { description: 40, ce_qui_s_est_passe: 44, mesure_immediate: 34, type: 20, sous_type: 24, activite: 26 });
   const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', cellDates: true, compression: true });
   readySheet(new File([out], `AuditHSE-donnees-${todayISO()}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
@@ -2887,6 +2898,524 @@ async function incidentPDF(i) {
   for (let k = 1; k <= n; k++) { doc.setPage(k); doc.setFontSize(7.5); doc.setTextColor(...MU); doc.text(`${BRAND.name} · ${i.ref || ''}`, M, 290); doc.text(`Page ${k} / ${n}`, W - M, 290, { align: 'right' }); }
   const file = new File([doc.output('blob')], `${i.ref || 'incident'}.pdf`, { type: 'application/pdf' });
   readySheet(file);
+}
+
+// ---------- permis de travail (formulaires Smartsheet SAM2A + options standard à corriger par Ahmed) ----------
+// Champs : t = text | area | date | time | num | yn | sel | multi ; req = obligatoire
+const PERMIT_TYPES = {
+  hot: { l: 'Hot Works', fr: 'Travaux par point chaud', c: '#D9480F', icon: 'flame', f: [
+    { k: 'hwType', l: 'Hot Works Type', t: 'multi', req: 1, o: ['Welding', 'Cutting (torch / grinder)', 'Grinding', 'Brazing / soldering', 'Open flame / torch-on roofing', 'Other'] },
+    { k: 'hwOther', l: 'Other Hot Works', t: 'text' },
+    { k: 'extType', l: 'Extinguisher Type', t: 'sel', req: 1, o: ['CO2', 'Dry powder (ABC)', 'Foam', 'Water mist'] },
+    { k: 'extDue', l: 'Extinguisher inspection due date', t: 'date', req: 1 },
+    { k: 'checks', l: 'Safety Checks', t: 'multi', req: 1, o: ['Combustibles removed within 10 m', 'Fire blankets / screens in place', 'Gas cylinders secured and checked', 'Fire detection isolated (approved)', 'Area ventilated', 'Hot work equipment inspected'] },
+    { k: 'fireWatch', l: 'Fire Watch / hot work area monitoring', t: 'sel', req: 1, o: ['During works + 60 min after', 'During works + 30 min after', 'During works only'] },
+    { k: 'comments', l: 'Additional Comments', t: 'area' }] },
+  confined: { l: 'Confined Space', fr: 'Espace confiné', c: '#6A1B9A', icon: 'alert', f: [
+    { k: 'operators', l: 'Names of Operators Entering', t: 'area' },
+    { k: 'requirements', l: 'Confined space requirements', t: 'multi', req: 1, o: ['Atmosphere tested (O2, LEL, H2S, CO)', 'Continuous gas monitoring', 'Ventilation in place', 'Rescue plan and equipment', 'Standby attendant at entry', 'Communication means agreed', 'Entry log in place'] },
+    { k: 'hazards', l: 'Potential Hazards', t: 'multi', req: 1, o: ['Oxygen deficiency', 'Toxic gases', 'Flammable atmosphere', 'Engulfment', 'Heat stress', 'Limited access / egress', 'Drowning'] },
+    { k: 'controls', l: 'Common Controls', t: 'multi', req: 1, o: ['Forced ventilation', 'Personal gas detector', 'Harness and tripod', 'Breathing apparatus', 'Isolation of energies (LOTO)', '24 V lighting'] },
+    { k: 'controlsInfo', l: 'Additional Information Common Controls', t: 'text' },
+    { k: 'checks', l: 'Safety Checks completed', t: 'yn', req: 1 },
+    { k: 'loto', l: 'Complete LOTO request form before proceeding', t: 'yn', req: 1 }] },
+  hv: { l: 'Passage & Operations Under High Voltage', fr: 'Passage et travaux sous haute tension', c: '#F59F00', icon: 'alert', f: [
+    { k: 'actions', l: 'Action Required', t: 'multi', req: 1, o: ['Goal posts / height gauges installed', 'Overhead line marked', 'Spotter / banksman present', 'Equipment height limited', 'Isolation requested from grid operator', 'Safe distance zone marked'] },
+    { k: 'emergency', l: 'Have additional emergency procedures been implemented?', t: 'yn', req: 1 },
+    { k: 'emergencyDesc', l: 'If yes, describe', t: 'text' },
+    { k: 'chamber', l: 'Chamber number (drawing reference)', t: 'text' }] },
+  lifting: { l: 'Lifting', fr: 'Levage', c: '#1565C0', icon: 'action', f: [
+    { k: 'planNo', l: 'Approved Lifting Plan number', t: 'text', req: 1 },
+    { k: 'planApproved', l: 'Has the lift plan been submitted and approved?', t: 'yn', req: 1 },
+    { k: 'liftLocation', l: 'Location of Lift', t: 'text', req: 1 },
+    { k: 'whatLifted', l: 'What is being lifted?', t: 'text', req: 1 },
+    { k: 'supName', l: 'Lifting Supervisor — name', t: 'text', req: 1 },
+    { k: 'supEmail', l: 'Lifting Supervisor — email', t: 'text', req: 1 },
+    { k: 'walked', l: 'Has the lift been talked or walked through?', t: 'yn', req: 1 },
+    { k: 'accessories', l: 'Additional lifting accessories considered', t: 'multi', req: 1, o: ['Slings', 'Shackles', 'Spreader beam', 'Lifting clamps', 'Vacuum lifter', 'Chains', 'None'] },
+    { k: 'otherAcc', l: 'Other lifting accessories', t: 'text' },
+    { k: 'weather', l: 'Weather forecast evaluated', t: 'yn', req: 1 },
+    { k: 'competent', l: 'Competent slinger, rigger and banksman in place', t: 'yn', req: 1 },
+    { k: 'exclusion', l: 'Exclusion zones agreed and barriers', t: 'yn', req: 1 },
+    { k: 'groundTest', l: 'Ground pressure test completed', t: 'yn', req: 1 },
+    { k: 'hraComm', l: 'Lift and HRAs communicated to involved workers', t: 'yn', req: 1 }] },
+  ladder: { l: 'Ladder', fr: 'Échelle', c: '#2E7D32', icon: 'action', f: [
+    { k: 'alt', l: 'Can this task be carried out from a safer alternative (MEWP, scaffold, podium)?', t: 'yn', req: 1 },
+    { k: 'altReason', l: 'If no, state reason', t: 'text' },
+    { k: 'height', l: 'Approximate Height (m)', t: 'num', req: 1 },
+    { k: 'apply', l: 'Select all that apply', t: 'multi', req: 1, o: ['Step ladder', 'Leaning ladder', 'Platform ladder', 'Work under 30 min', 'Three points of contact possible', 'Tools carried in belt / bag'] },
+    { k: 'harness', l: 'Is a safety harness required?', t: 'yn', req: 1 },
+    { k: 'anchor', l: 'What is the anchor point?', t: 'text' },
+    { k: 'measures', l: 'Control Measures', t: 'multi', req: 1, o: ['Ladder inspected and tagged', 'Secured at top or footed', 'Stable and level ground', 'Area below barriered', 'Second person present'] },
+    { k: 'otherMeasures', l: 'Other Control Measures', t: 'text' }] },
+  dig: { l: 'Dig or Break Ground', fr: 'Fouille / percement du sol', c: '#795548', icon: 'action', maxDays: 7, f: [
+    { k: 'blackHats', l: 'Name of the Black Hats in charge', t: 'text', req: 1 },
+    { k: 'known', l: 'Known services identified in the area?', t: 'yn', req: 1 },
+    { k: 'scanned', l: 'Buried services identified via scanning?', t: 'yn', req: 1 },
+    { k: 'isolated', l: 'Existing services isolated if required?', t: 'yn', req: 1 },
+    { k: 'measures', l: 'Implemented protective measures', t: 'multi', req: 1, o: ['Services marked on the ground', 'Hand digging near services', 'Trench support / shoring', 'Edge protection / barriers', 'Safe access ladder', 'Spoil kept 1 m from edge', 'Daily inspection'] }] },
+  roof: { l: 'Roof Access', fr: 'Accès toiture', c: '#37474F', icon: 'action', f: [
+    { k: 'personnel', l: 'All personnel requiring roof access', t: 'area' },
+    { k: 'purpose', l: 'Work description and purpose', t: 'area', req: 1 },
+    { k: 'roofLoc', l: 'Roof location', t: 'text', req: 1 },
+    { k: 'exact', l: 'Exact location on roof', t: 'text' },
+    { k: 'evac', l: 'Emergency evacuation procedures in place', t: 'yn', req: 1 },
+    { k: 'addPermit', l: 'Additional permit to work required?', t: 'yn', req: 1 },
+    { k: 'addPermits', l: 'State additional permits', t: 'text' },
+    { k: 'loto', l: 'LOTO required or already in place?', t: 'yn', req: 1 },
+    { k: 'lotoDetails', l: 'If yes, details', t: 'text' }] },
+  ope: { l: 'OPE', fr: 'OPE', c: '#0B7285', icon: 'action', f: [
+    { k: 'reason', l: 'Reason for Permit', t: 'sel', req: 1, o: ['Work at an unprotected edge', 'Opening in floor / roof', 'Removal of edge protection', 'Work near an opening', 'Other'] },
+    { k: 'otherReason', l: 'Other Reason', t: 'text' },
+    { k: 'tieOff', l: 'Tie-Off Point Location where applicable', t: 'text' },
+    { k: 'servicesIso', l: 'Does work require services to be isolated?', t: 'yn', req: 1 },
+    { k: 'servicesWhere', l: 'If yes, where / what', t: 'text' },
+    { k: 'requirements', l: 'Requirements', t: 'multi', req: 1, o: ['Harness with double lanyard', 'Certified anchor point', 'Rescue plan', 'Barriers and signage', 'Covers marked "HOLE"', 'Supervisor present'] },
+    { k: 'measures', l: 'Implemented protective measures', t: 'multi', req: 1, o: ['Edge protection reinstated after work', 'Area below barriered', 'Toe boards', 'Safety net'] }] },
+  special: { l: 'Special Conditions', fr: 'Conditions particulières', c: '#AD1457', icon: 'alert', f: [
+    { k: 'conditions', l: 'Special conditions of the work', t: 'area', req: 1 },
+    { k: 'risks', l: 'Specific risks', t: 'area', req: 1 },
+    { k: 'measures', l: 'Additional control measures', t: 'area', req: 1 }] },
+  access: { l: 'Site Access & Delivery', fr: 'Accès chantier et livraison', c: '#5C7CFA', icon: 'action', f: [
+    { k: 'supplier', l: 'Supplier / transport company', t: 'text', req: 1 },
+    { k: 'vehicle', l: 'Vehicle type', t: 'sel', req: 1, o: ['Truck', 'Semi-trailer', 'Mobile crane', 'Concrete mixer', 'Van', 'Exceptional transport'] },
+    { k: 'plate', l: 'Number plate', t: 'text' },
+    { k: 'gate', l: 'Access gate', t: 'text', req: 1 },
+    { k: 'unloading', l: 'Unloading means', t: 'multi', o: ['Forklift', 'Telehandler', 'Crane', 'Manual'] },
+    { k: 'route', l: 'Route on site / unloading area', t: 'text' },
+    { k: 'banksman', l: 'Banksman / guide provided', t: 'yn', req: 1 }] },
+};
+// chaîne d'approbation (décision d'Axel) : 4 étapes pour tous les types
+const PERMIT_STEPS = [{ job: 'cm', l: 'Construction Manager' }, { job: 'hsem', l: 'HSE Manager' }, { job: 'client_cm', l: 'Construction Manager client' }, { job: 'client_hse', l: 'HSE Manager client' }];
+const PSTATUS = { draft: { fr: 'Brouillon', c: '#9AA6B8', fg: '#fff' }, pending: { fr: 'En approbation', c: '#F5B400', fg: '#1A1A1A' }, approved: { fr: 'Approuvé', c: '#2E7D32', fg: '#fff' }, refused: { fr: 'Refusé', c: '#C62828', fg: '#fff' }, closed: { fr: 'Clôturé', c: '#0B2D5B', fg: '#fff' }, cancelled: { fr: 'Annulé', c: '#B26BC4', fg: '#fff' } };
+const pStatusChip = st => `<span class="stage-chip" style="--sc:${PSTATUS[st]?.c};--sf:${PSTATUS[st]?.fg}">${PSTATUS[st]?.fr || st}</span>`;
+// RAMS
+const RAMS_DOC_TYPES = ['Method Statement + Risk Assessment', 'Risk Assessment', 'Method Statement', 'Task Specific RA'];
+const RAMS_HRA = ['Work at height', 'Lifting operations', 'Excavation', 'Hot works', 'Confined space', 'Electrical works', 'Demolition', 'Work near live services', 'Plant and vehicle movement', 'Scaffolding', 'Roof work'];
+const RAMS_PPE = ['Helmet', 'Safety shoes', 'High-vis clothing', 'Gloves', 'Safety glasses', 'Hearing protection', 'Harness', 'Dust mask FFP2/FFP3', 'Face shield'];
+const RSTATUS = { draft: { fr: 'Brouillon', c: '#9AA6B8', fg: '#fff' }, submitted: { fr: 'À approuver', c: '#F5B400', fg: '#1A1A1A' }, approved: { fr: 'Approuvée', c: '#2E7D32', fg: '#fff' }, refused: { fr: 'Refusée', c: '#C62828', fg: '#fff' }, expired: { fr: 'Expirée', c: '#7A1010', fg: '#fff' } };
+const ramsState = r => r.status === 'approved' && r.validUntil && r.validUntil < todayISO() ? 'expired' : (r.status || 'draft');
+const rStatusChip = r => { const s = ramsState(r); return `<span class="stage-chip" style="--sc:${RSTATUS[s]?.c};--sf:${RSTATUS[s]?.fg}">${RSTATUS[s]?.fr || s}</span>`; };
+// méthode Kinney & Wiruth : R = P × E × S
+const KINNEY = { P: [0.1, 0.2, 0.5, 1, 3, 6, 10], E: [0.5, 1, 2, 3, 6, 10], S: [1, 3, 7, 15, 40, 100] };
+const kinneyR = (p, e, s) => (+p || 0) * (+e || 0) * (+s || 0);
+const kinneyLevel = r => r > 400 ? { l: 'Arrêt de l’activité', c: '#7A1010' } : r > 200 ? { l: 'Élevé', c: '#C62828' } : r > 70 ? { l: 'Substantiel', c: '#E8590C' } : r > 20 ? { l: 'Faible', c: '#F5B400' } : r > 0 ? { l: 'Négligeable', c: '#2E7D32' } : { l: '—', c: '#9AA6B8' };
+// champ de formulaire générique (permis, RAMS) ; data-x = clé dans l'objet « vals »
+function fieldHTML(f, v, dis = false) {
+  if (dis) { // lecture seule : résumé lisible
+    const val = f.t === 'yn' ? (v === true ? 'Yes' : v === false ? 'No' : '') : f.t === 'multi' ? (v || []).join(' · ') : f.t === 'date' ? (v ? dateFR(v) : '') : (v ?? '');
+    return `<div class="kv ${f.t === 'area' || f.t === 'multi' ? 'kv-long' : ''}"><span>${esc(f.l)}</span><b class="${f.t === 'yn' && v === false ? 'kv-no' : ''}">${esc(String(val)) || '<span class="muted">—</span>'}</b></div>`;
+  }
+  const lab = `<label class="f">${esc(f.l)}${f.req ? ' <span class="req">*</span>' : ''}</label>`;
+  const d = dis ? 'disabled' : '';
+  if (f.t === 'yn') return lab + `<div class="seg yn" data-xyn="${f.k}"><button type="button" data-v="1" class="${v === true ? 'on' : ''}" ${d}>Yes</button><button type="button" data-v="0" class="${v === false ? 'on' : ''}" ${d}>No</button></div>`;
+  if (f.t === 'multi') return lab + `<div class="chips-wrap">${f.o.map(o => `<button type="button" class="pchip ${(v || []).includes(o) ? 'on' : ''}" data-xm="${f.k}" data-v="${esc(o)}" ${d}>${esc(o)}</button>`).join('')}</div>`;
+  if (f.t === 'sel') return lab + `<select class="in" data-x="${f.k}" ${d}><option value="">— Select —</option>${f.o.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  if (f.t === 'area') return lab + `<textarea class="in" data-x="${f.k}" ${d}>${esc(v || '')}</textarea>`;
+  const type = { date: 'date', time: 'time', num: 'number' }[f.t] || 'text';
+  return lab + `<input class="in" type="${type}" data-x="${f.k}" value="${esc(v ?? '')}" ${type === 'number' ? 'inputmode="decimal" min="0"' : ''} ${d}>`;
+}
+const isEmpty = v => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
+/** Branche les champs fieldHTML d'un conteneur sur un objet ; onChange après chaque modification */
+function bindFields(root, obj, onChange) {
+  root.addEventListener('input', e => { const k = e.target.dataset.x; if (!k || e.target.tagName === 'SELECT') return; obj[k] = e.target.type === 'number' ? (e.target.value === '' ? null : +e.target.value) : e.target.value; onChange(false); });
+  root.addEventListener('change', e => { const k = e.target.dataset.x; if (k && e.target.tagName === 'SELECT') { obj[k] = e.target.value; onChange(true); } });
+  root.addEventListener('click', e => {
+    const m = e.target.closest('[data-xm]');
+    if (m && !m.disabled) { const k = m.dataset.xm, s = new Set(obj[k] || []); s.has(m.dataset.v) ? s.delete(m.dataset.v) : s.add(m.dataset.v); obj[k] = [...s]; m.classList.toggle('on', s.has(m.dataset.v)); onChange(true); return; }
+    const y = e.target.closest('[data-xyn] [data-v]');
+    if (y && !y.disabled) { const k = y.closest('[data-xyn]').dataset.xyn; obj[k] = y.dataset.v === '1'; y.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === y)); onChange(true); }
+  });
+}
+const shortRef = (prefix) => { const d = new Date(); return `${prefix}-${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${Array.from(crypto.getRandomValues(new Uint8Array(3)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('')}`; };
+/** Personnes d'une fonction donnée (étape d'approbation), sinon tout le monde au-dessus du demandeur */
+function stepPicker(step, requester, onPick) {
+  const S = PERMIT_STEPS[step];
+  const hasJob = Object.values(DIR).some(p => p.job === S.job);
+  personSheet({ title: `Étape ${step + 1} · ${S.l}`, hint: hasJob ? `Choisissez le ${S.l} qui approuvera ce permis.` : `Personne n’a encore la fonction « ${S.l} » dans l’équipe : choisissez une personne au-dessus du demandeur.`,
+    only: hasJob ? (p => p.job === S.job) : (p => isAbove(p.id, requester)), onPick });
+}
+async function newPermit() {
+  openSheet(`<h3>Nouveau permis</h3><p class="muted">Quel type de travaux ?</p>
+    <div class="theme-pick">${Object.entries(PERMIT_TYPES).map(([k, t]) => `<button type="button" data-pt="${k}"><span class="tp-n" style="background:${t.c};color:#fff">${ic('permit', 16)}</span><span class="grow"><b>${esc(t.l)}</b><small class="muted" style="display:block">${esc(t.fr)}</small></span>${ic('chevron', 16)}</button>`).join('')}</div>
+    <button class="btn block" data-close style="margin-top:10px">Annuler</button>`,
+  (el, close) => el.addEventListener('click', async e => {
+    const b = e.target.closest('[data-pt]'); if (!b) return; close();
+    const p = await db.put('permits', {
+      ref: shortRef('PTW'), owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, type: b.dataset.pt, status: 'draft', step: 0, approver: null, approvals: [],
+      holderName: cloud.enabled ? cloud.myName() : (await getSettings()).inspector || '', holderPhone: '', holderEmail: cloud.enabled ? cloud.myEmail() : '',
+      subId: null, company: DIR[cloud.uid()]?.company || '', ramsId: null, zone: '', planId: null, pin: null, description: '', startDate: todayISO(), startTime: '07:00', endDate: todayISO(), endTime: '17:00', workers: '', x: {}, photos: [],
+    });
+    location.hash = '#/permit/' + p.id;
+  }));
+}
+function permitStepper(p) {
+  if (p.status === 'draft') return '';
+  const doneUpTo = p.status === 'approved' || p.status === 'closed' ? 4 : (p.approvals || []).length;
+  return `<ol class="stepper p-steps">${PERMIT_STEPS.map((s, k) => {
+    const a = (p.approvals || []).find(x => x.step === k);
+    const refusedHere = p.status === 'refused' && p.refusal?.step === k;
+    const cls = refusedHere ? 'ref' : k < doneUpTo ? 'done' : k === p.step && p.status === 'pending' ? 'cur' : '';
+    return `<li class="${cls}"><i>${refusedHere ? ic('x', 12) : k < doneUpTo ? ic('check', 12) : ''}</i><span>${['CM', 'HSE M.', 'CM client', 'HSE client'][k]}</span><small>${a ? esc(personFull(a.by).split(' ')[0]) : k === p.step && p.status === 'pending' && p.approver ? esc(personFull(p.approver).split(' ')[0]) : ''}</small></li>`;
+  }).join('')}</ol>`;
+}
+async function vPermit(id) {
+  const p = await db.get('permits', id);
+  if (!p || p.deleted) return vNotFound();
+  await loadDir();
+  const T = PERMIT_TYPES[p.type] || { l: p.type, f: [], c: '#607D8B' };
+  const { subs, subList, plans, planList } = await maps();
+  const rams = (await pAll('rams')).filter(r => ramsState(r) === 'approved');
+  const owner = isMine(p) && (!teamOn() || !p.owner || p.owner === cloud.uid()), admin = cloud.isAdmin() && cloud.enabled;
+  const edit = (p.status === 'draft' && (owner || admin));
+  const myTurn = p.status === 'pending' && (p.approver === cloud.uid() || admin);
+  setTop({ title: T.l, sub: p.ref, back: '#/permits' });
+  const save = debounce(() => db.put('permits', p), 300);
+  onCleanup(() => save.flush());
+  const planId = p.planId && plans[p.planId] ? p.planId : planList[0]?.id || null;
+  p.x = p.x || {};
+  const common = [
+    { k: 'description', l: 'Description of Work Scope', t: 'area', req: 1 },
+    { k: 'startDate', l: 'Activity Start Date', t: 'date', req: 1 }, { k: 'startTime', l: 'Start Time', t: 'time' },
+    { k: 'endDate', l: T.maxDays ? `Expected Activity End Date (max. ${T.maxDays} days)` : 'Expected End Date', t: 'date', req: !!T.maxDays }, { k: 'endTime', l: 'Expected End Time', t: 'time' },
+    { k: 'workers', l: 'Names of the workers involved', t: 'area' },
+  ];
+  const holder = [{ k: 'holderName', l: 'Permit Holder — name', t: 'text', req: 1 }, { k: 'holderPhone', l: 'Permit Holder — phone', t: 'text' }, { k: 'holderEmail', l: 'Permit Holder — email', t: 'text', req: 1 }];
+  const r = rams.find(x => x.id === p.ramsId);
+  const head = `<div class="card inc-head" style="box-shadow:inset 4px 0 0 ${T.c}, var(--sh-2)">
+    <div class="row wrap" style="gap:8px"><span class="stage-chip" style="--sc:${T.c};--sf:#fff">${esc(T.l)}</span>${pStatusChip(p.status)}<span class="grow"></span><span class="muted small">${esc(p.ref)}</span></div>
+    <div class="act-head-title">${esc(p.description || T.fr)}</div>
+    <div class="muted small">${esc([dateFR(p.startDate) + (p.startTime ? ' ' + p.startTime : ''), p.endDate && p.endDate !== p.startDate ? '→ ' + dateFR(p.endDate) : (p.endTime ? '→ ' + p.endTime : ''), p.zone ? 'Zone ' + p.zone : '', subs[p.subId]?.name || p.company].filter(Boolean).join(' · '))}</div>
+    ${permitStepper(p)}
+    ${p.status === 'refused' ? `<div class="flow-refused">${ic('x', 18)}<span><b>Refusé par ${esc(personFull(p.refusal?.by))} · étape ${(p.refusal?.step ?? 0) + 1} (${esc(PERMIT_STEPS[p.refusal?.step ?? 0].l)})</b><small>${esc(p.refusal?.note || '')}</small></span></div>` : ''}
+    ${p.status === 'approved' ? `<div class="flow-ok">${ic('check', 18)}<span><b>Permis approuvé</b><small>Les travaux peuvent commencer. Clôturez le permis à la fin des travaux.</small></span></div>` : ''}
+    <div class="flow-btns">${permitButtons(p, owner, admin, myTurn)}</div></div>`;
+  view.innerHTML = `${head}
+    <div class="section-head"><span>Demande</span></div>
+    <div class="card" id="p-common">
+      ${edit ? '' : `<div class="kv"><span>Requesting Company</span><b>${esc(subs[p.subId]?.name || p.company || 'JDN-Besix')}</b></div><div class="kv"><span>Approved RAMS</span><b>${r ? `<a href="#/rams/${r.id}">${esc(r.ref)} · ${esc(r.name)}</a>` : '—'}</b></div>`}
+      <div ${edit ? '' : 'hidden'}><label class="f" style="margin-top:0">Requesting Company <span class="req">*</span></label>
+      <select class="in" id="p-sub" ${edit ? '' : 'disabled'}><option value="">${esc(p.company || 'JDN-Besix')}</option>${subList.filter(s => !s.archived || s.id === p.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === p.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      </div>${holder.map(f => fieldHTML(f, p[f.k], !edit)).join('')}
+      <div ${edit ? '' : 'hidden'}><label class="f">Approved RAMS number <span class="req">*</span></label>
+      <select class="in" id="p-rams" ${edit ? '' : 'disabled'}><option value="">— ${rams.length ? 'Choisir une RAMS approuvée' : 'Aucune RAMS approuvée dans le registre'} —</option>${rams.map(x => `<option value="${x.id}" ${x.id === p.ramsId ? 'selected' : ''}>${esc(x.ref)} · ${esc(x.name)}</option>`).join('')}</select>
+      ${r ? `<a class="small" href="#/rams/${r.id}">Voir la RAMS ${esc(r.ref)}</a>` : ''}</div>${r?.permits?.length && !r.permits.includes(p.type) ? `<p class="obs-need">Cette RAMS ne prévoit pas de permis ${esc(T.l)}.</p>` : ''}
+      ${common.map(f => fieldHTML(f, p[f.k], !edit)).join('')}
+    </div>
+    <div class="section-head"><span>Questions · ${esc(T.l)}</span></div>
+    <div class="card" id="p-type">${T.f.map(f => fieldHTML(f, p.x[f.k], !edit)).join('') || '<p class="muted">Pas de question propre à ce type.</p>'}</div>
+    <div class="section-head"><span>Location of Works</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
+    <div class="card">
+      ${edit ? `<label class="f" style="margin-top:0" for="p-zone">Zone <span class="req">*</span></label><input class="in" id="p-zone" value="${esc(p.zone || '')}" autocomplete="off" placeholder="Zone du plan">` : `<div class="kv"><span>Zone</span><b>${esc(p.zone || '—')}</b></div>`}
+      ${planId ? `<div id="p-plan" class="pv plan-box" style="height:30vh;margin-top:12px"></div>${edit ? `<button class="btn block" id="p-mv" style="margin-top:8px">${p.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'}</button>` : ''}` : ''}
+    </div>
+    ${(p.approvals || []).length || p.status !== 'draft' ? `<div class="section-head"><span>Approbations</span></div>
+    <div class="card"><ol class="history">${[...(p.approvals || []).map(a => `<li class="h-approve"><span><b>Étape ${a.step + 1} · ${esc(PERMIT_STEPS[a.step].l)}</b> <span class="muted">approuvé par ${esc(personFull(a.by))}</span>${a.note ? `<q>${esc(a.note)}</q>` : ''}</span><small>${dtFR(a.at)}</small></li>`),
+      p.status === 'pending' ? `<li><span><b>Étape ${p.step + 1} · ${esc(PERMIT_STEPS[p.step].l)}</b> <span class="muted">en attente de ${esc(personFull(p.approver, '—'))}</span></span><small></small></li>` : '',
+      p.status === 'refused' ? `<li class="h-refuse"><span><b>Refusé</b> <span class="muted">par ${esc(personFull(p.refusal?.by))}</span><q>${esc(p.refusal?.note || '')}</q></span><small>${dtFR(p.refusal?.at)}</small></li>` : '',
+      p.submittedAt ? `<li><span><b>Demandé</b> <span class="muted">par ${esc(personFull(p.owner, p.holderName))}</span></span><small>${dtFR(p.submittedAt)}</small></li>` : ''].reverse().join('')}</ol></div>` : ''}
+    ${p.status === 'draft' && owner ? `<button class="btn danger block" id="p-del" style="margin-top:16px">${ic('trash')} Supprimer le brouillon</button>` : ''}`;
+  bindFields($('#p-common'), p, flush => flush ? save.flush() : save());
+  bindFields($('#p-type'), p.x, flush => flush ? save.flush() : save());
+  $('#p-sub').onchange = e => { p.subId = e.target.value || null; save.flush(); };
+  $('#p-rams').onchange = e => { p.ramsId = e.target.value || null; save.flush(); render(); };
+  if (edit) { zonePicker($('#p-zone'), plans[planId]); $('#p-zone').addEventListener('input', e => { p.zone = e.target.value; save(); }); $('#p-zone').addEventListener('change', e => { p.zone = e.target.value; save.flush(); }); }
+  if (planId) {
+    let moving = false;
+    const pins = () => p.pin ? [{ id: 'p', ...p.pin, color: T.c, label: 'P', ghost: moving }] : [];
+    const pv = createPlanViewer($('#p-plan'), { imageURL: await db.blobURL(plans[planId].blobId), pins: pins(), focus: p.pin,
+      areas: (plans[planId].zones || []).filter(z => p.zone && z.name === p.zone).map(z => ({ id: 'z', pts: z.pts, kind: 'area', color: '#1A56A8' })),
+      onTap: (x, y) => { if (!moving) return; p.pin = { x, y }; p.planId = planId; moving = false; $('#p-mv').textContent = 'Déplacer l’épingle'; $('#p-mv').classList.remove('primary'); pv.setPins(pins()); save.flush(); } });
+    onCleanup(() => pv.destroy());
+    $('#p-mv')?.addEventListener('click', e => { moving = !moving; e.target.textContent = moving ? 'Touchez l’emplacement sur le plan…' : (p.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'); e.target.classList.toggle('primary', moving); pv.setPins(pins()); });
+  }
+  $('#p-del')?.addEventListener('click', async () => { if (await confirmBox('Supprimer ce brouillon ?', '', 'Supprimer')) { await db.remove('permits', p.id); location.replace('#/permits'); } });
+  view.querySelector('.flow-btns').addEventListener('click', e => { const b = e.target.closest('[data-pgo]'); if (b) { save.flush(); permitGo(p, b.dataset.pgo); } });
+}
+function permitButtons(p, owner, admin, myTurn) {
+  if (p.status === 'draft') return owner || admin ? `<button class="btn primary block" data-pgo="submit">${ic('check', 18)} Envoyer pour approbation</button>` : '';
+  if (p.status === 'pending') return `${myTurn ? `<div class="flow-2"><button class="btn danger" data-pgo="refuse">${ic('x', 18)} Refuser</button><button class="btn primary" data-pgo="approve">${ic('check', 18)} Approuver</button></div>` : `<p class="flow-wait">${ic('clock', 18)}<span>En attente de <b>${esc(personFull(p.approver, '—'))}</b> · étape ${p.step + 1} / 4</span></p>`}
+    ${owner && !myTurn ? `<button class="btn block" data-pgo="cancel" style="margin-top:8px">Annuler la demande</button>` : ''}`;
+  if (p.status === 'approved') return owner || admin ? `<button class="btn block" data-pgo="close">Clôturer le permis (fin des travaux)</button>` : '';
+  if (p.status === 'refused') return owner ? `<button class="btn primary block" data-pgo="redo">${ic('edit', 18)} Refaire une demande</button>` : '';
+  return '';
+}
+async function permitGo(p, op) {
+  const T = PERMIT_TYPES[p.type];
+  if (op === 'submit') {
+    const miss = [...[{ k: 'holderName', l: 'titulaire' }, { k: 'holderEmail', l: 'email du titulaire' }, { k: 'description', l: 'description' }, { k: 'startDate', l: 'date de début' }].filter(f => isEmpty(p[f.k])).map(f => f.l),
+      !p.ramsId && 'RAMS approuvée', !p.zone && 'zone', T.maxDays && !p.endDate && 'date de fin', ...T.f.filter(f => f.req && isEmpty(p.x?.[f.k])).map(f => f.l)].filter(Boolean);
+    if (miss.length) { toast('À compléter : ' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '…' : ''), 4500); return; }
+    if (T.maxDays && p.endDate && (new Date(p.endDate) - new Date(p.startDate)) / 864e5 > T.maxDays) { toast(`${T.l} : ${T.maxDays} jours maximum`, 3500); return; }
+    if (!teamOn()) { p.status = 'approved'; p.submittedAt = new Date().toISOString(); await db.put('permits', p); render(); return; }
+    return stepPicker(0, p.owner || cloud.uid(), async id => { if (!id) return; p.status = 'pending'; p.step = 0; p.approver = id; p.submittedAt = new Date().toISOString(); p.refusal = null; await db.put('permits', p); toast(`Envoyé à ${personFull(id)} pour approbation`); render(); });
+  }
+  if (op === 'approve') {
+    const note = '';
+    const done = async next => {
+      p.approvals = [...(p.approvals || []).filter(a => a.step !== p.step), { step: p.step, by: cloud.uid(), at: new Date().toISOString(), note }];
+      if (next) { p.step += 1; p.approver = next; toast(`Approuvé · envoyé à ${personFull(next)} (étape ${p.step + 1})`); }
+      else { p.status = 'approved'; p.approver = null; p.approvedAt = new Date().toISOString(); toast('Permis approuvé'); }
+      await db.put('permits', p); render();
+    };
+    if (p.step >= PERMIT_STEPS.length - 1) return done(null);
+    return stepPicker(p.step + 1, p.owner, id => id && done(id));
+  }
+  if (op === 'refuse') {
+    openSheet(`<h3>Refuser le permis</h3><p class="muted">Le demandeur verra votre raison. Le permis refusé est terminé : il pourra refaire une demande.</p>
+      <textarea class="in" id="pr-note" rows="3" placeholder="ex. RAMS non adaptée, extincteur périmé…"></textarea>
+      <div style="display:grid;gap:10px;margin-top:12px"><button class="btn danger block" id="pr-go">Refuser</button><button class="btn block" data-close>Annuler</button></div>`,
+    (el, close) => el.querySelector('#pr-go').onclick = async () => {
+      const note = el.querySelector('#pr-note').value.trim(); if (!note) { toast('Indiquez la raison du refus'); return; }
+      close(); p.status = 'refused'; p.refusal = { by: cloud.uid(), note, at: new Date().toISOString(), step: p.step }; p.approver = null;
+      await db.put('permits', p); toast('Permis refusé'); render();
+    });
+    return;
+  }
+  if (op === 'cancel' && await confirmBox('Annuler la demande ?', '', 'Annuler la demande')) { p.status = 'cancelled'; p.approver = null; await db.put('permits', p); render(); return; }
+  if (op === 'close' && await confirmBox('Clôturer le permis ?', 'À faire à la fin des travaux.', 'Clôturer', 'primary')) { p.status = 'closed'; p.closedAt = new Date().toISOString(); await db.put('permits', p); toast('Permis clôturé'); render(); return; }
+  if (op === 'redo') {
+    const { id, ref, status, step, approver, approvals, refusal, submittedAt, approvedAt, closedAt, createdAt, updatedAt, participants, ...rest } = p;
+    const n = await db.put('permits', { ...rest, ref: shortRef('PTW'), status: 'draft', step: 0, approver: null, approvals: [], redoOf: p.ref, owner: cloud.uid() });
+    toast('Nouvelle demande créée à partir du permis refusé'); location.hash = '#/permit/' + n.id;
+  }
+}
+const permF = { st: 'active', type: '' };
+function permitCard(p, subs) {
+  const T = PERMIT_TYPES[p.type] || { l: p.type, c: '#607D8B' };
+  return `<a class="card link inc-card" href="#/permit/${p.id}" style="box-shadow:inset 4px 0 0 ${T.c}, var(--sh-1)">
+    <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${T.c};--sf:#fff">${esc(T.l)}</span>${pStatusChip(p.status)}<span class="grow"></span><span class="muted small">${dateFR(p.startDate)}</span></div>
+    <div class="act-title">${esc(p.description || T.fr)}</div>
+    ${p.status === 'refused' ? `<div class="act-refused">${ic('x', 14)} Refusé : ${esc(p.refusal?.note || '')}</div>` : ''}
+    <div class="muted small act-meta"><span class="ellip">${esc([p.ref, p.zone ? 'Zone ' + p.zone : '', p.status === 'pending' ? `étape ${p.step + 1}/4 · ${personFull(p.approver, '')}` : ''].filter(Boolean).join(' · '))}</span>${subs[p.subId] ? subChip(subs[p.subId]) : ''}</div></a>`;
+}
+async function vPermits() {
+  setTop({ title: 'Permis', sub: PROJECT?.name || '' });
+  await loadDir();
+  const { subs } = await maps();
+  const all = (await pAll('permits')).filter(p => p.status !== 'draft' || isMine(p)).sort((a, b) => ((b.startDate || '') + (b.startTime || '')).localeCompare((a.startDate || '') + (a.startTime || '')));
+  const F = { active: ['En cours', p => ['draft', 'pending', 'approved'].includes(p.status)], pending: ['À approuver', p => p.status === 'pending'], refused: ['Refusés', p => p.status === 'refused'], closed: ['Clôturés', p => p.status === 'closed' || p.status === 'cancelled'] };
+  const draw = () => {
+    const pool = all.filter(p => !permF.type || p.type === permF.type), list = pool.filter(F[permF.st][1]);
+    $('#pbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-ps="${k}" class="${permF.st === k ? 'on' : ''}">${l}<b>${pool.filter(f).length}</b></button>`).join('')}</div>
+      <div class="inc-cards">${list.map(p => permitCard(p, subs)).join('') || '<div class="empty">Aucun permis.</div>'}</div>
+      <div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>N°</th><th>Type</th><th>Statut</th><th>Étape / chez</th><th>Entreprise</th><th>Zone</th><th>Début</th><th>Fin</th><th>Titulaire</th><th>Description</th></tr></thead><tbody>
+      ${list.map(p => `<tr data-href="#/permit/${p.id}" tabindex="0"><td><a href="#/permit/${p.id}">${esc(p.ref)}</a></td><td>${esc(PERMIT_TYPES[p.type]?.l || p.type)}</td><td>${pStatusChip(p.status)}</td><td>${p.status === 'pending' ? `${p.step + 1}/4 · ${esc(personFull(p.approver, '—'))}` : '—'}</td>
+        <td>${subs[p.subId] ? subChip(subs[p.subId]) : esc(p.company || 'JDN-Besix')}</td><td>${esc(p.zone || '—')}</td><td class="it-due">${dateFR(p.startDate)}<br><span class="muted">${esc(p.startTime || '')}</span></td><td class="it-due">${dateFR(p.endDate)}<br><span class="muted">${esc(p.endTime || '')}</span></td><td>${esc(p.holderName || '—')}</td><td class="it-what"><b>${esc(p.description || '—')}</b></td></tr>`).join('') || '<tr><td colspan="10" class="it-empty">Aucun permis</td></tr>'}</tbody></table></div>`;
+    view.querySelectorAll('.inc-table tr[data-href]').forEach(tr => { tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href; }; });
+  };
+  view.innerHTML = `<button class="btn primary big mod-new" id="p-new">${ic('plus')} Demander un permis</button>
+    <select class="in" id="p-type" style="margin-bottom:10px"><option value="">Tous les types</option>${Object.entries(PERMIT_TYPES).map(([k, t]) => `<option value="${k}" ${permF.type === k ? 'selected' : ''}>${esc(t.l)}</option>`).join('')}</select>
+    <div id="pbody"></div>`;
+  draw();
+  $('#p-new').onclick = () => newPermit();
+  $('#p-type').onchange = e => { permF.type = e.target.value; draw(); };
+  view.addEventListener('click', e => { const b = e.target.closest('[data-ps]'); if (b) { permF.st = b.dataset.ps; draw(); } });
+}
+// ---------- RAMS (Method Statement + Risk Assessment) : registre, risques Kinney, approbation, signatures ----------
+async function newRams() {
+  const start = todayISO(), until = new Date(Date.now() + 90 * 864e5).toLocaleDateString('sv-SE');
+  const r = await db.put('rams', {
+    ref: '', name: '', owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, status: 'draft', approver: null, docType: RAMS_DOC_TYPES[0], subId: null, company: '',
+    description: '', link: '', folderLink: '', startDate: start, validUntil: until, preparedBy: cloud.enabled ? cloud.myName() : '', supervisor: null, ehsLead: null, contractorEhs: '',
+    chemicals: '', hra: [], permits: [], areas: '', equipment: '', ppe: [], training: '', risks: [], signatures: [], photos: [],
+  });
+  location.hash = '#/rams/' + r.id;
+}
+const ramsTab = { id: null, tab: 'sum' };
+const rCell = (p, e, s) => { const R = kinneyR(p, e, s), L = kinneyLevel(R); return `<span class="k-r" style="--kc:${L.c}" title="${esc(L.l)}">${R ? Math.round(R * 10) / 10 : '—'}</span>`; };
+async function vRams(id) {
+  const r = await db.get('rams', id);
+  if (!r || r.deleted) return vNotFound();
+  await loadDir();
+  const { subs, subList } = await maps();
+  const st = ramsState(r), admin = cloud.isAdmin() && cloud.enabled;
+  const owner = !teamOn() || !r.owner || r.owner === cloud.uid();
+  const edit = (r.status === 'draft' || r.status === 'refused') && (owner || admin);
+  const myTurn = r.status === 'submitted' && (r.approver === cloud.uid() || admin);
+  const canSign = st === 'approved' && (owner || admin || (teamOn() && r.supervisor === cloud.uid()));
+  if (ramsTab.id !== id) { ramsTab.id = id; ramsTab.tab = edit ? 'sheet' : 'sum'; }
+  setTop({ title: r.ref ? `RAMS ${r.ref}` : 'Nouvelle RAMS', sub: r.name || '', back: '#/rams' });
+  const save = debounce(() => db.put('rams', r), 300);
+  onCleanup(() => save.flush());
+  const top = [...(r.risks || [])].map(x => ({ ...x, R0: kinneyR(x.p0, x.e0, x.s0), R1: kinneyR(x.p1, x.e1, x.s1) })).sort((a, b) => b.R1 - a.R1);
+  const comp = subs[r.subId]?.name || r.company || 'JDN-Besix';
+  const head = `<div class="card inc-head">
+    <div class="row wrap" style="gap:8px">${rStatusChip(r)}<span class="stage-chip draft">${esc(r.docType || 'RAMS')}</span><span class="grow"></span><span class="muted small">${r.validUntil ? 'valable jusqu’au ' + dateFR(r.validUntil) : ''}</span></div>
+    <div class="act-head-title">${esc(r.name || 'RAMS à compléter')}</div>
+    <div class="muted small">${esc([r.ref ? 'N° ' + r.ref : '', comp, r.areas].filter(Boolean).join(' · '))}</div>
+    ${r.status === 'refused' ? `<div class="flow-refused">${ic('x', 18)}<span><b>Refusée par ${esc(personFull(r.refusal?.by))}</b><small>${esc(r.refusal?.note || '')}</small></span></div>` : ''}
+    ${st === 'expired' ? `<div class="flow-refused">${ic('clock', 18)}<span><b>RAMS expirée</b><small>Renouvellement tous les 90 jours : faites approuver une nouvelle version.</small></span></div>` : ''}
+    <div class="flow-btns">${r.status === 'draft' || r.status === 'refused' ? (owner || admin ? `<button class="btn primary block" data-rgo="submit">${ic('check', 18)} ${r.status === 'refused' ? 'Corriger et renvoyer' : 'Envoyer pour approbation'}</button>` : '')
+      : myTurn ? `<div class="flow-2"><button class="btn danger" data-rgo="refuse">${ic('x', 18)} Refuser</button><button class="btn primary" data-rgo="approve">${ic('check', 18)} Approuver</button></div>`
+      : r.status === 'submitted' ? `<p class="flow-wait">${ic('clock', 18)}<span>En attente d’approbation par <b>${esc(personFull(r.approver, '—'))}</b></span></p>`
+      : st === 'expired' && (owner || admin) ? `<button class="btn block" data-rgo="renew">Renouveler (nouvelle version à approuver)</button>` : ''}</div></div>`;
+  const tabs = [['sum', 'Résumé'], ['sheet', 'Fiche'], ['risk', `Risques${(r.risks || []).length ? ' · ' + r.risks.length : ''}`], ['sign', `Signatures${(r.signatures || []).length ? ' · ' + r.signatures.length : ''}`]];
+  const sum = `<div class="section-head"><span>En bref</span></div>
+    <div class="card">
+      <p style="margin-top:0">${esc(r.description || '—')}</p>
+      <div class="kv"><span>Entreprise</span><b>${esc(comp)}</b></div>
+      <div class="kv"><span>Validité</span><b>${dateFR(r.startDate)} → ${dateFR(r.validUntil)}</b></div>
+      <div class="kv"><span>Permis requis</span><b>${esc((r.permits || []).map(k => PERMIT_TYPES[k]?.l || k).join(', ') || '—')}</b></div>
+      <div class="kv"><span>Activités à haut risque</span><b>${esc((r.hra || []).join(', ') || '—')}</b></div>
+      <div class="kv"><span>EPI</span><b>${esc((r.ppe || []).join(', ') || '—')}</b></div>
+      <div class="kv"><span>Formations</span><b>${esc(r.training || '—')}</b></div>
+      <div class="kv"><span>Contacts</span><b>${esc([r.supervisor ? 'Superviseur : ' + personFull(r.supervisor) : '', r.ehsLead ? 'EHS Lead : ' + personFull(r.ehsLead) : '', r.contractorEhs ? 'EHS entreprise : ' + r.contractorEhs : ''].filter(Boolean).join(' · ') || '—')}</b></div>
+      ${r.link && /^https:\/\//.test(r.link) ? `<a class="btn block" href="${esc(r.link)}" target="_blank" rel="noopener" style="margin-top:12px">${ic('file')} Ouvrir la RAMS complète</a>` : ''}
+    </div>
+    <div class="section-head"><span>Risques principaux</span><span class="muted small">risque résiduel</span></div>
+    ${top.slice(0, 5).map(x => `<div class="card k-card"><div class="row" style="gap:10px"><span class="grow"><b>${esc(x.hazard || x.task || '—')}</b><small class="muted" style="display:block">${esc(x.task || '')}</small></span>${rCell(x.p1, x.e1, x.s1)}</div>${x.measures ? `<p class="small" style="margin:8px 0 0">${esc(x.measures)}</p>` : ''}</div>`).join('') || '<div class="card muted small">Aucun risque saisi.</div>'}`;
+  const fSheet = [
+    { k: 'ref', l: 'RAMS Number', t: 'text', req: 1 }, { k: 'name', l: 'RAMS Name', t: 'text', req: 1 }, { k: 'docType', l: 'Document type', t: 'sel', o: RAMS_DOC_TYPES, req: 1 },
+    { k: 'description', l: 'Work description', t: 'area', req: 1 }, { k: 'startDate', l: 'Start date', t: 'date', req: 1 }, { k: 'validUntil', l: 'Valid until (renouvellement 90 jours)', t: 'date', req: 1 },
+    { k: 'link', l: 'RAMS link (SharePoint)', t: 'text' }, { k: 'folderLink', l: 'Folder link', t: 'text' }, { k: 'preparedBy', l: 'Prepared by', t: 'text', req: 1 },
+    { k: 'contractorEhs', l: 'Contractor EHS (nom, téléphone)', t: 'text', req: 1 }, { k: 'areas', l: 'Areas', t: 'text', req: 1 },
+    { k: 'hra', l: 'HRA — activités à haut risque', t: 'multi', o: RAMS_HRA, req: 1 }, { k: 'equipment', l: 'Matériel et équipements', t: 'area' }, { k: 'chemicals', l: 'Chemicals (COSHH)', t: 'text' },
+    { k: 'ppe', l: 'EPI obligatoires', t: 'multi', o: RAMS_PPE }, { k: 'training', l: 'Formations requises', t: 'text' }];
+  const sheet = `<div class="section-head"><span>Fiche (frontsheet)</span></div>
+    <div class="card" id="r-sheet">
+      ${edit ? '' : `<div class="kv"><span>Company</span><b>${esc(comp)}</b></div>`}
+      <div ${edit ? '' : 'hidden'}><label class="f" style="margin-top:0">Company <span class="req">*</span></label>
+      <select class="in" id="r-sub" ${edit ? '' : 'disabled'}><option value="">JDN-Besix</option>${subList.filter(s => !s.archived || s.id === r.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === r.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      </div>${fSheet.map(f => fieldHTML(f, r[f.k], !edit)).join('')}
+      <label class="f">Permit required activities</label>
+      <div class="chips-wrap">${Object.entries(PERMIT_TYPES).map(([k, t]) => `<button type="button" class="pchip ${(r.permits || []).includes(k) ? 'on' : ''}" data-rp="${k}" ${edit ? '' : 'disabled'}>${esc(t.l)}</button>`).join('')}</div>
+    </div>
+    ${teamOn() ? `<div class="card who-box" style="padding:0">${peopleRow('supervisor', 'Contractor supervisor · fait signer les ouvriers', r.supervisor, edit, false)}${peopleRow('ehsLead', 'EHS Lead JDN-Besix', r.ehsLead, edit, false)}</div>` : ''}`;
+  const risk = `<div class="section-head"><span>Analyse de risques</span><span class="muted small">Kinney : R = P × E × S</span></div>
+    <div class="card small muted k-legend">${[[400, 'Arrêt'], [200, 'Élevé'], [70, 'Substantiel'], [20, 'Faible'], [1, 'Négligeable']].map(([v, l]) => `<span><i style="background:${kinneyLevel(v + 0.1).c}"></i>${l}</span>`).join('')}</div>
+    ${!edit ? (r.risks || []).map((x, k) => `<div class="card k-card">
+      <div class="row" style="gap:10px"><span class="grow"><small class="muted">${esc(x.task || 'Risque ' + (k + 1))}</small><b style="display:block">${esc(x.hazard || '—')}</b><small>${esc(x.risk || '')}</small></span></div>
+      <div class="k-flow"><span><small>Initial</small>${rCell(x.p0, x.e0, x.s0)}</span>${ic('chevron', 16)}<span><small>Résiduel</small>${rCell(x.p1, x.e1, x.s1)}</span><span class="muted small grow">${kinneyLevel(kinneyR(x.p1, x.e1, x.s1)).l}</span></div>
+      ${x.measures ? `<p class="small" style="margin:8px 0 0"><b>Mesures :</b> ${esc(x.measures)}</p>` : ''}</div>`).join('') || '<div class="card muted small">Aucun risque saisi.</div>' : (r.risks || []).map((x, k) => `<div class="card k-card" data-rk="${k}">
+      <div class="row" style="gap:8px"><b class="grow">Risque ${k + 1}</b>${edit ? `<button class="icon-btn" data-rdel="${k}" aria-label="Supprimer">${ic('trash', 18)}</button>` : ''}</div>
+      ${[['task', 'Tâche'], ['hazard', 'Danger'], ['risk', 'Risque']].map(([f, l]) => `<label class="f">${l}</label><input class="in" data-rf="${f}" value="${esc(x[f] || '')}" ${edit ? '' : 'disabled'}>`).join('')}
+      <div class="k-pes"><span class="k-lab">Initial</span>${['p0', 'e0', 's0'].map((f, n) => `<label><small>${'PES'[n]}</small><select class="in" data-rf="${f}" ${edit ? '' : 'disabled'}><option value="">—</option>${KINNEY['PES'[n]].map(v => `<option ${+x[f] === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`).join('')}<span class="k-out">${rCell(x.p0, x.e0, x.s0)}</span></div>
+      <label class="f">Mesures (élimination, substitution, protections techniques, organisation, EPI)</label><textarea class="in" data-rf="measures" ${edit ? '' : 'disabled'}>${esc(x.measures || '')}</textarea>
+      <div class="k-pes"><span class="k-lab">Résiduel</span>${['p1', 'e1', 's1'].map((f, n) => `<label><small>${'PES'[n]}</small><select class="in" data-rf="${f}" ${edit ? '' : 'disabled'}><option value="">—</option>${KINNEY['PES'[n]].map(v => `<option ${+x[f] === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`).join('')}<span class="k-out">${rCell(x.p1, x.e1, x.s1)}</span></div>
+    </div>`).join('') || '<div class="card muted small">Aucun risque. Ajoutez les tâches de la RAMS avec leurs dangers.</div>'}
+    ${edit ? `<button class="btn block" id="r-add">${ic('plus')} Ajouter un risque</button>` : ''}`;
+  const sign = `<div class="section-head"><span>Prise de connaissance des ouvriers</span><span class="muted small">${(r.signatures || []).length || ''}</span></div>
+    ${(r.signatures || []).map((s2, k) => `<div class="card wit-card"><div class="row" style="gap:12px"><span class="p-av">${initialsOf(s2.name)}</span><span class="grow"><b>${esc(s2.name)}</b><small class="muted">Badge ${esc(s2.badge || '—')} · ${dtFR(s2.at)}</small></span><img class="sig-mini" data-sig="${esc(s2.blobId)}" alt="Signature de ${esc(s2.name)}"></div></div>`).join('') || `<div class="card muted small">${st === 'approved' ? 'Aucune signature. Chaque ouvrier signe sur ce téléphone après le briefing de la RAMS.' : 'Les ouvriers signent une fois la RAMS approuvée.'}</div>`}
+    ${canSign ? `<button class="btn primary block" id="r-sign">${ic('edit')} Faire signer un ouvrier</button>` : ''}`;
+  const bodyOf = t => ({ sum, sheet, risk, sign }[t] || sum);
+  view.innerHTML = `${head}<div class="inc-tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" class="${ramsTab.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div><div id="r-body">${bodyOf(ramsTab.tab)}</div>
+    ${r.status === 'draft' && owner ? `<button class="btn danger block" id="r-del" style="margin-top:16px">${ic('trash')} Supprimer le brouillon</button>` : ''}`;
+  const bind = async () => {
+    if ($('#r-sheet')) { bindFields($('#r-sheet'), r, fl => fl ? save.flush() : save()); $('#r-sub').onchange = e => { r.subId = e.target.value || null; save.flush(); }; }
+    for (const im of view.querySelectorAll('[data-sig]')) im.src = await db.blobURL(im.dataset.sig).catch(() => '');
+  };
+  await bind();
+  view.addEventListener('click', async e => {
+    const tb = e.target.closest('[data-tab]');
+    if (tb) { save.flush(); ramsTab.tab = tb.dataset.tab; render(); return; }
+    const rp = e.target.closest('[data-rp]');
+    if (rp && !rp.disabled) { const s2 = new Set(r.permits || []); s2.has(rp.dataset.rp) ? s2.delete(rp.dataset.rp) : s2.add(rp.dataset.rp); r.permits = [...s2]; rp.classList.toggle('on'); save.flush(); return; }
+    const pp = e.target.closest('[data-people]');
+    if (pp) { save.flush(); const k = pp.dataset.people; personSheet({ title: k === 'supervisor' ? 'Contractor supervisor' : 'EHS Lead JDN-Besix', current: r[k], noneLabel: 'Personne', onPick: async v => { r[k] = v || null; await db.put('rams', r); render(); } }); return; }
+    if (e.target.closest('#r-add')) { r.risks = [...(r.risks || []), { task: '', hazard: '', risk: '', measures: '' }]; await db.put('rams', r); render(); return; }
+    const rd = e.target.closest('[data-rdel]');
+    if (rd && await confirmBox('Supprimer ce risque ?', '', 'Supprimer')) { r.risks = r.risks.filter((_, k) => k !== +rd.dataset.rdel); await db.put('rams', r); render(); return; }
+    if (e.target.closest('#r-sign')) return workerSignSheet(r);
+    if (e.target.closest('#r-del') && await confirmBox('Supprimer ce brouillon ?', '', 'Supprimer')) { await db.remove('rams', r.id); location.replace('#/rams'); return; }
+    const g = e.target.closest('[data-rgo]');
+    if (g) { save.flush(); ramsGo(r, g.dataset.rgo); }
+  });
+  const onRisk = e => {
+    const card = e.target.closest('[data-rk]'), f = e.target.dataset.rf; if (!card || !f) return;
+    const k = +card.dataset.rk; r.risks[k] = { ...r.risks[k], [f]: e.target.tagName === 'SELECT' ? (e.target.value === '' ? null : +e.target.value) : e.target.value };
+    if (e.target.tagName === 'SELECT') { const x = r.risks[k]; card.querySelectorAll('.k-out')[f.endsWith('0') ? 0 : 1].innerHTML = f.endsWith('0') ? rCell(x.p0, x.e0, x.s0) : rCell(x.p1, x.e1, x.s1); save.flush(); } else save();
+  };
+  view.addEventListener('input', onRisk); view.addEventListener('change', onRisk);
+}
+async function ramsGo(r, op) {
+  if (op === 'submit') {
+    const req = [['ref', 'n°'], ['name', 'nom'], ['description', 'description'], ['validUntil', 'validité'], ['preparedBy', 'préparée par'], ['contractorEhs', 'EHS entreprise'], ['areas', 'zones']];
+    const miss = [...req.filter(([k]) => isEmpty(r[k])).map(([, l]) => l), !(r.hra || []).length && 'activités à haut risque', !(r.risks || []).length && 'au moins un risque'].filter(Boolean);
+    if (miss.length) { toast('À compléter : ' + miss.join(', '), 4500); return; }
+    if (!teamOn()) { r.status = 'approved'; await db.put('rams', r); render(); return; }
+    return personSheet({ title: 'Qui approuve la RAMS ?', hint: 'Une personne au-dessus de vous (HSE Manager, CM…).', above: r.owner || cloud.uid(),
+      onPick: async id => { if (!id) return; r.status = 'submitted'; r.approver = id; r.refusal = null; r.submittedAt = new Date().toISOString(); await db.put('rams', r); toast(`Envoyée à ${personFull(id)}`); render(); } });
+  }
+  if (op === 'approve') { r.status = 'approved'; r.approval = { by: cloud.uid(), at: new Date().toISOString() }; r.approver = null; await db.put('rams', r); toast('RAMS approuvée'); render(); return; }
+  if (op === 'refuse') {
+    openSheet(`<h3>Refuser la RAMS</h3><p class="muted">L’auteur verra votre raison, corrigera et renverra.</p><textarea class="in" id="rr-note" rows="3"></textarea>
+      <div style="display:grid;gap:10px;margin-top:12px"><button class="btn danger block" id="rr-go">Refuser</button><button class="btn block" data-close>Annuler</button></div>`,
+    (el, close) => el.querySelector('#rr-go').onclick = async () => {
+      const note = el.querySelector('#rr-note').value.trim(); if (!note) { toast('Indiquez la raison'); return; }
+      close(); r.status = 'refused'; r.refusal = { by: cloud.uid(), note, at: new Date().toISOString() }; r.approver = null; await db.put('rams', r); toast('RAMS refusée'); render();
+    });
+    return;
+  }
+  if (op === 'renew') {
+    const { id, status, approver, approval, refusal, signatures, submittedAt, createdAt, updatedAt, participants, editors, ...rest } = r;
+    const n = await db.put('rams', { ...rest, status: 'draft', signatures: [], startDate: todayISO(), validUntil: new Date(Date.now() + 90 * 864e5).toLocaleDateString('sv-SE'), previous: r.id, owner: cloud.uid() });
+    location.hash = '#/rams/' + n.id;
+  }
+}
+/** Signature d'un ouvrier (nom, badge, signature au doigt) sur le téléphone du conducteur — sans compte */
+function workerSignSheet(r) {
+  openSheet(`<h3>Signature de l’ouvrier</h3><p class="muted small" style="margin-top:-6px">L’ouvrier confirme avoir reçu le briefing de la RAMS ${esc(r.ref || '')} et en avoir compris les risques et mesures.</p>
+    <div class="btns" style="margin:0"><div><label class="f" style="margin-top:0">Nom complet</label><input class="in" id="ws-n" autocomplete="off"></div><div><label class="f" style="margin-top:0">N° de badge</label><input class="in" id="ws-b" autocomplete="off" inputmode="numeric"></div></div>
+    <label class="f">Signature</label><canvas class="sig-pad" id="ws-c"></canvas>
+    <div class="btns" style="margin-top:10px"><button class="btn" id="ws-x">Effacer</button><button class="btn primary" id="ws-ok">Valider</button></div>`,
+  (el, close) => {
+    const cv = el.querySelector('#ws-c'), b = cv.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = b.width * dpr; cv.height = b.height * dpr;
+    const g = cv.getContext('2d'); g.scale(dpr, dpr); g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#0A1322';
+    let drawing = false, inked = false, last = null;
+    const pt = e => { const q = cv.getBoundingClientRect(); return { x: e.clientX - q.left, y: e.clientY - q.top }; };
+    cv.addEventListener('pointerdown', e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); drawing = true; last = pt(e); });
+    cv.addEventListener('pointermove', e => { if (!drawing) return; const p = pt(e); g.beginPath(); g.moveTo(last.x, last.y); g.lineTo(p.x, p.y); g.stroke(); last = p; inked = true; });
+    const up = () => { drawing = false; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    el.querySelector('#ws-x').onclick = () => { g.clearRect(0, 0, cv.width, cv.height); inked = false; };
+    el.querySelector('#ws-ok').onclick = async () => {
+      const name = el.querySelector('#ws-n').value.trim(), badge = el.querySelector('#ws-b').value.trim();
+      if (!name) return toast('Nom de l’ouvrier');
+      if (!inked) return toast('Signez dans le cadre');
+      const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height;
+      const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height); o.drawImage(cv, 0, 0);
+      const blobId = await db.putBlob(await new Promise(rs => out.toBlob(rs, 'image/jpeg', 0.85)));
+      r.signatures = [...(r.signatures || []), { name, badge, blobId, at: new Date().toISOString(), by: cloud.uid() }];
+      photoBy(r, [blobId]);
+      await db.put('rams', r); close(); toast(`Signature de ${name} enregistrée`); render();
+    };
+  });
+}
+const ramsF = { st: 'valid' };
+async function vRamsList() {
+  setTop({ title: 'RAMS', sub: PROJECT?.name || '' });
+  await loadDir();
+  const { subs } = await maps();
+  const all = (await pAll('rams')).filter(r => r.status !== 'draft' || isMine(r)).sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
+  const F = { valid: ['Approuvées', r => ramsState(r) === 'approved'], todo: ['À approuver', r => r.status === 'submitted'], draft: ['Brouillons / refusées', r => r.status === 'draft' || r.status === 'refused'], expired: ['Expirées', r => ramsState(r) === 'expired'] };
+  const card = r => `<a class="card link inc-card" href="#/rams/${r.id}">
+    <div class="row" style="gap:8px">${rStatusChip(r)}<span class="grow"></span><span class="muted small">${r.validUntil ? 'jusqu’au ' + dateFR(r.validUntil) : ''}</span></div>
+    <div class="act-title">${esc(r.name || 'RAMS à compléter')}</div>
+    <div class="muted small act-meta"><span class="ellip">${esc([r.ref ? 'N° ' + r.ref : '', (r.permits || []).map(k => PERMIT_TYPES[k]?.l).filter(Boolean).join(', '), (r.signatures || []).length ? r.signatures.length + ' signature' + (r.signatures.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · '))}</span>${subs[r.subId] ? subChip(subs[r.subId]) : ''}</div></a>`;
+  const draw = () => {
+    const list = all.filter(F[ramsF.st][1]);
+    $('#rbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-rs="${k}" class="${ramsF.st === k ? 'on' : ''}">${l}<b>${all.filter(f).length}</b></button>`).join('')}</div>${list.map(card).join('') || '<div class="empty">Aucune RAMS.</div>'}`;
+  };
+  view.innerHTML = `<button class="btn primary big mod-new" id="r-new">${ic('plus')} Nouvelle RAMS</button><div id="rbody"></div>`;
+  draw();
+  $('#r-new').onclick = () => newRams();
+  view.addEventListener('click', e => { const b = e.target.closest('[data-rs]'); if (b) { ramsF.st = b.dataset.rs; draw(); } });
+}
+/** Accueil : permis et RAMS qui m'attendent, et mes permis refusés récemment */
+async function homePermits(subs) {
+  if (!teamOn()) return '';
+  const u = cloud.uid(), admin = cloud.isAdmin();
+  const perms = (await pAll('permits')).filter(p => !p.deleted), rams = (await pAll('rams')).filter(r => !r.deleted);
+  const items = [
+    ...perms.filter(p => p.status === 'pending' && p.approver === u).map(p => ({ href: '#/permit/' + p.id, t: `${PERMIT_TYPES[p.type]?.l} · ${p.description || p.ref}`, s: `Permis à approuver · étape ${p.step + 1}/4 · ${dateFR(p.startDate)}`, c: '#F5B400', icon: 'permit' })),
+    ...rams.filter(r => r.status === 'submitted' && (r.approver === u || (admin && !r.approver))).map(r => ({ href: '#/rams/' + r.id, t: `RAMS ${r.ref} · ${r.name}`, s: 'RAMS à approuver', c: '#F5B400', icon: 'rams' })),
+    ...perms.filter(p => p.owner === u && p.status === 'refused' && (Date.now() - new Date(p.refusal?.at || 0)) < 7 * 864e5).map(p => ({ href: '#/permit/' + p.id, t: `${PERMIT_TYPES[p.type]?.l} refusé`, s: p.refusal?.note || '', c: '#C62828', icon: 'x', bad: true })),
+    ...perms.filter(p => p.owner === u && p.status === 'approved' && p.endDate >= todayISO()).map(p => ({ href: '#/permit/' + p.id, t: `${PERMIT_TYPES[p.type]?.l} approuvé`, s: `${p.description || p.ref} · ${dateFR(p.startDate)}`, c: '#2E7D32', icon: 'check' })),
+  ];
+  if (!items.length) return '';
+  return `<div class="section-head"><span>Permis et RAMS</span><a class="small" href="#/permits">Tout voir</a></div>
+    <div class="inc-alerts">${items.slice(0, 5).map(x => `<a class="inc-alert" href="${x.href}"><span class="ia-ic" style="background:color-mix(in srgb, ${x.c} 14%, var(--surface));color:${x.c}">${ic(x.icon, 20)}</span><span class="grow"><b class="ellip">${esc(x.t)}</b><small class="ellip" style="${x.bad ? 'color:var(--danger)' : ''}">${esc(x.s)}</small></span>${ic('chevron', 18)}</a>`).join('')}</div>`;
 }
 
 // ---------- carte / plan ----------
@@ -4243,6 +4772,10 @@ const routes = [
   [/^\/levels$/, vLevels, 'home'],
   [/^\/observations$/, vObservations, 'obs'],
   [/^\/incidents$/, vIncidents, 'inc'],
+  [/^\/permits$/, vPermits, 'perm'],
+  [/^\/permit\/([^/]+)$/, vPermit, 'perm'],
+  [/^\/rams$/, vRamsList, 'rams'],
+  [/^\/rams\/([^/]+)$/, vRams, 'rams'],
   [/^\/incident\/([^/]+)$/, vIncident, 'inc'],
   [/^\/obs\/([^/]+)$/, vObs, 'obs'],
 ];

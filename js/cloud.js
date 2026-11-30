@@ -11,7 +11,7 @@ let sb = null;
 export let session = null;
 export let profile = null;
 
-const KIND = { projects: 'project', inspections: 'inspection', actions: 'action', observations: 'observation', incidents: 'incident', subs: 'sub', plans: 'plan' };
+const KIND = { projects: 'project', inspections: 'inspection', actions: 'action', observations: 'observation', incidents: 'incident', permits: 'permit', rams: 'rams', subs: 'sub', plans: 'plan' };
 const ADMIN_ONLY = ['subs', 'plans', 'projects'];
 const STORE = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [v, k]));
 
@@ -24,6 +24,7 @@ const emit = p => { Object.assign(status, p); listeners.forEach(f => f(status));
 export const uid = () => session?.user?.id || null;
 export const isAdmin = () => !enabled || profile?.role === 'admin';
 export const myName = () => profile?.name || profile?.email || '';
+export const myEmail = () => profile?.email || '';
 
 export async function init() {
   if (!enabled) return;
@@ -94,7 +95,7 @@ export async function signOut() {
 
 /** Les audits faits avant la connexion deviennent ceux de l'utilisateur */
 async function afterLogin() {
-  for (const store of ['inspections', 'actions', 'observations', 'incidents']) {
+  for (const store of ['inspections', 'actions', 'observations', 'incidents', 'permits', 'rams']) {
     for (const r of await db.all(store, { includeDeleted: true })) if (!r.owner) await db.put(store, { ...r, owner: uid() });
   }
   if (!isAdmin()) { // l'inspecteur reçoit les sous-traitants/plans du serveur
@@ -138,7 +139,7 @@ export function sync() {
 }
 
 const photosOf = (store, r) => store === 'inspections' ? [...Object.values(r.scores || {}).flatMap(s => s?.photos || []), ...(r.goods || []).flatMap(g => g.photos || []), r.signature?.blobId]
-  : store === 'actions' ? [...(r.photos || []), ...(r.photosAfter || [])] : store === 'observations' || store === 'incidents' ? [...(r.photos || [])] : store === 'plans' ? [r.blobId] : store === 'projects' ? [r.logoId, r.logo2Id, r.appLogoId] : store === 'subs' ? [r.logoId] : [];
+  : store === 'actions' ? [...(r.photos || []), ...(r.photosAfter || [])] : store === 'observations' || store === 'incidents' || store === 'permits' ? [...(r.photos || [])] : store === 'rams' ? [...(r.photos || []), ...(r.signatures || []).map(x => x.blobId)] : store === 'plans' ? [r.blobId] : store === 'projects' ? [r.logoId, r.logo2Id, r.appLogoId] : store === 'subs' ? [r.logoId] : [];
 const blobPath = (store, owner, id, rec = null) => ADMIN_ONLY.includes(store) ? { bucket: 'shared', path: id } : { bucket: 'photos', path: `${rec?.photoBy?.[id] || owner}/${id}` };
 /** Personnes qui ont accès à l'action : créateur, personne assignée, vérificateur (et ceux qui l'ont eue avant) */
 const participantsOf = (r, owner) => [...new Set([...(r.participants || []), owner, r.assignee, r.verifier].filter(Boolean))];
@@ -166,6 +167,12 @@ async function push() {
       if (store === 'incidents') {
         data.editors = [...new Set([rec.leader, ...(rec.team || []), ...(rec.qhse || [])].filter(Boolean))];
         data.participants = [...new Set([owner, rec.manager, rec.opsManager, ...(rec.info || []), ...(rec.involved || []), ...data.editors, ...(rec.participants || [])].filter(Boolean))];
+      }
+      // permis : demandeur + approbateurs ; RAMS : auteur, approbateur, superviseur et EHS lead (qui font signer)
+      if (store === 'permits') data.participants = [...new Set([owner, rec.approver, ...(rec.approvals || []).map(a => a.by), rec.refusal?.by, ...(rec.participants || [])].filter(Boolean))];
+      if (store === 'rams') {
+        data.editors = [...new Set([rec.supervisor, rec.ehsLead].filter(Boolean))];
+        data.participants = [...new Set([owner, rec.approver, rec.approval?.by, rec.refusal?.by, ...data.editors, ...(rec.participants || [])].filter(Boolean))];
       }
       // action d'un autre (qu'on m'a assignée ou que je dois vérifier) : simple mise à jour, le propriétaire ne change pas
       const { error } = owner !== uid() && !isAdmin()
