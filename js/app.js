@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.12.2';
+export const APP_VERSION = '4.12.3';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -5615,3 +5615,13 @@ function drawSync(st = cloud.status) {
     el.hidden = false; el.className = 'sync-pill ' + l.cls; el.innerHTML = `<i></i>${esc(l.txt)}`;
   });
 }
+
+// iPhone : après la fermeture du clavier, Safari laisse parfois la barre du bas au milieu de l'écran
+// (la page garde la hauteur « avec clavier »). On force Safari à recalculer dès que le clavier se ferme.
+(() => {
+  const vv = window.visualViewport; if (!vv) return;
+  const fix = () => requestAnimationFrame(() => { const y = window.scrollY; window.scrollTo(window.scrollX, y + 1); window.scrollTo(window.scrollX, y); document.body.style.transform = 'translateZ(0)'; requestAnimationFrame(() => { document.body.style.transform = ''; }); });
+  let h = vv.height;
+  vv.addEventListener('resize', () => { if (vv.height > h + 80) fix(); h = vv.height; });
+  document.addEventListener('focusout', e => { if (e.target.matches?.('input, textarea, select')) setTimeout(fix, 120); });
+})();
