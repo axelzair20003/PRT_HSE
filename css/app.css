@@ -227,7 +227,7 @@ main { padding-top: calc(var(--safe-t) + 66px); }
 .act-card { padding: 12px 14px; }
 .act-title { font-weight: 700; margin: 8px 0 2px; line-height: 1.3; }
 .prio-txt { font-size: 13.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
-.due { font-size: 14.5px; font-weight: 800; padding: 3px 9px; border-radius: 99px; background: var(--surface-2); color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+.due { white-space: nowrap; font-size: 14.5px; font-weight: 800; padding: 3px 9px; border-radius: 99px; background: var(--surface-2); color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
 .due.late { background: #C62828; color: #fff; }
 .due.soon { background: #EF6C00; color: #000; }
 .due.ok { background: #E8F5E9; color: #1B5E20; }

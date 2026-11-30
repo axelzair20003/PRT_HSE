@@ -10,7 +10,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.3.2';
+export const APP_VERSION = '4.3.3';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1045,9 +1045,10 @@ function dueChip(a) {
   if (a.status === 'Closed') return `<span class="due ok">${ic('check', 15)} Clôturée</span>`;
   if (!a.dueDate) return '';
   const n = daysTo(a.dueDate);
-  if (n < 0) return `<span class="due late">J+${-n}</span>`;
+  if (n < 0) return `<span class="due late">${-n} j de retard</span>`;
   if (n === 0) return `<span class="due soon">Aujourd’hui</span>`;
-  return `<span class="due">J-${n}</span>`;
+  if (n === 1) return `<span class="due soon">Demain</span>`;
+  return `<span class="due">Dans ${n} j</span>`;
 }
 function actionCard(a, subs) {
   return `<a class="card link act-card prio-${a.priority}" href="#/action/${a.id}">
@@ -1074,7 +1075,7 @@ async function inspForm(state, { live }) {
     <div class="btns" style="margin:0"><div><label class="f">Date</label><input class="in" type="date" id="f-date" value="${esc(state.date)}"></div>
     <div><label class="f">Projet / chantier</label><input class="in" id="f-site" value="${esc(state.site || '')}"></div></div>
     <div id="form-foot" style="margin-top:16px"></div>`;
-  view.querySelectorAll('[data-logo]').forEach(async im => { im.src = await db.blobURL(im.dataset.logo); });
+  view.querySelectorAll('[data-logo]').forEach(async im => { { const u = await db.blobURL(im.dataset.logo); if (u) im.src = u; } });
 
   let pv = null, kit = null;
   const mountPlan = async () => {
@@ -1241,7 +1242,7 @@ async function vInsp(id) {
     $('#g-add')?.addEventListener('click', async () => { if (await goodSheet(insp)) draw(); });
     view.querySelectorAll('[data-good]').forEach(b => b.onclick = async () => { if (await goodSheet(insp, { good: (insp.goods || []).find(g => g.id === b.dataset.good) })) draw(); });
     $('#sig')?.addEventListener('click', async () => { if (await signatureSheet(insp, subs)) draw(); });
-    view.querySelectorAll('[data-sigimg]').forEach(async im => { im.src = await db.blobURL(im.dataset.sigimg); });
+    view.querySelectorAll('[data-sigimg]').forEach(async im => { { const u = await db.blobURL(im.dataset.sigimg); if (u) im.src = u; } });
     // actions encore ouvertes chez cette entreprise, signalées par d'autres HSE : à vérifier sur place
     const themesHead = [...view.querySelectorAll('.section-head')].find(h => /Thèmes/.test(h.textContent));
     if (teamActs.length) (themesHead || view).insertAdjacentHTML(themesHead ? 'beforebegin' : 'beforeend', `<div class="section-head"><span>À vérifier · signalé par l’équipe</span><span class="muted small">${teamActs.length}</span></div>
@@ -2136,7 +2137,7 @@ async function vAudits(q) {
   const sel = (id, all, opts, v) => `<select class="in f-sel ${v ? 'set' : ''}" id="${id}"><option value="">${all}</option>${opts.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   view.innerHTML = `
     ${auditTabs('date')}
-    <div class="a-top"><div class="a-search">${ic('search', 18)}<input class="in" id="a-q" type="search" placeholder="Entreprise, zone, référence…" value="${esc(auditF.q)}" autocomplete="off"></div>
+    <div class="a-top"><div class="a-search">${ic('search', 18)}<input class="in" id="a-q" type="search" placeholder="Rechercher…" aria-label="Rechercher une entreprise, une zone ou une référence" value="${esc(auditF.q)}" autocomplete="off"></div>
       <button type="button" class="btn a-fbtn ${auditF.sub || auditF.hse ? 'set' : ''}" id="a-fbtn" aria-expanded="false">${ic('filter', 18)}<span>Filtres${(auditF.sub ? 1 : 0) + (auditF.hse ? 1 : 0) ? ` (${(auditF.sub ? 1 : 0) + (auditF.hse ? 1 : 0)})` : ''}</span></button></div>
     <div class="a-filters" id="a-filters" ${auditF.sub || auditF.hse ? '' : 'hidden'}>
       ${sel('a-sub', 'Entreprises', active.map(s => [s.id, s.name]), auditF.sub)}
@@ -2178,7 +2179,7 @@ async function vSubs() {
     ${rows.map(({ s, pct, open, late, n, last, trend }) => `<a class="card link row sub-row" href="#/sub/${s.id}" style="--c:${esc(s.color)};${s.archived ? 'opacity:.5' : ''}">
         <span class="rank">${pct === null ? '–' : ++rank}</span>
         <div class="grow"><b>${esc(s.name || 'Sans nom')}</b>
-          <div class="small muted">${n ? `${n} audit${n > 1 ? 's' : ''} · dernier le ${dateFR(last.date).slice(0, 5)}` : 'Pas encore audité'}${trend !== null && trend !== 0 ? ` · <span class="trend ${trend > 0 ? 'up' : 'down'}">${trend > 0 ? '▲ +' : '▼ '}${trend} pts</span>` : ''}</div>
+          <div class="small muted">${n ? `${n} audit${n > 1 ? 's' : ''} · dernier le ${dateFR(last.date).slice(0, 5)}` : 'Pas encore audité'}${trend !== null && trend !== 0 ? ` · <span class="trend ${trend > 0 ? 'up' : 'down'}">${trend > 0 ? '▲ +' : '▼ '}${trend} pts</span>` : ''}</div>
           ${open ? `<div class="small ${late ? 'late' : 'muted'}">${open} action${open > 1 ? 's' : ''} ouverte${open > 1 ? 's' : ''}${late ? ` · ${late} en retard` : ''}</div>` : ''}</div>
         ${pct === null ? '' : badge(pct)}</a>`).join('') || '<div class="empty">Aucune entreprise</div>'}
     <div class="row" style="justify-content:space-between;margin:14px 4px">
@@ -2231,7 +2232,7 @@ async function vSubEdit(id) {
       ${s.logoId ? `<button class="btn danger" id="logo-del" aria-label="Retirer">${ic('x')}</button>` : ''}</div>
     <button class="btn block ${s.archived ? 'primary' : ''}" id="arch" style="margin-top:20px">${s.archived ? 'Désarchiver' : 'Archiver'}</button>
     <p class="muted small" style="text-align:center">Enregistrement automatique</p>`;
-  if (s.logoId) $('#logo').src = await db.blobURL(s.logoId);
+  if (s.logoId) { const u = await db.blobURL(s.logoId); if (u) $('#logo').src = u; }
   view.addEventListener('input', e => { const k = e.target.dataset.k; if (k) { s[k] = e.target.value; save(); if (k === 'name') $('#title').firstChild.textContent = s.name || 'Entreprise'; } });
   $('#ctype').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; s.type = b.dataset.t; $('#ctype').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); save.flush(); };
   view.addEventListener('click', e => {
@@ -2270,7 +2271,7 @@ async function vSub(id) {
     <div class="section-head"><span>Évolution du score</span></div>${scoreBars(pts)}
     <div class="section-head"><span>Actions ouvertes</span><span class="muted small">${open.length}</span></div>${open.map(a => actionCard(a, subs)).join('') || '<div class="empty">Aucune action ouverte</div>'}
     <div class="section-head"><span>Audits</span><span class="muted small">${insps.length}</span></div>${[...insps].reverse().map(i => inspCard(i, subs)).join('') || '<div class="empty">Aucun audit</div>'}`;
-  if (s.logoId) $('#lg').src = await db.blobURL(s.logoId);
+  if (s.logoId) { const u = await db.blobURL(s.logoId); if (u) $('#lg').src = u; }
 }
 /** Score de chaque audit en barres verticales colorées (plus lisible qu'une courbe) */
 function scoreBars(pts) {
@@ -2461,8 +2462,8 @@ async function vProject(id) {
       <div class="check-grid">${types[t].map(s => `<label class="check-item" style="--c:${esc(s.color)}"><input type="checkbox" data-comp="${s.id}" ${(p.companyIds || []).includes(s.id) ? 'checked' : ''}><span class="mono">${esc(abbr(s.name))}</span><b>${esc(s.name)}</b></label>`).join('')}</div>` : '').join('')}
     <button class="btn block" id="parch" style="margin-top:20px">${p.archived ? 'Réactiver le projet' : 'Archiver le projet'}</button>
     <p class="muted small" style="text-align:center">Enregistrement automatique</p>`}`;
-  for (const k of ['logoId', 'logo2Id']) if (p[k]) { const im = view.querySelector(`[data-lbox="${k}"] img`); if (im) im.src = await db.blobURL(p[k]); }
-  view.querySelectorAll('[data-img]').forEach(async im => { im.src = await db.blobURL(im.dataset.img); });
+  for (const k of ['logoId', 'logo2Id']) if (p[k]) { const im = view.querySelector(`[data-lbox="${k}"] img`); if (im) { const u = await db.blobURL(p[k]); if (u) im.src = u; } }
+  view.querySelectorAll('[data-img]').forEach(async im => { { const u = await db.blobURL(im.dataset.img); if (u) im.src = u; } });
   view.addEventListener('input', e => {
     const k = e.target.dataset.k;
     if (k) { p[k] = k === 'code' ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : e.target.value; save(); }
@@ -2571,7 +2572,7 @@ async function vSettings() {
       ${cloud.enabled ? '' : `<label class="f" style="margin-top:0">Inspecteur par défaut</label><input class="in" data-s="inspector" list="hse-list" value="${esc(st.inspector)}" autocomplete="off">`}
       <label class="row check-line perm-row" style="margin-top:12px"><span class="grow"><b>Joindre les photos aux actions envoyées</b><small>« Envoyer à l’entreprise » : décochez si le client interdit de diffuser les photos du site</small></span>
         <input type="checkbox" class="switch" id="share-ph" ${st.sharePhotos === false ? '' : 'checked'}></label>
-      <label class="f">Affichage</label><div class="seg" id="theme">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([v, l]) => `<button data-val="${v}" class="${st.theme === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <label class="f">Affichage</label><div class="seg" id="theme">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([v, l]) => `<button data-val="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}" aria-pressed="${(st.theme || 'auto') === v}">${l}</button>`).join('')}</div>
     </div>
     ${cloud.isAdmin() ? `<div class="section-head"><span>Apparence de l’app</span></div>
     <div class="card brand-card">
@@ -2912,7 +2913,8 @@ async function vStats() {
       <div class="${late.length ? 'late' : ''}"><b>${late.length}</b><span>En retard</span></div>
     </div>
 
-    <div class="section-head"><span>Audits par HSE</span><span class="muted small">${byHse.length} personne${byHse.length > 1 ? 's' : ''} · touchez un nom pour ses audits</span></div>
+    <div class="section-head"><span>Audits par HSE</span><span class="muted small">${byHse.length} personne${byHse.length > 1 ? 's' : ''}</span></div>
+    <p class="muted small" style="margin:-4px 4px 10px">Touchez un nom pour voir ses audits.</p>
     <div class="card stat-list hse-list">${byHse.map((x, k) => `
       <a class="stat-row hse-row ${k >= 5 ? 'more' : ''}" href="#/audits?hse=${encodeURIComponent(x.k)}"><span class="avatar sm">${esc(x.n.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase())}</span>
         <span class="grow"><b>${esc(x.n)}</b><small class="muted">${x.l.length} audit${x.l.length > 1 ? 's' : ''} · dernier le ${dateFR(x.last).slice(0, 5)}${x.open ? ` · <span class="${x.late ? 'late' : ''}">${x.open} action${x.open > 1 ? 's' : ''} ouverte${x.open > 1 ? 's' : ''}${x.late ? ` (${x.late} en retard)` : ''}</span>` : ''}</small></span>

@@ -343,3 +343,6 @@ label.f { font-weight: 500; font-size: 14px; color: var(--muted); }
 @media (min-width: 1024px) {
   #tabbar a { margin: 2px 12px; border-radius: 12px; }
 }
+
+/* accueil : respiration sous la carte du score */
+.v-home .pulse { margin-bottom: 12px; }
