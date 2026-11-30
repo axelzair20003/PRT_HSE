@@ -673,3 +673,6 @@ button.who-row:active { background: var(--surface-2); }
 .inc-alert.grave .ia-ic { background: rgba(255,255,255,.18); color: #fff; }
 .inc-alert.grave .sev-chip { box-shadow: 0 0 0 1.5px rgba(255,255,255,.6); }
 .inc-alert:active { transform: scale(.985); }
+/* bouton « nouveau » en tête de chaque page de module */
+.mod-new { margin-bottom: 12px; }
+@media (min-width: 1024px) { .mod-new { max-width: 360px; } }

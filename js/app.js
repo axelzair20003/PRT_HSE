@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.7.0';
+export const APP_VERSION = '4.7.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -608,10 +608,11 @@ async function resumeCard(subs) {
 /** « Pouls du chantier » : score moyen 30 j, tendance, courbe des 8 dernières semaines */
 /** Modules façon Oasis : « Que voulez-vous enregistrer ? » (ready = disponible aujourd'hui) */
 const MODULES = [
-  { k: 'observation', label: 'Observation', icon: 'eye', c: '#1565C0', run: () => newObservationSheet() },
-  { k: 'inspection', label: 'Inspection', icon: 'clipboard', c: '#0B2D5B', href: '#/new', perm: 'audit' },
-  { k: 'incident', label: 'Incident', icon: 'siren', c: '#C62828', run: () => incidentSheet() },
-  { k: 'action', label: 'Action', icon: 'action', c: '#2E7D32', run: () => newActionSheet(), perm: 'actions' },
+  // une tuile ouvre directement la page du module (sélectionnée dans le menu de gauche sur PC), avec son bouton « nouveau »
+  { k: 'observation', label: 'Observation', icon: 'eye', c: '#1565C0', href: '#/observations' },
+  { k: 'inspection', label: 'Inspection', icon: 'clipboard', c: '#0B2D5B', href: '#/audits' },
+  { k: 'incident', label: 'Incident', icon: 'siren', c: '#C62828', href: '#/incidents' },
+  { k: 'action', label: 'Action', icon: 'action', c: '#2E7D32', href: '#/actions' },
   { k: 'communication', label: 'Communication', icon: 'megaphone', c: '#6A1B9A' },
   { k: 'subs', ill: 'subs', label: 'Sous-traitants', icon: 'users', c: '#00695C', href: '#/subs' },
   { k: 'permit', label: 'Permis', icon: 'permit', c: '#B45309' },
@@ -1946,6 +1947,7 @@ async function vActions(q) {
     toast(a.status === 'To verify' ? `Envoyée à ${personFull(a.verifier)} pour vérification` : `Action : ${STATUS_FR[a.status]}`); draw();
   };
   view.innerHTML = `
+    ${cloud.can('actions') ? `<button class="btn primary big mod-new" id="a-new">${ic('plus')} Nouvelle action</button>` : ''}
     <select class="in" id="f-sub" style="margin-bottom:10px"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${actionFilters.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
     ${actionFilters.insp ? `<div class="card small row">Actions d’un audit<span class="grow"></span><a href="#/actions">Tout afficher</a></div>` : ''}
     <div id="abody"></div>`;
@@ -1956,6 +1958,7 @@ async function vActions(q) {
     if (n) { const a = all.find(x => x.id === n.dataset.next); const nx = nextStep(a); if (nx) moveAction(a.id, nx.st); }
   });
   $('#f-sub').onchange = e => { actionFilters.sub = e.target.value; draw(); };
+  $('#a-new')?.addEventListener('click', () => newActionSheet());
 }
 
 /** Glisser-déposer des cartes entre colonnes : appui long (doigt) ou clic maintenu (souris) */
@@ -2318,7 +2321,7 @@ function obsCard(o, subs) {
 }
 const obsF = { type: '', sub: '' };
 async function vObservations() {
-  setTop({ title: 'Observations', sub: PROJECT?.name || '', actions: [{ icon: 'plus', aria: 'Nouvelle observation', onClick: () => newObservationSheet() }] });
+  setTop({ title: 'Observations', sub: PROJECT?.name || '' });
   const { subs, subList } = await maps();
   const all = (await pAll('observations')).sort((a, b) => (b.date + (b.createdAt || '')).localeCompare(a.date + (a.createdAt || '')));
   const draw = () => {
@@ -2327,7 +2330,7 @@ async function vObservations() {
     $('#obody').innerHTML = `<div class="seg obs-filter">${[['', 'Toutes'], ...Object.entries(OBS_TYPES).map(([k, t]) => [k, t.l])].map(([k, l]) => `<button type="button" data-ot="${k}" class="${obsF.type === k ? 'on' : ''}" ${k ? `style="--oc:${OBS_TYPES[k].c}"` : ''}>${l}<b>${k ? pool.filter(o => o.type === k).length : pool.length}</b></button>`).join('')}</div>
       ${list.map(o => obsCard(o, subs)).join('') || `<div class="empty">${all.length ? 'Aucune observation pour ce filtre.' : 'Aucune observation pour l’instant.<br><span class="muted small">Touchez + pour en créer une, ou une zone sur le plan.</span>'}</div>`}`;
   };
-  view.innerHTML = `<button class="btn primary big" id="o-new">${ic('plus')} Nouvelle observation</button>
+  view.innerHTML = `<button class="btn primary big mod-new" id="o-new">${ic('plus')} Nouvelle observation</button>
     <select class="in" id="o-sub" style="margin:12px 0 10px"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${obsF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
     <div id="obody"></div>`;
   draw();
@@ -2809,7 +2812,7 @@ function incCard(i, subs) {
     <div class="muted small act-meta"><span class="ellip">${esc([i.ref, incTypes(i), i.zone ? 'Zone ' + i.zone : ''].filter(Boolean).join(' · '))}</span>${subs[i.subId] ? subChip(subs[i.subId]) : ''}</div></a>`;
 }
 async function vIncidents() {
-  setTop({ title: 'Incidents', sub: PROJECT?.name || '', actions: [{ icon: 'plus', aria: 'Déclarer un incident', onClick: () => newIncident() }] });
+  setTop({ title: 'Incidents', sub: PROJECT?.name || '' });
   const { subs } = await maps();
   const all = (await pAll('incidents')).filter(i => i.stage !== 'draft' || isMine(i)).sort((a, b) => ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || '')));
   const F = { open: ['En cours', i => incOpen(i) || i.stage === 'draft'], closed: ['Clôturés', i => i.stage === 'closed'], cancelled: ['Annulés', i => i.stage === 'cancelled'], all: ['Tous', () => true] };
@@ -2824,7 +2827,7 @@ async function vIncidents() {
         <td class="it-what"><b>${esc(i.title || '—')}</b></td><td>${sevChip(i.potential)}</td><td>${sevChip(i.severity)}</td><td>${esc(personFull(i.owner, i.reporterName || '—'))}</td><td>${subs[i.subId] ? subChip(subs[i.subId]) : '<span class="muted">—</span>'}</td></tr>`).join('') || '<tr><td colspan="13" class="it-empty">Aucun incident</td></tr>'}</tbody></table></div>`;
     view.querySelectorAll('.inc-table tr[data-href]').forEach(tr => { tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href; }; });
   };
-  view.innerHTML = `<button class="btn primary big inc-new" id="i-new">${ic('siren')} Déclarer un incident</button><div id="ibody" style="margin-top:12px"></div>`;
+  view.innerHTML = `<button class="btn primary big mod-new" id="i-new">${ic('siren')} Déclarer un incident</button><div id="ibody" style="margin-top:12px"></div>`;
   draw();
   $('#i-new').onclick = () => newIncident();
   view.addEventListener('click', e => { const b = e.target.closest('[data-is]'); if (b) { incF.stage = b.dataset.is; draw(); } });
@@ -3202,6 +3205,7 @@ async function vAudits(q) {
   };
   const sel = (id, all, opts, v) => `<select class="in f-sel ${v ? 'set' : ''}" id="${id}"><option value="">${all}</option>${opts.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   view.innerHTML = `
+    ${cloud.can('audit') ? `<a class="btn primary big mod-new" href="#/new">${ic('plus')} Nouvel audit</a>` : ''}
     ${auditTabs('date')}
     <div class="a-top"><div class="a-search">${ic('search', 18)}<input class="in" id="a-q" type="search" placeholder="Rechercher…" aria-label="Rechercher une entreprise, une zone ou une référence" value="${esc(auditF.q)}" autocomplete="off"></div>
       <button type="button" class="btn a-fbtn ${auditF.sub || auditF.hse ? 'set' : ''}" id="a-fbtn" aria-expanded="false">${ic('filter', 18)}<span>Filtres${(auditF.sub ? 1 : 0) + (auditF.hse ? 1 : 0) ? ` (${(auditF.sub ? 1 : 0) + (auditF.hse ? 1 : 0)})` : ''}</span></button></div>
