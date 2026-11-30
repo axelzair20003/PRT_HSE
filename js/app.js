@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.12.3';
+export const APP_VERSION = '4.13.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1883,9 +1883,10 @@ async function exportPowerBI() {
   const meRows = (await pAll('metrics')).filter(x => !x.deleted).map(x => ({ metric_id: metRef(x), annee: +x.year || null, mois: +x.month || null, etape: MET_ST[x.status]?.fr || '', perimetre: x.scope === 'office' ? 'Bureau' : 'Chantier', bureau: x.office || '', pays: x.country || '',
     declare_par: x.reporterName || '', activites: x.active === false ? 'Non' : 'Oui', ...Object.fromEntries(MET_CATS.flatMap(([k]) => [[`heures_${k}`, x.hours?.[k]?.h ?? null], [`personnes_${k}`, x.hours?.[k]?.n ?? null]])), heures_total: metHours(x), revue_mensuelle: x.perfReview === true ? 'Oui' : x.perfReview === false ? 'Non' : '' }));
   if (meRows.length) add(meRows, 'Metrics HSE', { metric_id: 14 });
-  const eqRows = (await pAll('equipment')).filter(x => !x.deleted).map(x => ({ equipement: x.name || '', type: EQUIP_TYPES[x.type]?.[0] || '', numero: x.serial || '', statut: EQUIP_ST[equipState(x)].fr, entreprise: subs[x.subId]?.name || '', zone: x.zone || '',
-    dernier_controle: D(x.lastCheck), prochain_controle: D(x.nextCheck), periodicite_mois: x.period ?? null, controles: (x.checks || []).length }));
-  if (eqRows.length) add(eqRows, 'Equipements', { equipement: 30, type: 22 });
+  const eqRows = (await pAll('equipment')).filter(x => !x.deleted).map(eqNorm).map(x => ({ equipement_id: eqRef(x), statut: EQ_ST[eqState(x)].fr, type: EQ_CATS[x.cat]?.l || '', precision: x.sub || x.subOther || '', nom: x.name || '', fabricant: x.manufacturer || '', modele: x.model || '', numero_serie: x.serial || '',
+    proprietaire: EQ_OWN[x.ownership] || '', entreprise: subs[x.subId]?.name || '', zone: x.zone || '', exigences: eqReqs(x).map(r => EQ_REQ[r][0]).join(', '), dernier_controle: D(eqLast(x)), prochain_controle: D(eqNext(x)),
+    ...Object.fromEntries(Object.keys(EQ_REQ).flatMap(r => [[`dernier_${r}`, D(x.last?.[r])], [`prochain_${r}`, D(x.next?.[r])]])), arrivee: D(x.arrival), responsable: x.responsible || '', utilise_par: x.usedBy || '' }));
+  if (eqRows.length) add(eqRows, 'Equipements', { type: 24, precision: 28 });
   const chRows = (await pAll('chemicals')).filter(x => !x.deleted).map(x => ({ produit: x.name || '', fournisseur: x.supplier || '', entreprise: subs[x.subId]?.name || '', pictogrammes: (x.ghs || []).map(g => `${g} ${GHS[g]}`).join(', '),
     quantite: x.quantity ?? null, unite: x.unit || '', stockage: x.storage || '', zone: x.zone || '', approuve: x.approved === true ? 'Oui' : x.approved === false ? 'Non' : '' }));
   if (chRows.length) add(chRows, 'Produits dangereux', { produit: 30, pictogrammes: 44, stockage: 24 });
@@ -3964,6 +3965,154 @@ async function homeKb() {
     <div class="inc-alerts">${list.slice(0, 3).map(a => `<a class="inc-alert" href="#/kb/${a.id}"><span class="ia-ic" style="background:color-mix(in srgb, #1565C0 14%, var(--surface));color:#1565C0">${ic('file', 20)}</span><span class="grow"><b class="ellip">${esc(a.name)}</b><small class="ellip">${esc(a.category || '')} · à lire et confirmer</small></span>${ic('chevron', 18)}</a>`).join('')}</div>`;
 }
 
+// ---------- Équipement QHSE (modèle Oasis : types et sous-types, exigences d'inspection / d'étalonnage, statuts) ----------
+const EQ_CATS = {
+  emergency: { l: 'Emergency response', sub: ['Fire extinguisher', 'First aid material', 'Spill kit', 'AED', 'Eyewash station', 'Fire blanket', 'Fire hose reel', 'Stretcher and related lifting accessories', 'Spine board', 'Lifebuoy', 'Life Raft', 'Medical equipment', 'Oxygen cylinders', 'Rescue winch', 'Siren', 'Wheel chair'] },
+  monitoring: { l: 'Monitoring & measuring', sub: ['Collective gas monitoring device', 'Noise/sound level meter', 'Luxmeter', 'Anemometer', 'Temperature meter', 'Wet Bulb Globe Temperature meter', 'Water quality tester', 'Alcohol meter', 'In Vehicle Monitoring System'] },
+  ppe: { l: 'PPE', sub: ['Fall arrest harness', 'Respiratory system', 'Portable gas monitoring device', 'Personal floatation device'] },
+  plant: { l: 'Plant & equipment', sub: [] },
+  security: { l: 'Security', sub: [] },
+  other: { l: 'Other', sub: [] },
+};
+const EQ_REQ = { ii: ['Internal inspection', 6], ei: ['External inspection', 12], ic: ['Internal calibration', 12], ec: ['External calibration', 12] };
+const EQ_ST = { registered: { fr: 'Enregistré', c: '#2E7D32', fg: '#fff' }, due: { fr: 'Contrôle à faire bientôt', c: '#F5B400', fg: '#1A1A1A' }, overdue: { fr: 'Contrôle en retard', c: '#C62828', fg: '#fff' }, out: { fr: 'Hors service', c: '#7A1010', fg: '#fff' } };
+const EQ_OWN = { jv: 'BESIX/JV', rented: 'Loué', sub: 'Sous-traitant' };
+// anciennes fiches (v4.10) : type → type et sous-type Oasis
+const EQ_OLD = { extinguisher: ['emergency', 'Fire extinguisher'], firstaid: ['emergency', 'First aid material'], aed: ['emergency', 'AED'], eyewash: ['emergency', 'Eyewash station'], spill: ['emergency', 'Spill kit'], blanket: ['emergency', 'Fire blanket'], stretcher: ['emergency', 'Stretcher and related lifting accessories'], harness: ['ppe', 'Fall arrest harness'], gas: ['monitoring', 'Collective gas monitoring device'], lifting: ['plant', ''], ladder: ['plant', ''], other: ['other', ''] };
+const eqNorm = e => { if (!e.cat) { const o = EQ_OLD[e.type] || ['other', '']; e.cat = o[0]; e.sub = o[1]; } e.reqs ||= e.nextCheck ? ['ii'] : []; e.next ||= e.nextCheck ? { ii: e.nextCheck } : {}; e.last ||= e.lastCheck ? { ii: e.lastCheck } : {}; return e; };
+const eqReqs = e => (e.reqs || []).filter(r => EQ_REQ[r]);
+const eqNext = e => eqReqs(e).map(r => e.next?.[r]).filter(Boolean).sort()[0] || null;
+const eqLast = e => eqReqs(e).map(r => e.last?.[r]).filter(Boolean).sort().pop() || null;
+const eqState = e => { eqNorm(e); if (e.outOfService) return 'out'; const n = eqNext(e); if (!n) return 'registered'; if (n < todayISO()) return 'overdue'; return (new Date(n) - Date.now()) / 864e5 <= 30 ? 'due' : 'registered'; };
+const eqType = e => [EQ_CATS[e.cat]?.l, e.sub || e.subOther].filter(Boolean).join(' | ');
+const eqRef = e => 'QEP-' + String(e.id || '').replace(/[^a-z0-9]/gi, '').slice(-6).toUpperCase();
+async function newEquip() {
+  const e = await db.put('equipment', { owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, cat: 'emergency', sub: 'Fire extinguisher', subOther: '', name: '', manufacturer: '', model: '', supplier: '', serial: '',
+    arrival: todayISO(), isNew: false, ownership: 'jv', subId: null, responsible: '', usedBy: '', respIsSub: null, reqs: ['ii'], last: {}, next: {}, outOfService: false, checks: [],
+    certLink: '', manualLink: '', notes: '', zone: '', planId: null, pin: null, photos: [], addedBy: cloud.enabled ? cloud.myName() : '' });
+  location.hash = '#/equip/' + e.id;
+}
+async function vEquip(id) {
+  const e = await db.get('equipment', id);
+  if (!e || e.deleted) return vNotFound();
+  eqNorm(e); await loadDir();
+  const { subList, plans, planList } = await maps();
+  const st = EQ_ST[eqState(e)], plan = plans[e.planId] || planList[0] || null;
+  setTop({ title: e.name || e.sub || 'Nouvel équipement', sub: 'Équipement QHSE · ' + eqRef(e), back: '#/equipment' });
+  const save = debounce(() => db.put('equipment', e), 300);
+  onCleanup(() => save.flush());
+  const C = EQ_CATS[e.cat] || EQ_CATS.other;
+  const seg = (k, opts) => `<div class="seg" data-eseg="${k}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(e[k]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const F = [{ k: 'name', l: 'Nom / repère', t: 'text' }, { k: 'manufacturer', l: 'Fabricant', t: 'text', req: 1 }, { k: 'model', l: 'Modèle', t: 'text', req: 1 }, { k: 'supplier', l: 'Fournisseur', t: 'text' }, { k: 'serial', l: 'N° de série', t: 'text' }, { k: 'arrival', l: 'Date d’arrivée sur chantier', t: 'date', req: 1 }];
+  view.innerHTML = `
+    <div class="card inc-head" style="box-shadow:inset 4px 0 0 ${st.c}, var(--sh-2)">
+      <div class="row wrap" style="gap:8px"><span class="stage-chip" style="--sc:${st.c};--sf:${st.fg}">${st.fr}</span><span class="grow"></span><span class="muted small">${eqRef(e)}</span></div>
+      <div class="act-head-title">${esc(e.name || e.sub || 'Nouvel équipement')}</div>
+      <div class="muted small">${esc(eqType(e))}</div>
+      <div class="ev-stats"><span><b>${eqLast(e) ? dateFR(eqLast(e)).slice(0, 5) : '—'}</b><small>dernier contrôle</small></span><span><b>${eqNext(e) ? dateFR(eqNext(e)).slice(0, 5) : '—'}</b><small>prochain</small></span><span><b>${(e.checks || []).length}</b><small>contrôles</small></span></div>
+      <div class="flow-btns"><div class="flow-2"><button class="btn ${e.outOfService ? 'primary' : 'danger'}" id="q-ko">${e.outOfService ? 'Remettre en service' : 'Hors service'}</button><button class="btn primary" id="q-check" ${eqReqs(e).length ? '' : 'disabled'}>${ic('check', 18)} Contrôler</button></div></div>
+    </div>
+    <div class="section-head"><span>Type d’équipement</span></div>
+    <div class="card"><div class="chips-wrap">${Object.entries(EQ_CATS).map(([k, c]) => `<button type="button" class="pchip ${e.cat === k ? 'on' : ''}" data-ecat="${k}">${esc(c.l)}</button>`).join('')}</div>
+      ${C.sub.length ? `<label class="f">Précision</label><select class="in" id="q-sub"><option value="">— Choisir —</option>${C.sub.map(s => `<option ${s === e.sub ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>`
+        : `<label class="f">Précision</label><input class="in" id="q-subo" value="${esc(e.subOther || '')}" placeholder="ex. nacelle, groupe électrogène…" autocomplete="off">`}</div>
+    <div class="section-head"><span>Fiche</span></div>
+    <div class="card" id="q-f">${F.map(f => fieldHTML(f, e[f.k])).join('')}
+      <label class="f">Équipement neuf ?</label>${seg('isNew', [[true, 'Oui'], [false, 'Non']])}
+      <label class="f">Propriétaire</label>${seg('ownership', Object.entries(EQ_OWN))}
+      <label class="f">Entreprise</label><select class="in" id="q-co"><option value="">JDN-Besix / général</option>${subList.filter(s => !s.archived || s.id === e.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === e.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      ${fieldHTML({ k: 'responsible', l: 'Responsable de l’équipement', t: 'text' }, e.responsible)}
+      <label class="f">Le responsable est-il un sous-traitant ?</label>${seg('respIsSub', [[true, 'Oui'], [false, 'Non']])}
+      ${fieldHTML({ k: 'usedBy', l: 'Actuellement utilisé par', t: 'text' }, e.usedBy)}
+      <label class="f">Photos</label><label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="q-photo" multiple></label><div class="thumbs" id="q-thumbs"></div>
+      ${fieldHTML({ k: 'certLink', l: 'Certificat(s) fabricant · lien SharePoint (ex. marquage CE)', t: 'text' }, e.certLink)}
+      ${fieldHTML({ k: 'manualLink', l: 'Manuel d’utilisation · lien SharePoint', t: 'text' }, e.manualLink)}
+      ${fieldHTML({ k: 'notes', l: 'Informations complémentaires', t: 'area' }, e.notes)}
+    </div>
+    <div class="section-head"><span>Inspection et étalonnage</span></div>
+    <div class="card"><div class="chips-wrap">${Object.entries(EQ_REQ).map(([k, [l]]) => `<button type="button" class="pchip ${eqReqs(e).includes(k) ? 'on' : ''}" data-ereq="${k}">${esc(l)}</button>`).join('')}<button type="button" class="pchip ${!eqReqs(e).length ? 'on' : ''}" data-ereq="none">Nothing required</button></div>
+      ${eqReqs(e).map(r => `<div class="eq-req"><b>${esc(EQ_REQ[r][0])}</b><span class="muted small">dernier : ${e.last?.[r] ? dateFR(e.last[r]) : '—'}</span><label><span class="muted small">prochain avant</span><input class="in" type="date" data-enext="${r}" value="${esc(e.next?.[r] || '')}"></label></div>`).join('')}</div>
+    <div class="section-head"><span>Emplacement</span><span class="muted small">${plan ? esc(plan.name || '') : ''}</span></div>
+    <div class="card">${placeHTML('q', e, plan, { h: 30 })}</div>
+    <div class="section-head"><span>Historique des contrôles</span></div>
+    <div class="card">${(e.checks || []).length ? `<ol class="history">${[...e.checks].reverse().map(c => `<li class="${c.ok ? 'h-approve' : 'h-refuse'}"><span><b>${esc(EQ_REQ[c.req]?.[0] || 'Contrôle')} · ${c.ok ? 'conforme' : 'non conforme'}</b> <span class="muted">par ${esc(personFull(c.by, c.byName || '—'))}</span>${c.note ? `<q>${esc(c.note)}</q>` : ''}</span><small>${dateFR(c.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de contrôle.</p>'}</div>
+    ${isMine(e) || cloud.isAdmin() ? `<button class="btn danger block" id="q-del" style="margin-top:16px">${ic('trash')} Supprimer</button>` : ''}`;
+  bindFields($('#q-f'), e, fl => fl ? save.flush() : save());
+  $('#q-thumbs').innerHTML = await thumbsHTML(e.photos);
+  await bindPlace('q', e, plan, { color: st.c, label: 'EQ', onChange: fl => fl ? save.flush() : save() });
+  $('#q-sub')?.addEventListener('change', ev => { e.sub = ev.target.value; save.flush(); });
+  $('#q-subo')?.addEventListener('input', ev => { e.subOther = ev.target.value; save(); });
+  $('#q-co').onchange = ev => { e.subId = ev.target.value || null; save.flush(); };
+  $('#q-photo').onchange = async ev => { toast('Compression…'); e.photos = [...(e.photos || []), ...photoBy(e, await addPhotos(ev.target.files))]; save.flush(); $('#q-thumbs').innerHTML = await thumbsHTML(e.photos); ev.target.value = ''; };
+  view.addEventListener('change', ev => { const n = ev.target.dataset.enext; if (n) { e.next = { ...e.next, [n]: ev.target.value || null }; save.flush(); } });
+  view.addEventListener('click', async ev => {
+    const sg = ev.target.closest('[data-eseg] [data-v]');
+    if (sg) { const k = sg.closest('[data-eseg]').dataset.eseg, v = sg.dataset.v; e[k] = v === 'true' ? true : v === 'false' ? false : v; sg.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === sg)); save.flush(); return; }
+    const ct = ev.target.closest('[data-ecat]');
+    if (ct) { e.cat = ct.dataset.ecat; e.sub = EQ_CATS[e.cat].sub[0] || ''; save.flush(); render(); return; }
+    const rq = ev.target.closest('[data-ereq]');
+    if (rq) { const r = rq.dataset.ereq; e.reqs = r === 'none' ? [] : eqReqs(e).includes(r) ? eqReqs(e).filter(x => x !== r) : [...eqReqs(e), r]; save.flush(); render(); return; }
+    const ph = ev.target.closest('[data-photo]');
+    if (ph) photoViewer(ph.dataset.photo, async () => { e.photos = e.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#q-thumbs').innerHTML = await thumbsHTML(e.photos); }, null);
+    if (ev.target.closest('#q-ko')) { e.outOfService = !e.outOfService; save.flush(); toast(e.outOfService ? 'Équipement mis hors service' : 'Équipement remis en service'); render(); }
+    if (ev.target.closest('#q-check')) {
+      save.flush();
+      const reqs = eqReqs(e); let req = reqs.find(r => e.next?.[r] === eqNext(e)) || reqs[0], ok = true;
+      const nextOf = (r, d) => addMonths(d, e.cat === 'plant' && r === 'ii' ? 3 : EQ_REQ[r][1]);
+      openSheet(`<h3>Contrôle · ${esc(e.name || e.sub || 'équipement')}</h3>
+        <label class="f" style="margin-top:0">Quel contrôle ?</label><div class="chips-wrap" id="qc-q">${reqs.map(r => `<button type="button" class="pchip ${r === req ? 'on' : ''}" data-r="${r}">${esc(EQ_REQ[r][0])}</button>`).join('')}</div>
+        <label class="f">Date</label><input class="in" type="date" id="qc-d" value="${todayISO()}">
+        <label class="f">Résultat</label><div class="seg yn" id="qc-r"><button type="button" data-v="1" class="on">Conforme</button><button type="button" data-v="0">Non conforme</button></div>
+        <label class="f">Prochain contrôle avant</label><input class="in" type="date" id="qc-n" value="${nextOf(req, todayISO())}">
+        <label class="f">Remarque</label><textarea class="in" id="qc-t" rows="2" placeholder="ex. pression OK, scellé présent"></textarea>
+        <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="qc-ok">Enregistrer le contrôle</button><button class="btn block" data-close>Annuler</button></div>`,
+      (el, close) => {
+        const upd = () => { el.querySelector('#qc-n').value = nextOf(req, el.querySelector('#qc-d').value || todayISO()); };
+        el.querySelector('#qc-q').onclick = x => { const b = x.target.closest('[data-r]'); if (!b) return; req = b.dataset.r; el.querySelectorAll('#qc-q button').forEach(z => z.classList.toggle('on', z === b)); upd(); };
+        el.querySelector('#qc-d').onchange = upd;
+        el.querySelector('#qc-r').onclick = x => { const b = x.target.closest('[data-v]'); if (!b) return; ok = b.dataset.v === '1'; el.querySelectorAll('#qc-r button').forEach(z => z.classList.toggle('on', z === b)); };
+        el.querySelector('#qc-ok').onclick = async () => {
+          const date = el.querySelector('#qc-d').value || todayISO(), next = el.querySelector('#qc-n').value || null;
+          e.checks = [...(e.checks || []), { req, date, ok, next, note: el.querySelector('#qc-t').value.trim(), by: cloud.uid(), byName: cloud.enabled ? cloud.myName() : '' }];
+          e.last = { ...e.last, [req]: date }; e.next = { ...e.next, [req]: next }; if (!ok) e.outOfService = true;
+          await db.put('equipment', e); close(); toast(ok ? 'Contrôle enregistré' : 'Non conforme : équipement mis hors service'); render();
+        };
+      });
+    }
+    if (ev.target.closest('#q-del') && await confirmBox('Supprimer cet équipement ?', '', 'Supprimer')) { await db.remove('equipment', e.id); location.replace('#/equipment'); }
+  });
+}
+const eqF = { st: '', cat: '', sub: '' };
+async function vEquipList() {
+  setTop({ title: 'Équipement QHSE', sub: PROJECT?.name || '' });
+  await loadDir();
+  const { subs, subList } = await maps();
+  const all = (await pAll('equipment')).map(eqNorm).sort((a, b) => (eqNext(a) || '9').localeCompare(eqNext(b) || '9'));
+  const n = k => all.filter(e => eqState(e) === k).length;
+  const draw = () => {
+    const list = all.filter(e => (!eqF.st || eqState(e) === eqF.st) && (!eqF.cat || e.cat === eqF.cat) && (!eqF.sub || e.subId === eqF.sub));
+    view.querySelectorAll('[data-qst]').forEach(a => a.classList.toggle('sel', a.dataset.qst === eqF.st && !!eqF.st));
+    $('#qbody').innerHTML = `<div class="inc-cards">${list.map(e => { const S = EQ_ST[eqState(e)]; return `<a class="card link inc-card" href="#/equip/${e.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
+        <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${eqNext(e) ? 'avant le ' + dateFR(eqNext(e)) : ''}</span></div>
+        <div class="act-title">${esc(e.name || e.sub || e.subOther || EQ_CATS[e.cat]?.l)}</div>
+        <div class="muted small act-meta"><span class="ellip">${esc([eqType(e), e.serial ? 'N° ' + e.serial : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '))}</span>${subs[e.subId] ? subChip(subs[e.subId]) : ''}</div></a>`; }).join('') || '<div class="empty">Aucun équipement pour ce filtre.</div>'}</div>
+      ${list.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>ID</th><th>Statut</th><th>Type</th><th>N° de série</th><th>Lieu</th><th>Exigences</th><th>Dernier contrôle</th><th>Prochain avant</th><th>Arrivée</th><th>Responsable</th><th>Entreprise</th></tr></thead><tbody>
+        ${list.map(e => { const S = EQ_ST[eqState(e)]; return `<tr data-href="#/equip/${e.id}"><td><a href="#/equip/${e.id}">${eqRef(e)}</a></td><td><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span></td><td>${esc(eqType(e))}</td><td>${esc(e.serial || '')}</td><td>${esc(e.zone || '')}</td>
+          <td>${esc(eqReqs(e).map(r => EQ_REQ[r][0]).join(', ') || 'Nothing required')}</td><td>${eqLast(e) ? dateFR(eqLast(e)) : ''}</td><td>${eqNext(e) ? dateFR(eqNext(e)) : ''}</td><td>${e.arrival ? dateFR(e.arrival) : ''}</td><td>${esc(e.responsible || '')}</td><td>${esc(subs[e.subId]?.name || 'JDN-Besix')}</td></tr>`; }).join('')}</tbody></table></div>` : ''}`;
+    view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = x => { if (!x.target.closest('a')) location.hash = r.dataset.href; });
+  };
+  view.innerHTML = `<button class="btn primary big mod-new" id="q-new">${ic('plus')} Ajouter un équipement</button>
+    <div class="glance ev-glance"><a data-qst="overdue" class="${n('overdue') ? 'is-late' : ''}"><b>${n('overdue')}</b><span>En retard</span></a><a data-qst="due"><b>${n('due')}</b><span>À faire bientôt</span></a><a data-qst="out"><b>${n('out')}</b><span>Hors service</span></a></div>
+    <div class="btns" style="margin:0 0 12px"><select class="in" id="q-fcat"><option value="">Tous les types</option>${Object.entries(EQ_CATS).map(([k, c]) => `<option value="${k}" ${eqF.cat === k ? 'selected' : ''}>${esc(c.l)}</option>`).join('')}</select>
+      <select class="in" id="q-fsub"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${eqF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+    <div id="qbody"></div>`;
+  draw();
+  $('#q-new').onclick = () => newEquip();
+  $('#q-fcat').onchange = x => { eqF.cat = x.target.value; draw(); };
+  $('#q-fsub').onchange = x => { eqF.sub = x.target.value; draw(); };
+  view.querySelectorAll('[data-qst]').forEach(a => a.onclick = () => { eqF.st = eqF.st === a.dataset.qst ? '' : a.dataset.qst; draw(); });
+}
+
 // ---------- carte / plan ----------
 const mapF = { view: 'audits', period: 30, sub: '' };
 async function vMap(q) {
@@ -5356,8 +5505,8 @@ const routes = [
   [/^\/levels$/, vLevels, 'home'],
   [/^\/observations$/, vObservations, 'obs'],
   [/^\/incidents$/, vIncidents, 'inc'],
-  [/^\/equipment$/, () => vRegList('equipment'), 'equip'],
-  [/^\/equip\/([^/]+)$/, id => vRegItem('equipment', id), 'equip'],
+  [/^\/equipment$/, vEquipList, 'equip'],
+  [/^\/equip\/([^/]+)$/, vEquip, 'equip'],
   [/^\/chemicals$/, () => vRegList('chemical'), 'chem'],
   [/^\/chem\/([^/]+)$/, id => vRegItem('chemical', id), 'chem'],
   [/^\/metrics$/, vMetrics, 'metrics'],
