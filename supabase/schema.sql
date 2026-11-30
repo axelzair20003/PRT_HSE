@@ -179,8 +179,8 @@ begin
     if new.kind = 'permit' and (coalesce(ns, 'draft') not in ('draft', 'pending') or coalesce(jsonb_array_length(new.data -> 'approvals'), 0) > 0 or coalesce(new.data ->> 'step', '0') <> '0') then
       raise exception 'not allowed: a permit starts as a draft or a request';
     end if;
-    if new.kind = 'rams' and coalesce(ns, 'draft') not in ('draft', 'submitted') then
-      raise exception 'not allowed: only the approver approves a RAMS';
+    if new.kind = 'rams' and (coalesce(ns, 'draft') not in ('draft', 'pending') or coalesce(jsonb_array_length(new.data -> 'approvals'), 0) > 0 or coalesce(new.data ->> 'step', '0') <> '0') then
+      raise exception 'not allowed: a RAMS starts as a draft or a request';
     end if;
     return new;
   end if;
@@ -196,7 +196,7 @@ begin
      and not ((old.data ->> 'stage') = 'investigation' and (new.data ->> 'stage') = 'review') then
     raise exception 'not allowed: only an admin validates or closes an incident';
   end if;
-  if new.kind = 'permit' and (ns is distinct from os or (new.data ->> 'step') is distinct from (old.data ->> 'step')
+  if new.kind in ('permit', 'rams') and (ns is distinct from os or (new.data ->> 'step') is distinct from (old.data ->> 'step')
      or (new.data ->> 'approver') is distinct from (old.data ->> 'approver') or (new.data -> 'approvals') is distinct from (old.data -> 'approvals')) then
     if not (
       -- l'approbateur de l'étape en cours : approuve (étape suivante, ou approuvé à la 4e) ou refuse
@@ -208,16 +208,10 @@ begin
       or (new.owner = auth.uid() and os in ('draft', 'pending') and ns = 'cancelled')
       or (new.owner = auth.uid() and os = 'approved' and ns = 'closed' and (new.data -> 'approvals') = (old.data -> 'approvals'))
     ) then
-      raise exception 'not allowed: permit approval step';
+      raise exception 'not allowed: approval step';
     end if;
   end if;
   if new.kind = 'rams' then
-    if ns is distinct from os or (new.data ->> 'approver') is distinct from (old.data ->> 'approver') or (new.data -> 'approval') is distinct from (old.data -> 'approval') then
-      if not (((old.data ->> 'approver') = me and os = 'submitted' and ns in ('approved', 'refused'))
-         or (new.owner = auth.uid() and os in ('draft', 'refused') and ns in ('draft', 'submitted'))) then
-        raise exception 'not allowed: RAMS approval';
-      end if;
-    end if;
     -- superviseur / EHS lead : seulement les signatures des ouvriers
     if new.owner <> auth.uid() and (old.data ->> 'approver') is distinct from me
        and (new.data - 'signatures' - 'photoBy' - 'participants' - 'editors' - 'updatedAt') is distinct from (old.data - 'signatures' - 'photoBy' - 'participants' - 'editors' - 'updatedAt') then

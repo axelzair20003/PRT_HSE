@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.8.0';
+export const APP_VERSION = '4.8.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -2993,7 +2993,7 @@ const pStatusChip = st => `<span class="stage-chip" style="--sc:${PSTATUS[st]?.c
 const RAMS_DOC_TYPES = ['Method Statement + Risk Assessment', 'Risk Assessment', 'Method Statement', 'Task Specific RA'];
 const RAMS_HRA = ['Work at height', 'Lifting operations', 'Excavation', 'Hot works', 'Confined space', 'Electrical works', 'Demolition', 'Work near live services', 'Plant and vehicle movement', 'Scaffolding', 'Roof work'];
 const RAMS_PPE = ['Helmet', 'Safety shoes', 'High-vis clothing', 'Gloves', 'Safety glasses', 'Hearing protection', 'Harness', 'Dust mask FFP2/FFP3', 'Face shield'];
-const RSTATUS = { draft: { fr: 'Brouillon', c: '#9AA6B8', fg: '#fff' }, submitted: { fr: 'À approuver', c: '#F5B400', fg: '#1A1A1A' }, approved: { fr: 'Approuvée', c: '#2E7D32', fg: '#fff' }, refused: { fr: 'Refusée', c: '#C62828', fg: '#fff' }, expired: { fr: 'Expirée', c: '#7A1010', fg: '#fff' } };
+const RSTATUS = { draft: { fr: 'Brouillon', c: '#9AA6B8', fg: '#fff' }, pending: { fr: 'En approbation', c: '#F5B400', fg: '#1A1A1A' }, approved: { fr: 'Approuvée', c: '#2E7D32', fg: '#fff' }, refused: { fr: 'Refusée', c: '#C62828', fg: '#fff' }, expired: { fr: 'Expirée', c: '#7A1010', fg: '#fff' } };
 const ramsState = r => r.status === 'approved' && r.validUntil && r.validUntil < todayISO() ? 'expired' : (r.status || 'draft');
 const rStatusChip = r => { const s = ramsState(r); return `<span class="stage-chip" style="--sc:${RSTATUS[s]?.c};--sf:${RSTATUS[s]?.fg}">${RSTATUS[s]?.fr || s}</span>`; };
 // méthode Kinney & Wiruth : R = P × E × S
@@ -3216,7 +3216,7 @@ async function vPermits() {
 async function newRams() {
   const start = todayISO(), until = new Date(Date.now() + 90 * 864e5).toLocaleDateString('sv-SE');
   const r = await db.put('rams', {
-    ref: '', name: '', owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, status: 'draft', approver: null, docType: RAMS_DOC_TYPES[0], subId: null, company: '',
+    ref: '', name: '', owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, status: 'draft', step: 0, approver: null, approvals: [], docType: RAMS_DOC_TYPES[0], subId: null, company: '',
     description: '', link: '', folderLink: '', startDate: start, validUntil: until, preparedBy: cloud.enabled ? cloud.myName() : '', supervisor: null, ehsLead: null, contractorEhs: '',
     chemicals: '', hra: [], permits: [], areas: '', equipment: '', ppe: [], training: '', risks: [], signatures: [], photos: [],
   });
@@ -3231,8 +3231,8 @@ async function vRams(id) {
   const { subs, subList } = await maps();
   const st = ramsState(r), admin = cloud.isAdmin() && cloud.enabled;
   const owner = !teamOn() || !r.owner || r.owner === cloud.uid();
-  const edit = (r.status === 'draft' || r.status === 'refused') && (owner || admin);
-  const myTurn = r.status === 'submitted' && (r.approver === cloud.uid() || admin);
+  const edit = r.status === 'draft' && (owner || admin);
+  const myTurn = r.status === 'pending' && (r.approver === cloud.uid() || admin);
   const canSign = st === 'approved' && (owner || admin || (teamOn() && r.supervisor === cloud.uid()));
   if (ramsTab.id !== id) { ramsTab.id = id; ramsTab.tab = edit ? 'sheet' : 'sum'; }
   setTop({ title: r.ref ? `RAMS ${r.ref}` : 'Nouvelle RAMS', sub: r.name || '', back: '#/rams' });
@@ -3244,11 +3244,13 @@ async function vRams(id) {
     <div class="row wrap" style="gap:8px">${rStatusChip(r)}<span class="stage-chip draft">${esc(r.docType || 'RAMS')}</span><span class="grow"></span><span class="muted small">${r.validUntil ? 'valable jusqu’au ' + dateFR(r.validUntil) : ''}</span></div>
     <div class="act-head-title">${esc(r.name || 'RAMS à compléter')}</div>
     <div class="muted small">${esc([r.ref ? 'N° ' + r.ref : '', comp, r.areas].filter(Boolean).join(' · '))}</div>
-    ${r.status === 'refused' ? `<div class="flow-refused">${ic('x', 18)}<span><b>Refusée par ${esc(personFull(r.refusal?.by))}</b><small>${esc(r.refusal?.note || '')}</small></span></div>` : ''}
+    ${permitStepper(r)}
+    ${r.status === 'refused' ? `<div class="flow-refused">${ic('x', 18)}<span><b>Refusée par ${esc(personFull(r.refusal?.by))} · étape ${(r.refusal?.step ?? 0) + 1} (${esc(PERMIT_STEPS[r.refusal?.step ?? 0].l)})</b><small>${esc(r.refusal?.note || '')}</small></span></div>` : ''}
     ${st === 'expired' ? `<div class="flow-refused">${ic('clock', 18)}<span><b>RAMS expirée</b><small>Renouvellement tous les 90 jours : faites approuver une nouvelle version.</small></span></div>` : ''}
-    <div class="flow-btns">${r.status === 'draft' || r.status === 'refused' ? (owner || admin ? `<button class="btn primary block" data-rgo="submit">${ic('check', 18)} ${r.status === 'refused' ? 'Corriger et renvoyer' : 'Envoyer pour approbation'}</button>` : '')
+    <div class="flow-btns">${r.status === 'draft' ? (owner || admin ? `<button class="btn primary block" data-rgo="submit">${ic('check', 18)} Envoyer pour approbation</button>` : '')
+      : r.status === 'refused' ? (owner ? `<button class="btn primary block" data-rgo="redo">${ic('edit', 18)} Refaire une demande</button>` : '')
       : myTurn ? `<div class="flow-2"><button class="btn danger" data-rgo="refuse">${ic('x', 18)} Refuser</button><button class="btn primary" data-rgo="approve">${ic('check', 18)} Approuver</button></div>`
-      : r.status === 'submitted' ? `<p class="flow-wait">${ic('clock', 18)}<span>En attente d’approbation par <b>${esc(personFull(r.approver, '—'))}</b></span></p>`
+      : r.status === 'pending' ? `<p class="flow-wait">${ic('clock', 18)}<span>En attente de <b>${esc(personFull(r.approver, '—'))}</b> · étape ${(r.step || 0) + 1} / 4</span></p>`
       : st === 'expired' && (owner || admin) ? `<button class="btn block" data-rgo="renew">Renouveler (nouvelle version à approuver)</button>` : ''}</div></div>`;
   const tabs = [['sum', 'Résumé'], ['sheet', 'Fiche'], ['risk', `Risques${(r.risks || []).length ? ' · ' + r.risks.length : ''}`], ['sign', `Signatures${(r.signatures || []).length ? ' · ' + r.signatures.length : ''}`]];
   const sum = `<div class="section-head"><span>En bref</span></div>
@@ -3334,23 +3336,31 @@ async function ramsGo(r, op) {
     const miss = [...req.filter(([k]) => isEmpty(r[k])).map(([, l]) => l), !(r.hra || []).length && 'activités à haut risque', !(r.risks || []).length && 'au moins un risque'].filter(Boolean);
     if (miss.length) { toast('À compléter : ' + miss.join(', '), 4500); return; }
     if (!teamOn()) { r.status = 'approved'; await db.put('rams', r); render(); return; }
-    return personSheet({ title: 'Qui approuve la RAMS ?', hint: 'Une personne au-dessus de vous (HSE Manager, CM…).', above: r.owner || cloud.uid(),
-      onPick: async id => { if (!id) return; r.status = 'submitted'; r.approver = id; r.refusal = null; r.submittedAt = new Date().toISOString(); await db.put('rams', r); toast(`Envoyée à ${personFull(id)}`); render(); } });
+    return stepPicker(0, r.owner || cloud.uid(), async id => { if (!id) return; r.status = 'pending'; r.step = 0; r.approver = id; r.approvals = []; r.refusal = null; r.submittedAt = new Date().toISOString(); await db.put('rams', r); toast(`Envoyée à ${personFull(id)} pour approbation`); render(); });
   }
-  if (op === 'approve') { r.status = 'approved'; r.approval = { by: cloud.uid(), at: new Date().toISOString() }; r.approver = null; await db.put('rams', r); toast('RAMS approuvée'); render(); return; }
+  if (op === 'approve') {
+    const done = async next => {
+      r.approvals = [...(r.approvals || []).filter(a => a.step !== r.step), { step: r.step, by: cloud.uid(), at: new Date().toISOString() }];
+      if (next) { r.step += 1; r.approver = next; toast(`Approuvée · envoyée à ${personFull(next)} (étape ${r.step + 1})`); }
+      else { r.status = 'approved'; r.approver = null; r.approval = { by: cloud.uid(), at: new Date().toISOString() }; toast('RAMS approuvée'); }
+      await db.put('rams', r); render();
+    };
+    if ((r.step || 0) >= PERMIT_STEPS.length - 1) return done(null);
+    return stepPicker((r.step || 0) + 1, r.owner, id => id && done(id));
+  }
   if (op === 'refuse') {
-    openSheet(`<h3>Refuser la RAMS</h3><p class="muted">L’auteur verra votre raison, corrigera et renverra.</p><textarea class="in" id="rr-note" rows="3"></textarea>
+    openSheet(`<h3>Refuser la RAMS</h3><p class="muted">L’auteur verra votre raison. La RAMS refusée est terminée : il pourra refaire une demande.</p><textarea class="in" id="rr-note" rows="3"></textarea>
       <div style="display:grid;gap:10px;margin-top:12px"><button class="btn danger block" id="rr-go">Refuser</button><button class="btn block" data-close>Annuler</button></div>`,
     (el, close) => el.querySelector('#rr-go').onclick = async () => {
       const note = el.querySelector('#rr-note').value.trim(); if (!note) { toast('Indiquez la raison'); return; }
-      close(); r.status = 'refused'; r.refusal = { by: cloud.uid(), note, at: new Date().toISOString() }; r.approver = null; await db.put('rams', r); toast('RAMS refusée'); render();
+      close(); r.status = 'refused'; r.refusal = { by: cloud.uid(), note, at: new Date().toISOString(), step: r.step || 0 }; r.approver = null; await db.put('rams', r); toast('RAMS refusée'); render();
     });
     return;
   }
-  if (op === 'renew') {
-    const { id, status, approver, approval, refusal, signatures, submittedAt, createdAt, updatedAt, participants, editors, ...rest } = r;
-    const n = await db.put('rams', { ...rest, status: 'draft', signatures: [], startDate: todayISO(), validUntil: new Date(Date.now() + 90 * 864e5).toLocaleDateString('sv-SE'), previous: r.id, owner: cloud.uid() });
-    location.hash = '#/rams/' + n.id;
+  if (op === 'renew' || op === 'redo') {
+    const { id, status, step, approver, approvals, approval, refusal, signatures, submittedAt, createdAt, updatedAt, participants, editors, ...rest } = r;
+    const n = await db.put('rams', { ...rest, status: 'draft', step: 0, approver: null, approvals: [], signatures: [], ...(op === 'renew' ? { startDate: todayISO(), validUntil: new Date(Date.now() + 90 * 864e5).toLocaleDateString('sv-SE'), previous: r.id } : { redoOf: r.id }), owner: cloud.uid() });
+    toast(op === 'redo' ? 'Nouvelle demande créée à partir de la RAMS refusée' : 'Nouvelle version à faire approuver'); location.hash = '#/rams/' + n.id;
   }
 }
 /** Signature d'un ouvrier (nom, badge, signature au doigt) sur le téléphone du conducteur — sans compte */
@@ -3388,7 +3398,7 @@ async function vRamsList() {
   await loadDir();
   const { subs } = await maps();
   const all = (await pAll('rams')).filter(r => r.status !== 'draft' || isMine(r)).sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
-  const F = { valid: ['Approuvées', r => ramsState(r) === 'approved'], todo: ['À approuver', r => r.status === 'submitted'], draft: ['Brouillons / refusées', r => r.status === 'draft' || r.status === 'refused'], expired: ['Expirées', r => ramsState(r) === 'expired'] };
+  const F = { valid: ['Approuvées', r => ramsState(r) === 'approved'], todo: ['En approbation', r => r.status === 'pending'], draft: ['Brouillons / refusées', r => r.status === 'draft' || r.status === 'refused'], expired: ['Expirées', r => ramsState(r) === 'expired'] };
   const card = r => `<a class="card link inc-card" href="#/rams/${r.id}">
     <div class="row" style="gap:8px">${rStatusChip(r)}<span class="grow"></span><span class="muted small">${r.validUntil ? 'jusqu’au ' + dateFR(r.validUntil) : ''}</span></div>
     <div class="act-title">${esc(r.name || 'RAMS à compléter')}</div>
@@ -3409,7 +3419,8 @@ async function homePermits(subs) {
   const perms = (await pAll('permits')).filter(p => !p.deleted), rams = (await pAll('rams')).filter(r => !r.deleted);
   const items = [
     ...perms.filter(p => p.status === 'pending' && p.approver === u).map(p => ({ href: '#/permit/' + p.id, t: `${PERMIT_TYPES[p.type]?.l} · ${p.description || p.ref}`, s: `Permis à approuver · étape ${p.step + 1}/4 · ${dateFR(p.startDate)}`, c: '#F5B400', icon: 'permit' })),
-    ...rams.filter(r => r.status === 'submitted' && (r.approver === u || (admin && !r.approver))).map(r => ({ href: '#/rams/' + r.id, t: `RAMS ${r.ref} · ${r.name}`, s: 'RAMS à approuver', c: '#F5B400', icon: 'rams' })),
+    ...rams.filter(r => r.status === 'pending' && r.approver === u).map(r => ({ href: '#/rams/' + r.id, t: `RAMS ${r.ref} · ${r.name}`, s: `RAMS à approuver · étape ${(r.step || 0) + 1}/4`, c: '#F5B400', icon: 'rams' })),
+    ...rams.filter(r => r.owner === u && r.status === 'refused' && (Date.now() - new Date(r.refusal?.at || 0)) < 7 * 864e5).map(r => ({ href: '#/rams/' + r.id, t: `RAMS ${r.ref} refusée`, s: r.refusal?.note || '', c: '#C62828', icon: 'x', bad: true })),
     ...perms.filter(p => p.owner === u && p.status === 'refused' && (Date.now() - new Date(p.refusal?.at || 0)) < 7 * 864e5).map(p => ({ href: '#/permit/' + p.id, t: `${PERMIT_TYPES[p.type]?.l} refusé`, s: p.refusal?.note || '', c: '#C62828', icon: 'x', bad: true })),
     ...perms.filter(p => p.owner === u && p.status === 'approved' && p.endDate >= todayISO()).map(p => ({ href: '#/permit/' + p.id, t: `${PERMIT_TYPES[p.type]?.l} approuvé`, s: `${p.description || p.ref} · ${dateFR(p.startDate)}`, c: '#2E7D32', icon: 'check' })),
   ];
