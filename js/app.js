@@ -5003,6 +5003,7 @@ async function vCompanies() {
 }
 
 // ---------- réglages ----------
+const PUSH_READY = false; // passe à true quand la fonction « notify » est déployée
 /** Réglages : notifications sur ce téléphone (Web Push) */
 async function pushCard() {
   const box = $('#push-card'); if (!box) return;
@@ -5027,7 +5028,7 @@ async function vSettings() {
   try { const e = await navigator.storage?.estimate?.(); if (e) est = `${(e.usage / 1048576).toFixed(1)} Mo utilisés`; } catch { /* ignore */ }
   const persisted = await navigator.storage?.persisted?.().catch(() => false);
   view.innerHTML = `
-    ${cloud.enabled ? '<div class="section-head"><span>Notifications</span></div><div class="card" id="push-card"></div>' : ''}
+    ${cloud.enabled && PUSH_READY ? '<div class="section-head"><span>Notifications</span></div><div class="card" id="push-card"></div>' : ''}
     ${cloud.enabled ? `<div class="card row member">
       <span class="avatar">${esc((cloud.myName() || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase())}</span>
       <div class="grow"><b>${esc(cloud.myName())}</b> ${cloud.isAdmin() ? '<span class="chip role">Admin</span>' : '<span class="chip role insp">Inspecteur</span>'}
