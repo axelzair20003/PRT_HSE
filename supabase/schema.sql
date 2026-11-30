@@ -58,7 +58,7 @@ create table if not exists public.docs (
 );
 alter table public.docs add column if not exists project text;
 alter table public.docs drop constraint if exists docs_kind_check;
-alter table public.docs add constraint docs_kind_check check (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'sub', 'plan', 'project', 'summary'));
+alter table public.docs add constraint docs_kind_check check (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'sub', 'plan', 'project', 'summary'));
 create index if not exists docs_updated_idx on public.docs (updated_at);
 create index if not exists docs_owner_idx on public.docs (owner);
 
@@ -135,10 +135,10 @@ create policy "docs: lecture" on public.docs
   for select to authenticated using (
     (select app_private.is_active()) and (
       kind = 'sub' or owner = (select auth.uid()) or (select app_private.is_admin())
-      or (kind in ('plan', 'project', 'event', 'equipment', 'chemical') and app_private.can_project(project))
+      or (kind in ('plan', 'project', 'event', 'equipment', 'chemical', 'metric') and app_private.can_project(project))
       or (kind = 'summary' and (select app_private.has_perm('team')) and app_private.can_project(project))
       or (kind = 'action' and (select app_private.has_perm('teamActions')) and app_private.can_project(project))
-      or (kind in ('action', 'incident', 'permit', 'rams') and (data -> 'participants') ? (select auth.uid())::text and app_private.can_project(project))
+      or (kind in ('action', 'incident', 'permit', 'rams', 'metric') and (data -> 'participants') ? (select auth.uid())::text and app_private.can_project(project))
       or (kind = 'rams' and (data ->> 'status') = 'approved' and app_private.can_project(project))
     )
   );
@@ -146,24 +146,25 @@ create policy "docs: lecture" on public.docs
 drop policy if exists "docs: création" on public.docs;
 create policy "docs: création" on public.docs
   for insert to authenticated with check (
-    (select app_private.is_active()) and ((kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'sub', 'summary') and owner = (select auth.uid()) and app_private.can_project(project)) or (select app_private.is_admin()))
+    (select app_private.is_active()) and ((kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'sub', 'summary') and owner = (select auth.uid()) and app_private.can_project(project)) or (select app_private.is_admin()))
   );
 
 drop policy if exists "docs: modification" on public.docs;
 create policy "docs: modification" on public.docs
   for update to authenticated
   using ((select app_private.is_active()) and (
-    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'sub', 'summary') and owner = (select auth.uid()))
+    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'sub', 'summary') and owner = (select auth.uid()))
     or (select app_private.is_admin())
     or (kind in ('equipment', 'chemical') and app_private.can_project(project))
     or (kind = 'action' and ((data ->> 'assignee') = (select auth.uid())::text or (data ->> 'verifier') = (select auth.uid())::text) and app_private.can_project(project))
     or (kind in ('incident', 'rams') and (data -> 'editors') ? (select auth.uid())::text and app_private.can_project(project))
-    or (kind in ('permit', 'rams') and (data ->> 'approver') = (select auth.uid())::text and app_private.can_project(project))))
+    or (kind in ('permit', 'rams') and (data ->> 'approver') = (select auth.uid())::text and app_private.can_project(project))
+    or (kind = 'metric' and (data ->> 'validator') = (select auth.uid())::text and app_private.can_project(project))))
   with check ((select app_private.is_active()) and (
-    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'sub', 'summary') and owner = (select auth.uid()) and app_private.can_project(project))
+    (kind in ('inspection', 'action', 'observation', 'incident', 'permit', 'rams', 'event', 'equipment', 'chemical', 'metric', 'sub', 'summary') and owner = (select auth.uid()) and app_private.can_project(project))
     or (select app_private.is_admin())
     or (kind in ('equipment', 'chemical') and app_private.can_project(project))
-    or (kind in ('action', 'incident', 'permit', 'rams') and (data -> 'participants') ? (select auth.uid())::text and app_private.can_project(project))));
+    or (kind in ('action', 'incident', 'permit', 'rams', 'metric') and (data -> 'participants') ? (select auth.uid())::text and app_private.can_project(project))));
 
 -- pas de suppression physique : l'app marque deleted = true
 
@@ -183,6 +184,9 @@ begin
     end if;
     if new.kind = 'rams' and (coalesce(ns, 'draft') not in ('draft', 'pending') or coalesce(jsonb_array_length(new.data -> 'approvals'), 0) > 0 or coalesce(new.data ->> 'step', '0') <> '0') then
       raise exception 'not allowed: a RAMS starts as a draft or a request';
+    end if;
+    if new.kind = 'metric' and coalesce(ns, 'draft') not in ('draft', 'submitted') then
+      raise exception 'not allowed: metrics start as a draft';
     end if;
     return new;
   end if;
@@ -218,6 +222,19 @@ begin
     if new.owner <> auth.uid() and (old.data ->> 'approver') is distinct from me
        and (new.data - 'signatures' - 'photoBy' - 'participants' - 'editors' - 'updatedAt') is distinct from (old.data - 'signatures' - 'photoBy' - 'participants' - 'editors' - 'updatedAt') then
       raise exception 'not allowed: only worker signatures can be added';
+    end if;
+  end if;
+  if new.kind = 'metric' then
+    -- metrics HSE : validées uniquement par le validateur choisi (pas par le déclarant) ; une fois validées, seul l'admin rouvre
+    if os = 'validated' then
+      raise exception 'not allowed: validated metrics are locked';
+    end if;
+    if ns = 'validated' and not (os = 'submitted' and (old.data ->> 'validator') = me and new.owner <> auth.uid()) then
+      raise exception 'not allowed: only the validator validates';
+    end if;
+    if new.owner <> auth.uid() and not (os = 'submitted' and ns in ('validated', 'returned')
+       and (new.data - 'status' - 'validation' - 'returned' - 'log' - 'participants' - 'updatedAt') = (old.data - 'status' - 'validation' - 'returned' - 'log' - 'participants' - 'updatedAt')) then
+      raise exception 'not allowed: the validator only validates or returns';
     end if;
   end if;
   return new;
@@ -287,7 +304,7 @@ drop policy if exists "photos: registres" on storage.objects;
 create policy "photos: registres" on storage.objects for select
   using (bucket_id = 'photos' and app_private.is_active() and exists (
     select 1 from public.docs d
-    where d.kind in ('equipment', 'chemical') and not d.deleted and app_private.can_project(d.project)
+    where d.kind in ('equipment', 'chemical', 'metric') and not d.deleted and app_private.can_project(d.project)
       and (d.data -> 'photos') ? storage.filename(name)
       and (d.owner::text = (storage.foldername(name))[1] or (d.data -> 'photoBy' ->> storage.filename(name)) = (storage.foldername(name))[1])));
 

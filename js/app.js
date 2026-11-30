@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.10.0';
+export const APP_VERSION = '4.11.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -849,6 +849,7 @@ async function vHome() {
     ${resume}
     ${await homeIncidents(subs)}
     ${await homePermits(subs)}
+    ${await homeMetrics()}
     ${registerGrid()}
     ${insps.length ? pulseCard(insps, month, avgPct, late.length, openActs) : ''}
     ${teamCard}
@@ -1877,6 +1878,9 @@ async function exportPowerBI() {
     description: x.description || '', rams: x.ramsId || '', refus: x.refusal?.note || '', refuse_par: x.refusal ? personFull(x.refusal.by, '') : '', approuve_le: x.approvedAt ? D(x.approvedAt.slice(0, 10)) : null }));
   const evRows = (admin ? await db.all('events') : await pAll('events')).filter(x => !x.deleted).map(x => ({ date: D(x.date), heure: x.time || '', type: EVENT_TYPES[x.type]?.l || x.type, sujet: x.title || '',
     anime_par: x.presenter || '', duree_min: x.duration ?? null, participants: (x.attendees || []).length || x.headcount || 0, signatures: (x.attendees || []).length, entreprises: (x.subIds || []).map(id => subs[id]?.name).filter(Boolean).join(', '), zone: x.zone || '' }));
+  const meRows = (await pAll('metrics')).filter(x => !x.deleted).map(x => ({ metric_id: metRef(x), annee: +x.year || null, mois: +x.month || null, etape: MET_ST[x.status]?.fr || '', perimetre: x.scope === 'office' ? 'Bureau' : 'Chantier', bureau: x.office || '', pays: x.country || '',
+    declare_par: x.reporterName || '', activites: x.active === false ? 'Non' : 'Oui', ...Object.fromEntries(MET_CATS.flatMap(([k]) => [[`heures_${k}`, x.hours?.[k]?.h ?? null], [`personnes_${k}`, x.hours?.[k]?.n ?? null]])), heures_total: metHours(x), revue_mensuelle: x.perfReview === true ? 'Oui' : x.perfReview === false ? 'Non' : '' }));
+  if (meRows.length) add(meRows, 'Metrics HSE', { metric_id: 14 });
   const eqRows = (await pAll('equipment')).filter(x => !x.deleted).map(x => ({ equipement: x.name || '', type: EQUIP_TYPES[x.type]?.[0] || '', numero: x.serial || '', statut: EQUIP_ST[equipState(x)].fr, entreprise: subs[x.subId]?.name || '', zone: x.zone || '',
     dernier_controle: D(x.lastCheck), prochain_controle: D(x.nextCheck), periodicite_mois: x.period ?? null, controles: (x.checks || []).length }));
   if (eqRows.length) add(eqRows, 'Equipements', { equipement: 30, type: 22 });
@@ -3227,11 +3231,14 @@ async function newRams() {
   const r = await db.put('rams', {
     ref: '', name: '', owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, status: 'draft', step: 0, approver: null, approvals: [], docType: RAMS_DOC_TYPES[0], subId: null, company: '',
     description: '', link: '', folderLink: '', startDate: start, validUntil: until, preparedBy: cloud.enabled ? cloud.myName() : '', supervisor: null, ehsLead: null, contractorEhs: '',
-    chemicals: '', hra: [], permits: [], areas: '', equipment: '', ppe: [], training: '', risks: [], signatures: [], photos: [],
+    chemicals: '', hra: [], permits: [], areas: '', equipment: '', ppe: [], training: '', risks: [], signatures: [], photos: [], createdDate: start, packageLead: '', projectLeadPhone: '', ehsLeadPhone: '',
   });
   location.hash = '#/rams/' + r.id;
 }
 const ramsTab = { id: null, tab: 'sum' };
+// mesures de maîtrise : les 5 colonnes de la RAMS (hiérarchie des mesures)
+const R_MEAS = [['mElim', 'Élimination'], ['mSubst', 'Substitution'], ['mTech', 'Protections techniques'], ['mOrg', 'Mesures organisationnelles'], ['mPpe', 'EPI']];
+const measuresHTML = x => { const l = R_MEAS.filter(([k]) => x[k]).map(([k, n]) => `<li><b>${n} :</b> ${esc(x[k])}</li>`).join(''); return l || x.measures ? `<ul class="k-meas">${l}${x.measures ? `<li>${esc(x.measures)}</li>` : ''}</ul>` : ''; };
 const rCell = (p, e, s) => { const R = kinneyR(p, e, s), L = kinneyLevel(R); return `<span class="k-r" style="--kc:${L.c}" title="${esc(L.l)}">${R ? Math.round(R * 10) / 10 : '—'}</span>`; };
 async function vRams(id) {
   const r = await db.get('rams', id);
@@ -3271,16 +3278,17 @@ async function vRams(id) {
       <div class="kv"><span>Activités à haut risque</span><b>${esc((r.hra || []).join(', ') || '—')}</b></div>
       <div class="kv"><span>EPI</span><b>${esc((r.ppe || []).join(', ') || '—')}</b></div>
       <div class="kv"><span>Formations</span><b>${esc(r.training || '—')}</b></div>
-      <div class="kv"><span>Contacts</span><b>${esc([r.supervisor ? 'Superviseur : ' + personFull(r.supervisor) : '', r.ehsLead ? 'EHS Lead : ' + personFull(r.ehsLead) : '', r.contractorEhs ? 'EHS entreprise : ' + r.contractorEhs : ''].filter(Boolean).join(' · ') || '—')}</b></div>
+      <div class="kv"><span>Contacts</span><b>${esc([r.supervisor ? 'Superviseur : ' + personFull(r.supervisor) : '', r.ehsLead ? 'EHS Lead : ' + personFull(r.ehsLead) + (r.ehsLeadPhone ? ' (' + r.ehsLeadPhone + ')' : '') : '', r.packageLead ? 'Package lead : ' + r.packageLead : '', r.projectLeadPhone ? 'Project lead : ' + r.projectLeadPhone : '', r.contractorEhs ? 'EHS entreprise : ' + r.contractorEhs : ''].filter(Boolean).join(' · ') || '—')}</b></div>
       ${r.link && /^https:\/\//.test(r.link) ? `<a class="btn block" href="${esc(r.link)}" target="_blank" rel="noopener" style="margin-top:12px">${ic('file')} Ouvrir la RAMS complète</a>` : ''}
     </div>
     <div class="section-head"><span>Risques principaux</span><span class="muted small">risque résiduel</span></div>
-    ${top.slice(0, 5).map(x => `<div class="card k-card"><div class="row" style="gap:10px"><span class="grow"><b>${esc(x.hazard || x.task || '—')}</b><small class="muted" style="display:block">${esc(x.task || '')}</small></span>${rCell(x.p1, x.e1, x.s1)}</div>${x.measures ? `<p class="small" style="margin:8px 0 0">${esc(x.measures)}</p>` : ''}</div>`).join('') || '<div class="card muted small">Aucun risque saisi.</div>'}`;
+    ${top.slice(0, 5).map(x => `<div class="card k-card"><div class="row" style="gap:10px"><span class="grow"><b>${esc(x.hazard || x.task || '—')}</b><small class="muted" style="display:block">${esc(x.task || '')}</small></span>${rCell(x.p1, x.e1, x.s1)}</div>${measuresHTML(x)}</div>`).join('') || '<div class="card muted small">Aucun risque saisi.</div>'}`;
   const fSheet = [
     { k: 'ref', l: 'RAMS Number', t: 'text', req: 1 }, { k: 'name', l: 'RAMS Name', t: 'text', req: 1 }, { k: 'docType', l: 'Document type', t: 'sel', o: RAMS_DOC_TYPES, req: 1 },
-    { k: 'description', l: 'Work description', t: 'area', req: 1 }, { k: 'startDate', l: 'Start date', t: 'date', req: 1 }, { k: 'validUntil', l: 'Valid until (renouvellement 90 jours)', t: 'date', req: 1 },
+    { k: 'description', l: 'Work description', t: 'area', req: 1 }, { k: 'createdDate', l: 'Date de création', t: 'date' }, { k: 'startDate', l: 'Start date', t: 'date', req: 1 }, { k: 'validUntil', l: 'Valid until (renouvellement 90 jours)', t: 'date', req: 1 },
     { k: 'link', l: 'RAMS link (SharePoint)', t: 'text' }, { k: 'folderLink', l: 'Folder link', t: 'text' }, { k: 'preparedBy', l: 'Prepared by', t: 'text', req: 1 },
-    { k: 'contractorEhs', l: 'Contractor EHS (nom, téléphone)', t: 'text', req: 1 }, { k: 'areas', l: 'Areas', t: 'text', req: 1 },
+    { k: 'contractorEhs', l: 'Contractor EHS (nom, téléphone)', t: 'text', req: 1 }, { k: 'packageLead', l: 'Package lead (nom, téléphone)', t: 'text' },
+    { k: 'projectLeadPhone', l: 'Téléphone du project lead', t: 'text' }, { k: 'ehsLeadPhone', l: 'Téléphone de l’EHS Lead JDN-Besix', t: 'text' }, { k: 'areas', l: 'Areas', t: 'text', req: 1 },
     { k: 'hra', l: 'HRA — activités à haut risque', t: 'multi', o: RAMS_HRA, req: 1 }, { k: 'equipment', l: 'Matériel et équipements', t: 'area' }, { k: 'chemicals', l: 'Chemicals (COSHH)', t: 'text' },
     { k: 'ppe', l: 'EPI obligatoires', t: 'multi', o: RAMS_PPE }, { k: 'training', l: 'Formations requises', t: 'text' }];
   const sheet = `<div class="section-head"><span>Fiche (frontsheet)</span></div>
@@ -3298,11 +3306,12 @@ async function vRams(id) {
     ${!edit ? (r.risks || []).map((x, k) => `<div class="card k-card">
       <div class="row" style="gap:10px"><span class="grow"><small class="muted">${esc(x.task || 'Risque ' + (k + 1))}</small><b style="display:block">${esc(x.hazard || '—')}</b><small>${esc(x.risk || '')}</small></span></div>
       <div class="k-flow"><span><small>Initial</small>${rCell(x.p0, x.e0, x.s0)}</span>${ic('chevron', 16)}<span><small>Résiduel</small>${rCell(x.p1, x.e1, x.s1)}</span><span class="muted small grow">${kinneyLevel(kinneyR(x.p1, x.e1, x.s1)).l}</span></div>
-      ${x.measures ? `<p class="small" style="margin:8px 0 0"><b>Mesures :</b> ${esc(x.measures)}</p>` : ''}</div>`).join('') || '<div class="card muted small">Aucun risque saisi.</div>' : (r.risks || []).map((x, k) => `<div class="card k-card" data-rk="${k}">
+      ${measuresHTML(x)}</div>`).join('') || '<div class="card muted small">Aucun risque saisi.</div>' : (r.risks || []).map((x, k) => `<div class="card k-card" data-rk="${k}">
       <div class="row" style="gap:8px"><b class="grow">Risque ${k + 1}</b>${edit ? `<button class="icon-btn" data-rdel="${k}" aria-label="Supprimer">${ic('trash', 18)}</button>` : ''}</div>
       ${[['task', 'Tâche'], ['hazard', 'Danger'], ['risk', 'Risque']].map(([f, l]) => `<label class="f">${l}</label><input class="in" data-rf="${f}" value="${esc(x[f] || '')}" ${edit ? '' : 'disabled'}>`).join('')}
       <div class="k-pes"><span class="k-lab">Initial</span>${['p0', 'e0', 's0'].map((f, n) => `<label><small>${'PES'[n]}</small><select class="in" data-rf="${f}" ${edit ? '' : 'disabled'}><option value="">—</option>${KINNEY['PES'[n]].map(v => `<option ${+x[f] === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`).join('')}<span class="k-out">${rCell(x.p0, x.e0, x.s0)}</span></div>
-      <label class="f">Mesures (élimination, substitution, protections techniques, organisation, EPI)</label><textarea class="in" data-rf="measures" ${edit ? '' : 'disabled'}>${esc(x.measures || '')}</textarea>
+      <div class="k-meas-h">Mesures de maîtrise</div>${x.measures ? `<label class="f">Mesures (ancienne saisie)</label><textarea class="in" data-rf="measures" rows="2" ${edit ? '' : 'disabled'}>${esc(x.measures)}</textarea>` : ''}
+      ${R_MEAS.map(([f, l]) => `<label class="f">${l}</label><textarea class="in" rows="1" data-rf="${f}" ${edit ? '' : 'disabled'}>${esc(x[f] || '')}</textarea>`).join('')}
       <div class="k-pes"><span class="k-lab">Résiduel</span>${['p1', 'e1', 's1'].map((f, n) => `<label><small>${'PES'[n]}</small><select class="in" data-rf="${f}" ${edit ? '' : 'disabled'}><option value="">—</option>${KINNEY['PES'[n]].map(v => `<option ${+x[f] === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`).join('')}<span class="k-out">${rCell(x.p1, x.e1, x.s1)}</span></div>
     </div>`).join('') || '<div class="card muted small">Aucun risque. Ajoutez les tâches de la RAMS avec leurs dangers.</div>'}
     ${edit ? `<button class="btn block" id="r-add">${ic('plus')} Ajouter un risque</button>` : ''}`;
@@ -3324,7 +3333,7 @@ async function vRams(id) {
     if (rp && !rp.disabled) { const s2 = new Set(r.permits || []); s2.has(rp.dataset.rp) ? s2.delete(rp.dataset.rp) : s2.add(rp.dataset.rp); r.permits = [...s2]; rp.classList.toggle('on'); save.flush(); return; }
     const pp = e.target.closest('[data-people]');
     if (pp) { save.flush(); const k = pp.dataset.people; personSheet({ title: k === 'supervisor' ? 'Contractor supervisor' : 'EHS Lead JDN-Besix', current: r[k], noneLabel: 'Personne', onPick: async v => { r[k] = v || null; await db.put('rams', r); render(); } }); return; }
-    if (e.target.closest('#r-add')) { r.risks = [...(r.risks || []), { task: '', hazard: '', risk: '', measures: '' }]; await db.put('rams', r); render(); return; }
+    if (e.target.closest('#r-add')) { r.risks = [...(r.risks || []), { task: '', hazard: '', risk: '', mElim: '', mSubst: '', mTech: '', mOrg: '', mPpe: '' }]; await db.put('rams', r); render(); return; }
     const rd = e.target.closest('[data-rdel]');
     if (rd && await confirmBox('Supprimer ce risque ?', '', 'Supprimer')) { r.risks = r.risks.filter((_, k) => k !== +rd.dataset.rdel); await db.put('rams', r); render(); return; }
     if (e.target.closest('#r-sign')) return workerSignSheet(r);
@@ -3676,6 +3685,151 @@ async function vRegItem(kind, id) {
     }
     if (e.target.closest('#q-del') && await confirmBox(`Supprimer ce ${R.one} ?`, '', 'Supprimer')) { await db.remove(R.store, x.id); location.replace(R.route); }
   });
+}
+
+// ---------- Metrics HSE (modèle Oasis « Health and Safety Metric », sans BE SAFE) : heures travaillées par mois ----------
+const MET_CATS = [['besix', 'Employés BESIX'], ['partner', 'Employés du partenaire JV'], ['direct', 'Employés directs JV'], ['sub', 'Sous-traitants']];
+const MET_ST = { draft: { fr: 'Brouillon', c: '#9AA6B8', fg: '#fff' }, submitted: { fr: 'À valider', c: '#F5B400', fg: '#1A1A1A' }, returned: { fr: 'Renvoyé', c: '#C62828', fg: '#fff' }, validated: { fr: 'Validé', c: '#2E7D32', fg: '#fff' } };
+const metHours = m => MET_CATS.reduce((s, [k]) => s + (+m.hours?.[k]?.h || 0), 0);
+const metPeople = m => MET_CATS.reduce((s, [k]) => s + (+m.hours?.[k]?.n || 0), 0);
+const metLabel = m => `${MONTHS[(+m.month || 1) - 1]} ${m.year || ''}`;
+const metRef = m => 'HSM-' + String(m.id || '').replace(/[^a-z0-9]/gi, '').slice(-6).toUpperCase();
+const nf = n => (+n || 0).toLocaleString('fr-BE');
+const canValidate = m => teamOn() && m.status === 'submitted' && m.owner !== cloud.uid() && (m.validator ? m.validator === cloud.uid() || cloud.isAdmin() : cloud.isAdmin());
+async function newMetric() {
+  const all = await pAll('metrics');
+  // mois proposé : le mois précédent (on déclare les heures du mois écoulé)
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
+  const year = d.getFullYear(), month = d.getMonth() + 1;
+  const dup = all.find(m => !m.deleted && +m.year === year && +m.month === month && m.scope !== 'office');
+  if (dup && !await confirmBox(`${metLabel(dup)} existe déjà`, 'Une déclaration existe déjà pour ce mois sur ce projet. En créer une autre quand même ?', 'Créer')) { location.hash = '#/metric/' + dup.id; return; }
+  const m = await db.put('metrics', { owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, year, month, active: true, scope: 'site', office: '', country: 'Belgique',
+    reporter: cloud.uid(), reporterName: cloud.enabled ? cloud.myName() : (await getSettings()).inspector || '', hours: Object.fromEntries(MET_CATS.map(([k]) => [k, { h: null, n: null }])),
+    comments: '', perfReview: null, photos: [], status: 'draft', validator: null, log: [] });
+  location.hash = '#/metric/' + m.id;
+}
+async function metGo(m, what, extra = {}) {
+  const at = new Date().toISOString(), by = cloud.uid(), byName = cloud.enabled ? cloud.myName() : '';
+  if (what === 'submit') { m.status = 'submitted'; m.validator = extra.validator ?? m.validator ?? null; m.returned = null; }
+  if (what === 'validate') { m.status = 'validated'; m.validation = { by, byName, at }; }
+  if (what === 'return') { m.status = 'returned'; m.returned = { by, byName, at, note: extra.note }; }
+  if (what === 'reopen') { m.status = 'draft'; m.validation = null; }
+  m.log = [...(m.log || []), { what, by, byName, at, note: extra.note || '' }];
+  await db.put('metrics', m);
+}
+async function vMetric(id) {
+  const m = await db.get('metrics', id);
+  if (!m || m.deleted) return vNotFound();
+  await loadDir();
+  const S = MET_ST[m.status] || MET_ST.draft, mine = isMine(m);
+  const edit = (mine && ['draft', 'returned'].includes(m.status)) || (cloud.isAdmin() && m.status !== 'validated') || !teamOn();
+  setTop({ title: metLabel(m), sub: 'Metrics HSE', back: '#/metrics' });
+  const save = debounce(() => db.put('metrics', m), 300);
+  onCleanup(() => save.flush());
+  const yn = (k, v) => edit ? `<div class="seg yn" data-xyn="${k}"><button type="button" data-v="1" class="${v === true ? 'on' : ''}">Oui</button><button type="button" data-v="0" class="${v === false ? 'on' : ''}">Non</button></div>` : `<b>${v === true ? 'Oui' : v === false ? 'Non' : '—'}</b>`;
+  const years = [...new Set([new Date().getFullYear() - 1, new Date().getFullYear(), +m.year])].sort();
+  const catBlock = ([k, l]) => `<div class="met-cat"><div class="met-cat-h">${esc(l)}</div><div class="met-pair">
+      <label><span>Heures</span>${edit ? `<input class="in" type="number" min="0" inputmode="numeric" data-mh="${k}" data-f="h" value="${esc(m.hours?.[k]?.h ?? '')}">` : `<b>${m.hours?.[k]?.h != null ? nf(m.hours[k].h) : '—'}</b>`}</label>
+      <label><span>Personnes</span>${edit ? `<input class="in" type="number" min="0" inputmode="numeric" data-mh="${k}" data-f="n" value="${esc(m.hours?.[k]?.n ?? '')}">` : `<b>${m.hours?.[k]?.n != null ? nf(m.hours[k].n) : '—'}</b>`}</label></div></div>`;
+  view.innerHTML = `
+    <div class="card inc-head" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-2)">
+      <div class="row wrap" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${metRef(m)}</span></div>
+      <div class="act-head-title">${esc(metLabel(m))}</div>
+      <div class="ev-stats"><span><b id="m-th">${nf(metHours(m))}</b><small>heures</small></span><span><b id="m-tp">${nf(metPeople(m))}</b><small>personnes</small></span><span><b>${m.active === false ? 'Non' : 'Oui'}</b><small>activité</small></span></div>
+      ${m.status === 'returned' && m.returned ? `<div class="met-ret"><b>Renvoyé par ${esc(personFull(m.returned.by, m.returned.byName))}</b><q>${esc(m.returned.note || '')}</q></div>` : ''}
+      ${m.status === 'validated' && m.validation ? `<p class="muted small" style="margin:8px 0 0">Validé par ${esc(personFull(m.validation.by, m.validation.byName))} le ${dateFR(m.validation.at.slice(0, 10))}</p>` : ''}
+      ${m.status === 'submitted' ? `<p class="muted small" style="margin:8px 0 0">À valider par ${esc(m.validator ? personFull(m.validator, '—') : 'un administrateur')}</p>` : ''}
+      <div class="flow-btns" id="m-flow"></div>
+    </div>
+    <div class="section-head"><span>Période</span></div>
+    <div class="card" id="m-per">
+      ${edit ? `<div class="btns" style="margin:0"><div><label class="f" style="margin-top:0">Année <span class="req">*</span></label><select class="in" id="m-y">${years.map(y => `<option ${+m.year === y ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+        <div><label class="f" style="margin-top:0">Mois <span class="req">*</span></label><select class="in" id="m-m">${MONTHS.map((n, i) => `<option value="${i + 1}" ${+m.month === i + 1 ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
+        <label class="f">Activités ce mois-ci</label>${yn('active', m.active)}`
+      : `<div class="kv"><span>Période</span><b>${esc(metLabel(m))}</b></div><div class="kv"><span>Activités ce mois-ci</span>${yn('active', m.active)}</div>`}
+    </div>
+    <div class="section-head"><span>Chantier ou bureau</span></div>
+    <div class="card" id="m-site">
+      ${edit ? `<div class="seg" id="m-scope"><button type="button" data-s="site" class="${m.scope !== 'office' ? 'on' : ''}">Chantier</button><button type="button" data-s="office" class="${m.scope === 'office' ? 'on' : ''}">Bureau</button></div>` : ''}
+      ${m.scope === 'office' ? (edit ? `<label class="f">Bureau <span class="req">*</span></label><input class="in" data-x="office" value="${esc(m.office || '')}" autocomplete="off">` : `<div class="kv"><span>Bureau</span><b>${esc(m.office || '—')}</b></div>`)
+        : `<div class="kv"><span>Chantier</span><b>${esc(PROJECT?.name || '—')}</b></div>`}
+      ${edit ? `<label class="f">Pays <span class="req">*</span></label><input class="in" data-x="country" value="${esc(m.country || '')}" autocomplete="off">` : `<div class="kv"><span>Pays</span><b>${esc(m.country || '—')}</b></div>`}
+      <div class="kv"><span>Déclaré par</span><b>${esc(personFull(m.reporter || m.owner, m.reporterName || '—'))}</b></div>
+    </div>
+    <div class="section-head"><span>Heures travaillées sur le ${m.scope === 'office' ? 'bureau' : 'projet'}</span></div>
+    <div class="card met-grid">${MET_CATS.map(catBlock).join('')}</div>
+    <div class="section-head"><span>Compléments</span></div>
+    <div class="card" id="m-more">
+      ${edit ? `<label class="f" style="margin-top:0">Commentaires</label><textarea class="in" data-x="comments">${esc(m.comments || '')}</textarea>
+        <label class="f">Revue mensuelle de performance H&amp;S applicable ?</label>${yn('perfReview', m.perfReview)}`
+      : `<div class="kv kv-long"><span>Commentaires</span><b>${esc(m.comments || '') || '<span class="muted">—</span>'}</b></div><div class="kv"><span>Revue mensuelle H&amp;S</span>${yn('perfReview', m.perfReview)}</div>`}
+      <label class="f">Pièces jointes</label>${edit ? `<label class="btn block">${ic('camera')} Ajouter une photo ou un scan<input type="file" accept="image/*" class="hidden-input" id="m-photo" multiple></label>` : ''}<div class="thumbs" id="m-thumbs"></div>
+    </div>
+    ${(m.log || []).length ? `<div class="section-head"><span>Historique</span></div><div class="card"><ol class="history">${[...m.log].reverse().map(h => `<li class="${h.what === 'validate' ? 'h-approve' : h.what === 'return' ? 'h-refuse' : ''}"><span><b>${{ submit: 'Envoyé pour validation', validate: 'Validé', return: 'Renvoyé', reopen: 'Rouvert' }[h.what] || h.what}</b> <span class="muted">par ${esc(personFull(h.by, h.byName || '—'))}</span>${h.note ? `<q>${esc(h.note)}</q>` : ''}</span><small>${dtFR(h.at)}</small></li>`).join('')}</ol></div>` : ''}
+    ${mine && m.status !== 'validated' || cloud.isAdmin() ? `<button class="btn danger block" id="m-del" style="margin-top:16px">${ic('trash')} Supprimer</button>` : ''}`;
+  // boutons du circuit : envoyer / valider / renvoyer
+  const flow = [];
+  if (teamOn() && mine && ['draft', 'returned'].includes(m.status)) flow.push(`<button class="btn primary big block" id="m-send">${ic('check', 18)} Envoyer pour validation</button>`);
+  if (canValidate(m)) flow.push(`<div class="flow-2"><button class="btn danger" id="m-ret">Renvoyer</button><button class="btn primary" id="m-ok">${ic('check', 18)} Valider</button></div>`);
+  if (cloud.isAdmin() && m.status === 'validated') flow.push(`<button class="btn block" id="m-reopen">Rouvrir pour correction</button>`);
+  $('#m-flow').innerHTML = flow.join('');
+  for (const id of ['m-per', 'm-site', 'm-more']) bindFields($('#' + id), m, fl => fl ? save.flush() : save());
+  $('#m-thumbs').innerHTML = await thumbsHTML(m.photos);
+  const totals = () => { $('#m-th').textContent = nf(metHours(m)); $('#m-tp').textContent = nf(metPeople(m)); };
+  view.addEventListener('input', e => { const t = e.target.closest('[data-mh]'); if (!t) return; m.hours ||= {}; (m.hours[t.dataset.mh] ||= {})[t.dataset.f] = t.value === '' ? null : Math.max(0, +t.value); totals(); save(); });
+  $('#m-y')?.addEventListener('change', e => { m.year = +e.target.value; save.flush(); setTop({ title: metLabel(m), sub: 'Metrics HSE', back: '#/metrics' }); });
+  $('#m-m')?.addEventListener('change', e => { m.month = +e.target.value; save.flush(); setTop({ title: metLabel(m), sub: 'Metrics HSE', back: '#/metrics' }); });
+  $('#m-photo')?.addEventListener('change', async e => { toast('Compression…'); m.photos = [...(m.photos || []), ...await addPhotos(e.target.files)]; save.flush(); $('#m-thumbs').innerHTML = await thumbsHTML(m.photos); e.target.value = ''; });
+  view.addEventListener('click', async e => {
+    const sc = e.target.closest('[data-s]');
+    if (sc && edit) { m.scope = sc.dataset.s; save.flush(); render(); return; }
+    const ph = e.target.closest('[data-photo]');
+    if (ph) photoViewer(ph.dataset.photo, !edit ? null : async () => { m.photos = m.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#m-thumbs').innerHTML = await thumbsHTML(m.photos); }, null);
+    if (e.target.closest('#m-send')) {
+      save.flush();
+      if (!m.year || !m.month || !m.country || (m.scope === 'office' && !m.office)) { toast('Complétez la période, le pays et le bureau'); return; }
+      if (m.active !== false && !metHours(m)) { toast('Indiquez les heures travaillées (ou « Non » pour les activités)'); return; }
+      personSheet({ title: 'Qui valide ?', hint: 'Choisissez la personne qui valide les metrics de ce mois.', current: m.validator, noneLabel: 'Les administrateurs', above: m.owner,
+        onPick: async v => { await metGo(m, 'submit', { validator: v }); toast('Envoyé pour validation'); render(); } });
+    }
+    if (e.target.closest('#m-ok')) { await metGo(m, 'validate'); toast('Metrics validées'); render(); }
+    if (e.target.closest('#m-reopen')) { await metGo(m, 'reopen'); toast('Déclaration rouverte'); render(); }
+    if (e.target.closest('#m-ret')) {
+      openSheet(`<h3>Renvoyer pour correction</h3><p class="muted">${esc(personFull(m.owner, m.reporterName || 'Le déclarant'))} verra votre commentaire dans l’app.</p>
+        <textarea class="in" id="mr-n" rows="3" placeholder="Ce qu’il faut corriger"></textarea>
+        <div style="display:grid;gap:10px;margin-top:12px"><button class="btn danger block" id="mr-ok">Renvoyer</button><button class="btn block" data-close>Annuler</button></div>`,
+      (el, close) => { el.querySelector('#mr-ok').onclick = async () => { const note = el.querySelector('#mr-n').value.trim(); if (!note) { toast('Ajoutez un commentaire'); return; } close(); await metGo(m, 'return', { note }); toast('Renvoyé avec votre commentaire'); render(); }; });
+    }
+    if (e.target.closest('#m-del') && await confirmBox('Supprimer cette déclaration ?', '', 'Supprimer')) { await db.remove('metrics', m.id); location.replace('#/metrics'); }
+  });
+}
+async function vMetrics() {
+  setTop({ title: 'Metrics HSE', sub: PROJECT?.name || '' });
+  await loadDir();
+  const all = (await pAll('metrics')).filter(m => !m.deleted).sort((a, b) => (b.year - a.year) || (b.month - a.month));
+  const y = new Date().getFullYear(), ofYear = all.filter(m => +m.year === y), last = all[0];
+  const toValidate = all.filter(canValidate).length;
+  view.innerHTML = `<button class="btn primary big mod-new" id="m-new">${ic('plus')} Nouvelle déclaration mensuelle</button>
+    <div class="glance ev-glance"><a><b>${nf(ofYear.reduce((s, m) => s + metHours(m), 0))}</b><span>Heures ${y}</span></a><a><b>${last ? nf(metPeople(last)) : '—'}</b><span>Personnes · ${last ? esc(MONTHS[last.month - 1].toLowerCase()) : 'dernier mois'}</span></a><a class="${toValidate ? 'is-late' : ''}"><b>${toValidate}</b><span>À valider</span></a></div>
+    <div class="inc-cards">${all.map(m => { const S = MET_ST[m.status] || MET_ST.draft; return `<a class="card link inc-card" href="#/metric/${m.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
+      <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${metRef(m)}</span></div>
+      <div class="act-title">${esc(metLabel(m))}${m.scope === 'office' ? ' · ' + esc(m.office || 'Bureau') : ''}</div>
+      <div class="muted small act-meta"><span class="ellip">${m.active === false ? 'Pas d’activité' : `${nf(metHours(m))} h · ${nf(metPeople(m))} personnes`} · par ${esc(personFull(m.reporter || m.owner, m.reporterName || '—'))}</span></div></a>`; }).join('') || '<div class="empty">Aucune déclaration pour l’instant.</div>'}</div>
+    ${all.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Metric ID</th><th>Déclaré par</th><th>Date</th><th>Projet / bureau</th><th>Pays</th><th>Étape</th><th>Mois</th><th>Année</th><th>Validateur</th>${MET_CATS.map(([, l]) => `<th>${esc(l)} · heures</th><th>${esc(l)} · personnes</th>`).join('')}<th>Total heures</th></tr></thead><tbody>
+      ${all.map(m => { const S = MET_ST[m.status] || MET_ST.draft; return `<tr data-href="#/metric/${m.id}"><td><a href="#/metric/${m.id}">${metRef(m)}</a></td><td>${esc(personFull(m.reporter || m.owner, m.reporterName || '—'))}</td><td>${m.log?.[0] ? dtFR(m.log[0].at) : '—'}</td><td>${esc(m.scope === 'office' ? m.office || 'Bureau' : PROJECT?.name || '')}</td><td>${esc(m.country || '')}</td>
+        <td><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span></td><td>${String(m.month).padStart(2, '0')}</td><td>${m.year}</td><td>${esc(m.validation ? personFull(m.validation.by, m.validation.byName) : m.validator ? personFull(m.validator, '—') : 'Admins')}</td>
+        ${MET_CATS.map(([k]) => `<td class="num">${m.hours?.[k]?.h != null ? nf(m.hours[k].h) : ''}</td><td class="num">${m.hours?.[k]?.n != null ? nf(m.hours[k].n) : ''}</td>`).join('')}<td class="num"><b>${nf(metHours(m))}</b></td></tr>`; }).join('')}</tbody></table></div>` : ''}`;
+  $('#m-new').onclick = () => newMetric();
+  view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = e => { if (!e.target.closest('a')) location.hash = r.dataset.href; });
+}
+async function homeMetrics() {
+  if (!teamOn()) return '';
+  const u = cloud.uid(), all = (await pAll('metrics')).filter(m => !m.deleted);
+  const items = [...all.filter(canValidate).map(m => ({ href: '#/metric/' + m.id, t: `Metrics ${metLabel(m)} à valider`, s: `${nf(metHours(m))} h · par ${personFull(m.owner, m.reporterName || '—')}`, c: '#F5B400', icon: 'chart' })),
+    ...all.filter(m => m.owner === u && m.status === 'returned').map(m => ({ href: '#/metric/' + m.id, t: `Metrics ${metLabel(m)} renvoyées`, s: m.returned?.note || '', c: '#C62828', icon: 'x', bad: true }))];
+  if (!items.length) return '';
+  return `<div class="section-head"><span>Metrics HSE</span><a class="small" href="#/metrics">Tout voir</a></div>
+    <div class="inc-alerts">${items.slice(0, 4).map(x => `<a class="inc-alert" href="${x.href}"><span class="ia-ic" style="background:color-mix(in srgb, ${x.c} 14%, var(--surface));color:${x.c}">${ic(x.icon, 20)}</span><span class="grow"><b class="ellip">${esc(x.t)}</b><small class="ellip" style="${x.bad ? 'color:var(--danger)' : ''}">${esc(x.s)}</small></span>${ic('chevron', 18)}</a>`).join('')}</div>`;
 }
 
 // ---------- carte / plan ----------
@@ -5039,6 +5193,8 @@ const routes = [
   [/^\/equip\/([^/]+)$/, id => vRegItem('equipment', id), 'equip'],
   [/^\/chemicals$/, () => vRegList('chemical'), 'chem'],
   [/^\/chem\/([^/]+)$/, id => vRegItem('chemical', id), 'chem'],
+  [/^\/metrics$/, vMetrics, 'metrics'],
+  [/^\/metric\/([^/]+)$/, vMetric, 'metrics'],
   [/^\/events$/, vEvents, 'events'],
   [/^\/event\/([^/]+)$/, vEvent, 'events'],
   [/^\/permits$/, vPermits, 'perm'],
