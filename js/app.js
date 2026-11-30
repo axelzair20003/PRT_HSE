@@ -5,12 +5,13 @@ import * as db from './db.js';
 import { createPlanViewer, centroid } from './plan.js';
 import { compressImage, planFileToBlob, pdfPageCount } from './images.js';
 import { ic } from './icons.js';
+import { illus } from './illus.js';
 import * as cloud from './cloud.js';
 import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed } from './seed.js';
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.3.3';
+export const APP_VERSION = '4.4.2';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -76,7 +77,7 @@ function setTop({ title, sub = '', back = null, actions = [], onTitle = null }) 
   const b = $('#back');
   b.hidden = !back;
   // logo de l'app à gauche du titre sur les écrans principaux (sans bouton retour)
-  const tl = $('#top-logo'); if (tl) { tl.hidden = !!back; if (!back && tl.getAttribute('src') !== BRAND.logo) tl.src = BRAND.logo; }
+  const tl = $('#top-logo'), th = $('#top-home'); if (th) th.hidden = !!back; if (tl && !back && tl.getAttribute('src') !== BRAND.logo) tl.src = BRAND.logo;
   b.onclick = () => { if (back === true) history.back(); else location.hash = back; };
   const ta = $('#top-actions');
   ta.innerHTML = '';
@@ -88,6 +89,9 @@ function setTop({ title, sub = '', back = null, actions = [], onTitle = null }) 
     ta.appendChild(btn);
   }
 }
+// logo du menu latéral (PC) → accueil, comme dans Oasis
+document.querySelector('.side-brand')?.addEventListener('click', () => { location.hash = '#/'; });
+document.querySelector('.side-brand')?.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); location.hash = '#/'; } });
 const helpAction = { icon: 'help', aria: 'Barème', onClick: () => showScale() };
 function showScale() {
   openSheet(`<h3>Barème de notation</h3>
@@ -465,6 +469,127 @@ async function resumeCard(subs) {
   return `<a class="resume-card" href="#/insp/${i.id}${th ? '/t/' + th.ref : ''}"><span class="mini-ring" style="--p:${pc}" aria-hidden="true"><span>${pc}%</span></span><span><b>Reprendre l’audit en cours</b><small>${what} · ${meta}${th ? ` · thème ${th.ref.split('.')[0]}` : ''}</small></span>${ic('chevron', 20)}</a>`;
 }
 /** « Pouls du chantier » : score moyen 30 j, tendance, courbe des 8 dernières semaines */
+/** Modules façon Oasis : « Que voulez-vous enregistrer ? » (ready = disponible aujourd'hui) */
+const MODULES = [
+  { k: 'observation', label: 'Observation', icon: 'eye', c: '#1565C0' },
+  { k: 'inspection', label: 'Inspection', icon: 'clipboard', c: '#0B2D5B', href: '#/new', perm: 'audit' },
+  { k: 'incident', label: 'Incident', icon: 'siren', c: '#C62828' },
+  { k: 'action', label: 'Action', icon: 'action', c: '#2E7D32', run: () => newActionSheet(), perm: 'actions' },
+  { k: 'communication', label: 'Communication', icon: 'megaphone', c: '#6A1B9A' },
+  { k: 'subs', ill: 'subs', label: 'Sous-traitants', icon: 'users', c: '#00695C', href: '#/subs' },
+  { k: 'permit', label: 'Permis', icon: 'permit', c: '#B45309' },
+  { k: 'rams', label: 'RAMS', icon: 'rams', c: '#37474F' },
+  { k: 'equipment', label: 'Équipement QHSE', icon: 'extinguisher', c: '#AD1457' },
+  { k: 'hazard', label: 'Produits dangereux', icon: 'flask', c: '#E65100' },
+];
+const modReady = m => !!(m.href || m.run) && (!m.perm || cloud.can(m.perm));
+function registerGrid() {
+  return `<div class="section-head"><span>Que voulez-vous enregistrer ?</span></div>
+    <div class="reg-grid">${MODULES.map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
+      <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-txt"><span class="reg-l">${esc(m.label)}</span></span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}</div>`;
+}
+function bindRegisterGrid() {
+  view.querySelectorAll('[data-mod]').forEach(b => b.onclick = () => {
+    const m = MODULES.find(x => x.k === b.dataset.mod);
+    if (!modReady(m)) { toast(`« ${m.label} » arrive bientôt dans l’app`); return; }
+    if (m.run) m.run(); else location.hash = m.href;
+  });
+}
+/** Accueil téléphone : l'essentiel en un coup d'œil (3 chiffres touchables) */
+function glance(acts, avgPct) {
+  const me = cloud.enabled ? cloud.uid() : null, all = !me || cloud.isAdmin();
+  const open = acts.filter(a => !a.deleted && a.status !== 'Closed' && (all || !a.owner || a.owner === me));
+  const late = open.filter(isLate).length;
+  const sc = avgPct === null ? null : Math.round(avgPct * 100);
+  return `<div class="glance">
+    <a href="#/actions"><b>${open.length}</b><span>À faire</span></a>
+    <a href="#/actions?late=1" class="${late ? 'is-late' : 'is-ok'}"><b>${late}</b><span>En retard</span></a>
+    <a href="#/stats"><b style="${sc === null ? '' : `color:${rating(avgPct).color}`}">${sc === null ? '—' : sc + '<small>%</small>'}</b><span>Score 30 j</span></a></div>`;
+}
+/** Accueil — « Mes éléments à faire, vérifier ou suivre » (façon Oasis) : cartes sur téléphone, tableau sur PC */
+let itemsTab = 'todo';
+const actId = a => 'ACT-' + String(a.id).replace(/[^a-z0-9]/gi, '').slice(0, 6).toUpperCase();
+function itemsTable(list, subs, prof) {
+  const who = a => esc(prof[a.owner]?.name || (a.owner && a.owner === cloud.uid() ? (cloud.myName() || 'Moi') : '') || '—');
+  return `<div class="card items-table-wrap"><table class="items-table"><thead><tr><th>ID</th><th>Ce qui doit être fait</th><th>Priorité</th><th>Échéance</th><th>Entreprise</th><th>Responsable</th><th>Initiateur</th><th>Audit lié</th></tr></thead><tbody>
+    ${list.map(a => `<tr data-href="#/action/${a.id}" tabindex="0"><td><a href="#/action/${a.id}">${actId(a)}</a></td>
+      <td class="it-what"><b>${esc(a.corrective || a.observation || 'À compléter')}</b>${a.corrective && a.observation ? `<small>${esc(a.observation)}</small>` : ''}</td>
+      <td><span class="prio-txt p-${a.priority}">${PRIO_FR[a.priority] || a.priority}</span></td>
+      <td class="it-due">${a.dueDate ? dateFR(a.dueDate) : '—'}${isLate(a) ? `<br>${dueChip(a)}` : ''}</td>
+      <td>${subs[a.subId] ? subChip(subs[a.subId]) : '<span class="muted">—</span>'}</td>
+      <td>${esc(a.responsibility || '—')}</td><td>${who(a)}</td>
+      <td>${a.inspectionId ? `<a href="#/insp/${a.inspectionId}">${esc(a.inspectionRef || 'Audit')}</a>` : '<span class="muted">—</span>'}</td></tr>`).join('')
+      || `<tr><td colspan="8" class="it-empty">Aucun élément</td></tr>`}</tbody></table></div>`;
+}
+function myItems(acts, subs, prof = {}) {
+  const me = cloud.enabled ? cloud.uid() : null, all = !me || cloud.isAdmin();
+  const mine = acts.filter(a => !a.deleted && a.status !== 'Closed' && (all || !a.owner || a.owner === me))
+    .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'));
+  const late = mine.filter(isLate);
+  const tabs = [['todo', 'Mes actions à faire', 'À faire', mine], ['late', 'Actions en retard', 'En retard', late]];
+  const cur = tabs.find(t => t[0] === itemsTab) || tabs[0];
+  const empty = { todo: 'Rien à faire pour l’instant 👍', late: 'Aucune action en retard 👍' }[cur[0]];
+  return `<div id="my-items"><h2 class="items-title">${all && cloud.enabled ? 'Éléments de l’équipe à faire, vérifier ou suivre' : 'Mes éléments à faire, vérifier ou suivre'}</h2>
+    <div class="seg items-seg" role="tablist">${tabs.map(([k, , l, list]) => `<button type="button" role="tab" aria-selected="${k === cur[0]}" class="${k === cur[0] ? 'on' : ''} ${k === 'late' && list.length ? 'is-late' : ''}" data-items="${k}">${l}<b>${list.length}</b></button>`).join('')}</div>
+    <div class="items-cards">${cur[3].slice(0, 6).map(a => actionCard(a, subs)).join('') || `<div class="empty">${empty}</div>`}
+    ${cur[3].length > 6 ? `<a class="btn block" href="#/actions${cur[0] === 'late' ? '?late=1' : ''}">Voir les ${cur[3].length}</a>` : ''}</div>
+    <div class="items-pc">${tabs.map(([k, title, , list]) => `<div class="items-col"><div class="section-head items-head ${k === 'late' && list.length ? 'late' : ''}"><span>${title.toUpperCase()}</span><span class="row" style="gap:12px"><span class="muted small">${list.length}</span><a class="small" href="#/actions${k === 'late' ? '?late=1' : ''}">Tout voir</a></span></div>${itemsTable(list.slice(0, 8), subs, prof)}</div>`).join('')}</div></div>`;
+}
+function bindItems(acts, subs, prof) {
+  view.querySelectorAll('[data-items]').forEach(b => b.onclick = () => {
+    itemsTab = b.dataset.items;
+    view.querySelector('#my-items').outerHTML = myItems(acts, subs, prof);
+    bindItems(acts, subs, prof);
+  });
+  view.querySelectorAll('.items-table tr[data-href]').forEach(tr => {
+    tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href; };
+    tr.onkeydown = e => { if (e.key === 'Enter') location.hash = tr.dataset.href; };
+  });
+}
+/** Nouvelle action libre (hors audit) : on choisit l'entreprise concernée, ou aucune */
+async function newActionSheet() {
+  const { subList } = await maps();
+  const active = subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name));
+  openSheet(`<h3>Nouvelle action</h3><p class="muted">Quelle entreprise est concernée ?</p>
+    <div class="sub-pick">${active.map(s => `<button data-s="${s.id}"><span class="dot" style="background:${esc(s.color)};width:26px;height:26px"></span>${esc(s.name)}</button>`).join('')}
+    <button data-s=""><span class="dot" style="background:var(--muted);width:26px;height:26px"></span>Aucune entreprise</button></div>
+    <button class="btn block" data-close style="margin-top:10px">Annuler</button>`,
+    (el, close) => el.addEventListener('click', async e => {
+      const b = e.target.closest('[data-s]'); if (!b) return;
+      close();
+      const a = await createAction(null, { subId: b.dataset.s || null });
+      location.hash = '#/action/' + a.id;
+    }));
+}
+/** Email prêt à envoyer vers le contact du projet (Aide ou Amélioration) */
+function helpMail(kind) {
+  const to = (PROJECT?.helpEmail || '').trim();
+  if (!to) { helpSheet(); return; }
+  const who = cloud.enabled ? (cloud.myName() || '') : '';
+  const ctx = `\n\n—\n${BRAND.name} v${APP_VERSION} · ${PROJECT?.name || ''}${who ? ' · ' + who : ''}`;
+  const [subject, body] = kind === 'idea'
+    ? [`${BRAND.name} — idée d’amélioration`, 'Bonjour,\n\nÉcran concerné :\nMon idée :\nPourquoi ce serait utile :\n' + ctx]
+    : [`${BRAND.name} — demande d’aide`, 'Bonjour,\n\nMon problème :\n' + ctx];
+  location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+/** Aide : contacter l'admin HSE, proposer une amélioration, barème */
+function helpSheet() {
+  const to = (PROJECT?.helpEmail || '').trim();
+  const who = cloud.enabled ? (cloud.myName() || '') : '';
+  const mail = (subject, body) => `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const ctx = `\n\n—\n${BRAND.name} v${APP_VERSION} · ${PROJECT?.name || ''}${who ? ' · ' + who : ''}`;
+  openSheet(`<h3>Aide</h3>
+    ${to ? `<a class="help-row" href="${mail(`${BRAND.name} — demande d’aide`, 'Bonjour,\n\nMon problème :\n' + ctx)}">
+      <span class="help-ic" style="--mc:#1565C0">${ic('mail', 22)}</span><span class="grow"><b>Contacter l’admin HSE</b><small>Un problème, une question : un email s’ouvre, prêt à envoyer.</small></span>${ic('chevron', 18)}</a>
+    <a class="help-row" href="${mail(`${BRAND.name} — idée d’amélioration`, 'Bonjour,\n\nÉcran concerné :\nMon idée :\nPourquoi ce serait utile :\n' + ctx)}">
+      <span class="help-ic" style="--mc:#B45309">${ic('bulb', 22)}</span><span class="grow"><b>Proposer une amélioration</b><small>Une idée pour rendre l’app plus pratique sur chantier.</small></span>${ic('chevron', 18)}</a>`
+    : `<p class="muted">L’adresse de contact n’est pas encore réglée.${cloud.isAdmin() ? ' Ajoutez-la dans <b>Projets → votre projet → Contact aide</b>.' : ' Demandez à l’administrateur HSE de l’ajouter.'}</p>`}
+    <button type="button" class="help-row" data-scale><span class="help-ic" style="--mc:#0B2D5B">${ic('help', 22)}</span><span class="grow"><b>Barème de notation</b><small>Ce que signifient les notes 0 à 5 et N/A.</small></span>${ic('chevron', 18)}</button>
+    <p class="muted small" style="text-align:center;margin:12px 0 4px">${esc(BRAND.name)} · version ${APP_VERSION}</p>
+    <button class="btn block" data-close>Fermer</button>`, (el, close) => {
+    el.querySelector('[data-scale]').onclick = () => { close(); setTimeout(showScale, 250); };
+  });
+}
 /** Pastille rouge sur l'onglet Actions : mes actions en retard */
 async function lateBadge() {
   const me = cloud.enabled ? cloud.uid() : null;
@@ -533,9 +658,8 @@ async function firstName() {
   return w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : '';
 }
 async function vHome() {
-  setTop({ title: PROJECT?.name || 'Inspections HSE', sub: 'Inspections HSE · changer de projet', onTitle: projectSheet, actions: [{ icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }] });
+  setTop({ title: PROJECT?.name || 'Inspections HSE', sub: 'Inspections HSE · changer de projet', onTitle: projectSheet, actions: [{ icon: 'lifebuoy', aria: 'Aide', onClick: () => helpSheet() }, { icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }] });
   const [{ subs, subList }, insps, acts] = await Promise.all([maps(), pAll('inspections'), pAll('actions')]);
-  const recent = [...insps].sort((a, b) => (b.date + b.updatedAt).localeCompare(a.date + a.updatedAt)).slice(0, 4);
   const late = acts.filter(isLate).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const today = new Date().toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' });
   // bandeau de tête (écran large) : projet, photo du chantier, chiffres clés
@@ -550,11 +674,15 @@ async function vHome() {
   const hello = new Date().getHours() >= 18 ? 'Bonsoir' : 'Bonjour';
   const nActive = subList.filter(s => !s.archived).length;
   const teamAdmin = cloud.enabled && cloud.isAdmin();
+  const prof = cloud.enabled ? await db.getMeta('profiles', {}) : {};
   const teamCard = teamAdmin ? await teamWeekCard() : '';
   view.classList.add('v-home');
   view.innerHTML = `
     ${cloud.enabled ? '<button class="sync-pill" id="sync-now" hidden></button>' : ''}
-    <section class="greet"><small>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</small><h1>${hello}${fn ? ' ' + esc(fn) : ''}</h1></section>
+    <div class="greet-row"><section class="greet"><small>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</small><h1>${hello}${fn ? ' ' + esc(fn) : ''}</h1></section>
+    <div class="help-bar"><button type="button" class="hb hb-help" data-help>${ic('lifebuoy', 20)}<span>Aide</span></button>
+    <button type="button" class="hb hb-idea" data-idea>${ic('bulb', 20)}<span>Proposer une amélioration</span></button></div></div>
+    ${glance(acts, avgPct)}
     ${notices}
     <section class="home-hero">
       <div class="hero-id">
@@ -570,19 +698,11 @@ async function vHome() {
       ${cloud.can('audit') ? `<a class="hero-cta" href="#/start">${ic('plus')} Nouvel audit</a>` : ''}
     </section>
     ${resume}
-    ${cloud.can('audit') ? `<a class="btn primary big new-audit" href="#/start">${ic('plus')}<span>Nouvel audit<small>zone, une ou plusieurs entreprises</small></span></a>` : ''}
+    ${registerGrid()}
     ${insps.length ? pulseCard(insps, month, avgPct, late.length, openActs) : ''}
     ${teamCard}
-    <div class="home-cols"><div class="home-main">
-    <div class="section-head"><span>Audit rapide</span>${nActive ? `<span class="muted small">${nActive} entreprise${nActive > 1 ? 's' : ''}</span>` : ''}</div>
-    ${cloud.can('audit') ? (subList.some(s => !s.archived) ? subGrid(subList, insps, acts) : noCompanyCard()) : '<div class="card muted">Votre accès ne permet pas de lancer des audits. Contactez l’administrateur HSE.</div>'}
-    </div><div class="home-side">
-    ${late.length ? `<div class="section-head late"><span class="row" style="gap:6px">${ic('alert', 18)} Actions en retard</span><span>${late.length}</span></div>
-      ${late.slice(0, 3).map(a => actionCard(a, subs)).join('')}
-      ${late.length > 3 ? `<a class="btn block" href="#/actions?late=1">Voir les ${late.length} actions en retard</a>` : ''}` : ''}
-    <div class="section-head"><span>${cloud.enabled && cloud.isAdmin() ? 'Audits de l’équipe' : cloud.enabled ? 'Mes audits' : 'Inspections récentes'}</span>${insps.length ? `<span class="muted small">${insps.length} au total</span>` : ''}</div>
-    ${inspList(recent, subs) || '<div class="empty">Aucune inspection pour l’instant.<br>Touchez une entreprise pour commencer.</div>'}
-    </div></div>`;
+    ${cloud.can('audit') && !subList.some(s => !s.archived) ? noCompanyCard() : ''}
+    ${myItems(acts, subs, prof)}`;
   if (teamAdmin && navigator.onLine) cloud.team().then(async () => {
     const html = await teamWeekCard(), box = view.querySelector('#team-week');
     if (!view.isConnected) return;
@@ -596,7 +716,10 @@ async function vHome() {
     if (plan?.blobId && hero) hero.style.setProperty('--hero-img', `url("${await db.blobURL(plan.blobId)}")`);
     $('#hero-logo').src = BRAND.logo;
   })();
-  bindSubGrid();
+  bindRegisterGrid();
+  view.querySelector('[data-help]')?.addEventListener('click', () => helpSheet());
+  view.querySelector('[data-idea]')?.addEventListener('click', () => helpMail('idea'));
+  bindItems(acts, subs, prof);
   if ($('#kit-in')) $('#kit-in').onchange = e => restoreFile(e.target.files[0], true);
   bindNotices();
   $('#pick-comp')?.addEventListener('click', pickProjectCompanies);
@@ -660,6 +783,7 @@ const subIdsOf = i => Array.isArray(i?.subIds) ? i.subIds : (i?.subId ? [i.subId
 const hasSub = (i, id) => subIdsOf(i).includes(id);
 /** Libellé d'un audit : « Entreprise A », « A + B », « A + 3 autres » ou « Audit de zone » */
 function auditLabel(i, subs) {
+  if (i.title) return i.title;
   const n = subIdsOf(i).map(id => subs[id]?.name).filter(Boolean);
   if (!n.length) return i.zone ? `Zone · ${i.zone}` : 'Audit de zone';
   return n.length <= 2 ? n.join(' + ') : `${n[0]} + ${n.length - 1} autres`;
@@ -683,7 +807,7 @@ async function startInspection(subId) {
   if (today) { location.hash = '#/insp/' + today.id; return; }
   location.hash = '#/start/' + subId;
 }
-async function createInspection(subIds, pin, zone = '', visitId = null, area = null) {
+async function createInspection(subIds, pin, zone = '', visitId = null, area = null, title = '') {
   const st = await getSettings();
   const plans = await pAll('plans');
   const last = await db.getMeta('lastPlan');
@@ -691,7 +815,7 @@ async function createInspection(subIds, pin, zone = '', visitId = null, area = n
   const subs = (await Promise.all(subIds.map(id => db.get('subs', id)))).filter(Boolean);
   const date = todayISO();
   const ref = await nextRef(plan, subs.length === 1 ? subs[0] : { name: subs.length ? 'MULTI' : 'ZONE' }, date);
-  return db.put('inspections', { owner: cloud.uid(), visitId, subIds, subId: subIds[0] || null, planId: plan?.id || null, pin: pin || null, zone, area: area || null, inspectors: cloud.enabled ? cloud.myName() : st.inspector, date, site: PROJECT?.site ? `${PROJECT.name} — ${PROJECT.site}` : (PROJECT?.name || st.site), projectId: PROJECT?.id || DEFAULT_PROJECT, ref, scores: {}, bonus: 0, penalty: 0 });
+  return db.put('inspections', { ...(title ? { title } : {}), owner: cloud.uid(), visitId, subIds, subId: subIds[0] || null, planId: plan?.id || null, pin: pin || null, zone, area: area || null, inspectors: cloud.enabled ? cloud.myName() : st.inspector, date, site: PROJECT?.site ? `${PROJECT.name} — ${PROJECT.site}` : (PROJECT?.name || st.site), projectId: PROJECT?.id || DEFAULT_PROJECT, ref, scores: {}, bonus: 0, penalty: 0 });
 }
 /** Nouvel audit : zone sur le plan (facultative) + entreprises concernées (0, 1 ou plusieurs) */
 async function vStart(subId) {
@@ -710,6 +834,8 @@ async function vStart(subId) {
     <div class="step-head"><span class="step-n">2</span><b>Quelle(s) entreprise(s) ?</b><span class="muted small" id="s-count"></span></div>
     <div class="pick-grid">${active.map(s => `<button type="button" class="pick ${chosen.has(s.id) ? 'on' : ''}" data-s="${s.id}" style="--c:${esc(s.color)}"><span class="mono xs">${esc(abbr(s.name))}</span><span class="grow">${esc(s.name)}</span>${ic('check', 16)}</button>`).join('')}</div>
     <p class="muted small" id="s-note" style="margin:8px 2px 0"></p>
+    <label class="f" for="s-title">Nom de l’audit <span class="muted small">(facultatif)</span></label>
+    <input class="in" id="s-title" autocomplete="off" maxlength="80" placeholder="ex. Audit levage — semaine 49">
     <button class="btn primary big" id="go" style="margin-top:14px">Commencer l’audit</button>`;
   const refresh = () => {
     const n = chosen.size;
@@ -737,13 +863,14 @@ async function vStart(subId) {
   refresh();
   $('#go').onclick = async () => {
     $('#go').disabled = true;
+    const title = $('#s-title').value.trim();
     const ids = [...chosen], zone = $('#s-zone').value.trim(), pin = za.pin, area = za.area ? { ...za.area, name: zone || za.area.name } : null;
-    if (ids.length <= 1) { const insp = await createInspection(ids, pin, zone, null, area); location.replace('#/insp/' + insp.id); return; }
+    if (ids.length <= 1) { const insp = await createInspection(ids, pin, zone, null, area, title); location.replace('#/insp/' + insp.id); return; }
     // plusieurs entreprises → une tournée de N audits séparés (même zone, même date)
     const visitId = db.uid(); let first = null;
     for (const [k, id] of ids.entries()) {
       const p2 = pin ? { x: clamp01(pin.x + (k ? Math.cos(k * 2.1) * 0.025 : 0)), y: clamp01(pin.y + (k ? Math.sin(k * 2.1) * 0.025 : 0)) } : null;
-      const insp = await createInspection([id], p2, zone, visitId, area); first ||= insp;
+      const insp = await createInspection([id], p2, zone, visitId, area, title); first ||= insp;
     }
     toast(`${ids.length} audits créés`);
     location.replace('#/insp/' + first.id); // « retour » ne recrée pas d'audit
@@ -1064,7 +1191,9 @@ async function inspForm(state, { live }) {
   state.subIds = [...subIdsOf(state)];
   if (!state.planId && planList.length) state.planId = planList[0].id;
   view.innerHTML = `
-    <label class="f" style="margin-top:4px">Zone — touchez une zone, un point, ou tracez la zone</label>
+    <label class="f" for="f-title" style="margin-top:4px">Nom de l’audit <span class="muted small">(facultatif)</span></label>
+    <input class="in" id="f-title" autocomplete="off" maxlength="80" placeholder="ex. Audit levage — semaine 49" value="${esc(state.title || '')}">
+    <label class="f">Zone — touchez une zone, un point, ou tracez la zone</label>
     <div id="pick" class="pv plan-box"></div>
     <div class="plan-tools" id="f-tools"></div>
     <input class="in" id="f-zone" autocomplete="off" placeholder="Zone (ex. Bâtiment A, niveau 2…)" value="${esc(state.zone || '')}" style="margin-top:8px">
@@ -1106,18 +1235,23 @@ async function inspForm(state, { live }) {
   };
   if ($('#f-plan')) $('#f-plan').onchange = e => { state.planId = e.target.value; state.pin = null; state.area = null; mountPlan(); live?.('plan'); };
   const bind = (sel, key) => { $(sel).addEventListener('input', e => { state[key] = e.target.value; live?.(key); }); };
-  bind('#f-zone', 'zone'); bind('#f-insp', 'inspectors'); bind('#f-date', 'date'); bind('#f-site', 'site');
+  bind('#f-title', 'title'); bind('#f-zone', 'zone'); bind('#f-insp', 'inspectors'); bind('#f-date', 'date'); bind('#f-site', 'site');
   return { plans };
 }
 
+/** Module Inspection : une entreprise en un geste, ou un audit de zone / plusieurs entreprises */
 async function vNew(q) {
   if (q.get('sub')) { await startInspection(q.get('sub')); return; }
-  location.replace('#/start'); return;
-  setTop({ title: 'Nouvelle inspection', back: '#/' });
+  if (!cloud.can('audit')) return vNotFound();
+  setTop({ title: 'Nouvelle inspection', sub: PROJECT?.name || '', back: '#/' });
   const { subList } = await maps();
   const [insps, acts] = await Promise.all([pAll('inspections'), pAll('actions')]);
-  view.innerHTML = `<div class="section-head"><span>Choisissez l’entreprise</span></div>${subGrid(subList, insps, acts)}`;
+  const has = subList.some(s => !s.archived);
+  view.innerHTML = `<a class="btn primary big new-audit new-zone" href="#/start">${ic('pin')}<span>Audit de zone ou plusieurs entreprises<small>choisir l’endroit sur le plan, puis les entreprises</small></span></a>
+    <div class="section-head"><span>Ou choisissez l’entreprise</span>${has ? `<span class="muted small">${subList.filter(s => !s.archived).length} entreprises</span>` : ''}</div>
+    ${has ? subGrid(subList, insps, acts) : noCompanyCard()}`;
   bindSubGrid();
+  if ($('#kit-in')) $('#kit-in').onchange = e => restoreFile(e.target.files[0], true);
 }
 
 async function vInspEdit(id) {
@@ -1183,8 +1317,8 @@ async function vInsp(id) {
   const { subs, plans } = await maps();
   const sub = { name: auditLabel(insp, subs), color: auditColor(insp, subs) };
   const acts = await db.byIndex('actions', 'inspectionId', id);
-  if (isLocked(insp)) { setTop({ title: sub?.name || 'Audit', sub: `Audit du ${dateFR(insp.date)}`, back: '#/' }); return lockedView(insp, sub, acts); }
-  setTop({ title: sub?.name || 'Audit', sub: `Audit du ${dateFR(insp.date)}`, back: '#/', actions: [
+  if (isLocked(insp)) { setTop({ title: sub?.name || 'Audit', sub: `${insp.title ? auditLabel({ ...insp, title: '' }, subs) + ' · ' : ''}Audit du ${dateFR(insp.date)}`, back: '#/' }); return lockedView(insp, sub, acts); }
+  setTop({ title: sub?.name || 'Audit', sub: `${insp.title ? auditLabel({ ...insp, title: '' }, subs) + ' · ' : ''}Audit du ${dateFR(insp.date)}`, back: '#/', actions: [
     { icon: 'trash', aria: 'Supprimer l’audit', onClick: async () => { if (await confirmDeleteInspection(id, sub?.name)) location.replace('#/'); } },
     { icon: 'edit', aria: 'Modifier', onClick: () => location.hash = `#/insp/${id}/edit` }] });
   const siblings = insp.visitId ? (await pAll('inspections')).filter(i => i.visitId === insp.visitId).sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '')) : [];
@@ -2441,6 +2575,7 @@ async function vProject(id) {
         <div><label class="f">Code (références)</label><input class="in" data-k="code" value="${esc(p.code)}" placeholder="SAM3" style="text-transform:uppercase"></div>
         <div><label class="f">Site</label><input class="in" data-k="site" value="${esc(p.site)}" placeholder="ex. Ville"></div>
       </div>
+      <label class="f">Contact aide <span class="muted small">(email qui reçoit les demandes d’aide et les idées)</span></label><input class="in" data-k="helpEmail" type="email" inputmode="email" autocomplete="off" value="${esc(p.helpEmail || '')}" placeholder="ex. responsable.hse@entreprise.com">
       <label class="f">Logos du rapport PDF <span class="muted small">(2 maximum, ex. Jan De Nul + Besix)</span></label>
       <div class="logo-slots">${[['logoId', 'Logo 1'], ['logo2Id', 'Logo 2']].map(([k, l]) => `<div class="logo-slot">
         <div class="logo-box" data-lbox="${k}">${p[k] ? '<img alt="">' : `<span class="muted small">${l}</span>`}</div>
@@ -2466,7 +2601,7 @@ async function vProject(id) {
   view.querySelectorAll('[data-img]').forEach(async im => { { const u = await db.blobURL(im.dataset.img); if (u) im.src = u; } });
   view.addEventListener('input', e => {
     const k = e.target.dataset.k;
-    if (k) { p[k] = k === 'code' ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : e.target.value; save(); }
+    if (k) { p[k] = k === 'code' ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : e.target.value; if (PROJECT?.id === p.id) PROJECT[k] = p[k]; save(); }
     const pn = e.target.dataset.pn;
     if (pn) { const pl = plans.find(x => x.id === pn); pl.name = e.target.value; db.put('plans', pl); }
   });
