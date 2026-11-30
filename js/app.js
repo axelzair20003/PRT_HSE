@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.5.0';
+export const APP_VERSION = '4.5.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -703,8 +703,15 @@ async function newActionSheet() {
     }));
 }
 /** Email prêt à envoyer vers le contact du projet (Aide ou Amélioration) */
-function helpMail(kind) {
-  const to = (PROJECT?.helpEmail || '').trim();
+/** Adresse du contact HSE (Ahmed) : celle du projet, sinon celle réglée sur un autre projet */
+async function helpTo() {
+  const own = (PROJECT?.helpEmail || '').trim();
+  if (own) return own;
+  return ((await db.all('projects')).find(p => !p.archived && (p.helpEmail || '').trim())?.helpEmail || '').trim();
+}
+/** Aide = email direct au contact HSE ; « idée » = proposition d'amélioration */
+async function helpMail(kind) {
+  const to = await helpTo();
   if (!to) { helpSheet(); return; }
   const who = cloud.enabled ? (cloud.myName() || '') : '';
   const ctx = `\n\n—\n${BRAND.name} v${APP_VERSION} · ${PROJECT?.name || ''}${who ? ' · ' + who : ''}`;
@@ -714,8 +721,8 @@ function helpMail(kind) {
   location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 /** Aide : contacter l'admin HSE, proposer une amélioration, barème */
-function helpSheet() {
-  const to = (PROJECT?.helpEmail || '').trim();
+async function helpSheet() {
+  const to = await helpTo();
   const who = cloud.enabled ? (cloud.myName() || '') : '';
   const mail = (subject, body) => `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   const ctx = `\n\n—\n${BRAND.name} v${APP_VERSION} · ${PROJECT?.name || ''}${who ? ' · ' + who : ''}`;
@@ -724,7 +731,7 @@ function helpSheet() {
       <span class="help-ic" style="--mc:#1565C0">${ic('mail', 22)}</span><span class="grow"><b>Contacter l’admin HSE</b><small>Un problème, une question : un email s’ouvre, prêt à envoyer.</small></span>${ic('chevron', 18)}</a>
     <a class="help-row" href="${mail(`${BRAND.name} — idée d’amélioration`, 'Bonjour,\n\nÉcran concerné :\nMon idée :\nPourquoi ce serait utile :\n' + ctx)}">
       <span class="help-ic" style="--mc:#B45309">${ic('bulb', 22)}</span><span class="grow"><b>Proposer une amélioration</b><small>Une idée pour rendre l’app plus pratique sur chantier.</small></span>${ic('chevron', 18)}</a>`
-    : `<p class="muted">L’adresse de contact n’est pas encore réglée.${cloud.isAdmin() ? ' Ajoutez-la dans <b>Projets → votre projet → Contact aide</b>.' : ' Demandez à l’administrateur HSE de l’ajouter.'}</p>`}
+    : `<p class="muted">L’adresse du contact HSE n’est pas encore réglée.${cloud.isAdmin() ? '' : ' Demandez à l’administrateur HSE de l’ajouter.'}</p>${cloud.isAdmin() && PROJECT ? `<a class="btn primary block" href="#/project/${esc(PROJECT.id)}" data-close>${ic('mail')} Régler l’adresse du contact</a>` : ''}`}
     <button type="button" class="help-row" data-scale><span class="help-ic" style="--mc:#0B2D5B">${ic('help', 22)}</span><span class="grow"><b>Barème de notation</b><small>Ce que signifient les notes 0 à 5 et N/A.</small></span>${ic('chevron', 18)}</button>
     <p class="muted small" style="text-align:center;margin:12px 0 4px">${esc(BRAND.name)} · version ${APP_VERSION}</p>
     <button class="btn block" data-close>Fermer</button>`, (el, close) => {
@@ -799,7 +806,7 @@ async function firstName() {
   return w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : '';
 }
 async function vHome() {
-  setTop({ title: PROJECT?.name || 'Inspections HSE', sub: 'Inspections HSE · changer de projet', onTitle: projectSheet, actions: [{ icon: 'lifebuoy', aria: 'Aide', onClick: () => helpSheet() }, { icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }] });
+  setTop({ title: PROJECT?.name || 'Inspections HSE', sub: 'Inspections HSE · changer de projet', onTitle: projectSheet, actions: [{ icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }] });
   const [{ subs, subList }, insps, acts] = await Promise.all([maps(), pAll('inspections'), pAll('actions')]);
   const late = acts.filter(isLate).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const today = new Date().toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -858,7 +865,7 @@ async function vHome() {
     $('#hero-logo').src = BRAND.logo;
   })();
   bindRegisterGrid();
-  view.querySelector('[data-help]')?.addEventListener('click', () => helpSheet());
+  view.querySelector('[data-help]')?.addEventListener('click', () => helpMail('help'));
   view.querySelector('[data-idea]')?.addEventListener('click', () => helpMail('idea'));
   bindItems(acts, subs, prof);
   view.querySelectorAll('[data-jump]').forEach(l => l.onclick = e => {
@@ -2830,7 +2837,7 @@ async function vProject(id) {
         <div><label class="f">Code (références)</label><input class="in" data-k="code" value="${esc(p.code)}" placeholder="SAM3" style="text-transform:uppercase"></div>
         <div><label class="f">Site</label><input class="in" data-k="site" value="${esc(p.site)}" placeholder="ex. Ville"></div>
       </div>
-      <label class="f">Contact aide <span class="muted small">(email qui reçoit les demandes d’aide et les idées)</span></label><input class="in" data-k="helpEmail" type="email" inputmode="email" autocomplete="off" value="${esc(p.helpEmail || '')}" placeholder="ex. responsable.hse@entreprise.com">
+      <label class="f">Contact HSE <span class="muted small">(reçoit les emails du bouton Aide et les idées)</span></label><input class="in" data-k="helpEmail" type="email" inputmode="email" autocomplete="off" value="${esc(p.helpEmail || '')}" placeholder="ex. responsable.hse@entreprise.com">
       <label class="f">Logos du rapport PDF <span class="muted small">(2 maximum, ex. Jan De Nul + Besix)</span></label>
       <div class="logo-slots">${[['logoId', 'Logo 1'], ['logo2Id', 'Logo 2']].map(([k, l]) => `<div class="logo-slot">
         <div class="logo-box" data-lbox="${k}">${p[k] ? '<img alt="">' : `<span class="muted small">${l}</span>`}</div>
