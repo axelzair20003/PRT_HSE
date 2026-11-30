@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.6.0';
+export const APP_VERSION = '4.7.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -610,7 +610,7 @@ async function resumeCard(subs) {
 const MODULES = [
   { k: 'observation', label: 'Observation', icon: 'eye', c: '#1565C0', run: () => newObservationSheet() },
   { k: 'inspection', label: 'Inspection', icon: 'clipboard', c: '#0B2D5B', href: '#/new', perm: 'audit' },
-  { k: 'incident', label: 'Incident', icon: 'siren', c: '#C62828' },
+  { k: 'incident', label: 'Incident', icon: 'siren', c: '#C62828', run: () => incidentSheet() },
   { k: 'action', label: 'Action', icon: 'action', c: '#2E7D32', run: () => newActionSheet(), perm: 'actions' },
   { k: 'communication', label: 'Communication', icon: 'megaphone', c: '#6A1B9A' },
   { k: 'subs', ill: 'subs', label: 'Sous-traitants', icon: 'users', c: '#00695C', href: '#/subs' },
@@ -658,7 +658,7 @@ function itemsTable(list, subs, prof) {
       <td class="it-due">${a.dueDate ? dateFR(a.dueDate) : '—'}${isLate(a) ? `<br>${dueChip(a)}` : ''}</td>
       <td>${subs[a.subId] ? subChip(subs[a.subId]) : '<span class="muted">—</span>'}</td>
       <td>${resp(a)}</td>${teamOn() ? `<td>${a.verifier ? esc(personFull(a.verifier)) : '<span class="muted">Admin HSE</span>'}</td>` : ''}<td>${who(a)}</td><td>${projName(a)}</td>
-      <td>${a.inspectionId ? `<a href="#/insp/${a.inspectionId}">${esc(a.inspectionRef || 'Audit')}</a>` : a.obsId ? `<a href="#/obs/${a.obsId}">Observation</a>` : '<span class="muted">Action libre</span>'}</td></tr>`).join('')
+      <td>${a.inspectionId ? `<a href="#/insp/${a.inspectionId}">${esc(a.inspectionRef || 'Audit')}</a>` : a.obsId ? `<a href="#/obs/${a.obsId}">Observation</a>` : a.incidentId ? `<a href="#/incident/${a.incidentId}">${esc(a.incidentRef || 'Incident')}</a>` : '<span class="muted">Action libre</span>'}</td></tr>`).join('')
       || `<tr><td colspan="10" class="it-empty">Aucun élément</td></tr>`}</tbody></table></div>`;
 }
 function myItems(acts, subs, prof = {}) {
@@ -846,6 +846,7 @@ async function vHome() {
       ${cloud.can('audit') ? `<a class="hero-cta" href="#/start">${ic('plus')} Nouvel audit</a>` : ''}
     </section>
     ${resume}
+    ${await homeIncidents(subs)}
     ${registerGrid()}
     ${insps.length ? pulseCard(insps, month, avgPct, late.length, openActs) : ''}
     ${teamCard}
@@ -1339,7 +1340,7 @@ function actionCard(a, subs) {
     <div class="row">${subChip(subs[a.subId])}<span class="prio-txt p-${a.priority}">${PRIO_FR[a.priority] || a.priority}</span><span class="grow"></span>${dueChip(a)}</div>
     <div class="act-title">${esc(a.observation || a.corrective || 'Observation à compléter')}</div>
     ${a.refusal && a.status !== 'Closed' && a.status !== 'To verify' ? `<div class="act-refused">${ic('alert', 14)} Refusée : ${esc(a.refusal.note || '')}</div>` : ''}
-    <div class="muted small act-meta"><span class="ellip">${esc(actionRef(a) || (a.obsId ? 'Depuis une observation' : 'Action libre'))}${a.status === 'In progress' ? ' · <b>En cours</b>' : ''}</span>${who}</div></a>`;
+    <div class="muted small act-meta"><span class="ellip">${esc(actionRef(a) || (a.obsId ? 'Depuis une observation' : a.incidentId ? 'Incident ' + (a.incidentRef || '') : 'Action libre'))}${a.status === 'In progress' ? ' · <b>En cours</b>' : ''}</span>${who}</div></a>`;
 }
 
 // ---------- formulaire inspection (création + modification) ----------
@@ -1859,6 +1860,16 @@ async function exportPowerBI() {
   add(critRows, 'Criteres', { theme: 30, critere: 40, commentaire: 40, entreprise: 22 });
   if (actRows.length) add(actRows, 'Actions', { constat: 40, action_corrective: 40, critere: 34, entreprise: 22 });
   if (obsRows.length) add(obsRows, 'Observations', { description: 40, mesure_immediate: 34, theme: 30, entreprise: 22 });
+  const incRows = (admin ? await db.all('incidents') : await pAll('incidents')).filter(x => !x.deleted && x.stage !== 'draft').map(x => ({
+    incident_id: x.ref || x.id, date: D(x.date), heure: x.time || '', projet: projects.find(p => p.id === x.projectId)?.name || '', etape: STAGES[x.stage]?.l || x.stage, etape_fr: STAGES[x.stage]?.fr || '',
+    type: (x.types || []).join(', '), sous_type: Object.values(x.subtypes || {}).filter(Boolean).join(', '), activite: x.activity || '', gravite_reelle: x.severity || '', gravite_potentielle: x.potential || '',
+    description: x.title || '', ce_qui_s_est_passe: x.what || '', mesure_immediate: x.immediate || '', zone: x.zone || '', entreprise: subs[x.subId]?.name || '',
+    employe_par: x.injury?.employer || '', classification: x.injury?.classification || '', jours_perdus: x.injury?.daysLost ?? null, jours_adaptes: x.injury?.restrictedDays ?? null,
+    mecanisme: x.injury?.mechanism || '', partie_du_corps: x.injury?.bodyPart || '', lie_au_travail: x.injury?.workRelated === 'yes' ? 'Work Related' : x.injury?.workRelated === 'no' ? 'Non' : '',
+    point_chaud: x.hotWork === true ? 'Oui' : x.hotWork === false ? 'Non' : '', temoins: (x.witnessList || []).length, enquete: x.validation?.result === 'rca' ? 'RCA' : x.validation?.at ? 'Simple' : '',
+    lsr: x.investigation?.lsr || '', declare_par: personFull(x.owner, x.reporterName || ''), qhse: (x.qhse || []).map(p => personFull(p, '')).join(', '), responsable: personFull(x.manager, ''),
+    actions_liees: acts.filter(a => a.incidentId === x.id).length, cloture_le: x.closedAt ? D(x.closedAt.slice(0, 10)) : null }));
+  if (incRows.length) add(incRows, 'Incidents', { description: 40, ce_qui_s_est_passe: 44, mesure_immediate: 34, type: 20, sous_type: 24, activite: 26 });
   const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', cellDates: true, compression: true });
   readySheet(new File([out], `AuditHSE-donnees-${todayISO()}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
 }
@@ -1898,7 +1909,7 @@ async function vActions(q) {
       <a class="kcard-main" href="#/action/${a.id}">
         <span class="row" style="gap:6px"><span class="mono xs" style="--c:${esc(s?.color || '#9E9E9E')}">${esc(abbr(s?.name))}</span><span class="prio-txt p-${a.priority}">${PRIO_FR[a.priority] || ''}</span><span class="grow"></span>${dueChip(a)}</span>
         <b>${esc(a.observation || 'Observation à compléter')}</b>
-        <span class="muted small ellip">${esc(actionRef(a) || (a.obsId ? 'Depuis une observation' : 'Action libre'))}</span></a>
+        <span class="muted small ellip">${esc(actionRef(a) || (a.obsId ? 'Depuis une observation' : a.incidentId ? 'Incident ' + (a.incidentRef || '') : 'Action libre'))}</span></a>
       ${teamOn() && (a.assignee || a.verifier) ? `<span class="kwho">${a.assignee ? `${ic('user', 13)} ${esc(personName(a.assignee))}` : ''}${a.verifier ? `<span>${ic('shield', 13)} ${esc(personName(a.verifier))}</span>` : ''}</span>` : ''}
       ${editable && next ? `<button class="knext" data-next="${a.id}" aria-label="Passer à ${next.label}">${next.label} ${ic('chevron', 16)}</button>` : ''}
     </div>`;
@@ -2115,7 +2126,7 @@ async function vAction(id) {
     <div class="card act-head prio-${a.priority}">
       <div class="row wrap">${subChip(subs[a.subId])}${dueChip(a)}</div>
       <div class="act-head-title">${esc(a.observation || 'Observation à compléter')}</div>
-      <div class="muted small">${crit ? `<a href="#/insp/${a.inspectionId}/t/${themeOfRef(a.critRef).ref}">${esc(actionRef(a))}</a>` : a.obsId ? `<a href="#/obs/${a.obsId}">Depuis une observation</a>` : 'Action libre'}${insp ? ` · <a href="#/insp/${insp.id}">audit du ${dateFR(insp.date)}</a>` : ''}</div>
+      <div class="muted small">${crit ? `<a href="#/insp/${a.inspectionId}/t/${themeOfRef(a.critRef).ref}">${esc(actionRef(a))}</a>` : a.obsId ? `<a href="#/obs/${a.obsId}">Depuis une observation</a>` : a.incidentId ? `<a href="#/incident/${a.incidentId}">Depuis l’incident ${esc(a.incidentRef || '')}</a>` : 'Action libre'}${insp ? ` · <a href="#/insp/${insp.id}">audit du ${dateFR(insp.date)}</a>` : ''}</div>
       ${actStepper(a)}
       ${a.refusal && a.status !== 'Closed' && a.status !== 'To verify' ? `<div class="flow-refused">${ic('alert', 18)}<span><b>Refusée par ${esc(personFull(a.refusal.by))}</b><small>${esc(a.refusal.note || '')}</small></span></div>` : ''}
       ${team ? `<div class="who-box">${whoRow('assignee', a, work && a.status !== 'Closed' && a.status !== 'To verify')}${whoRow('verifier', a, (roleOn(a).owner || roleOn(a).admin) && work && a.status !== 'Closed' && a.status !== 'To verify')}</div>` : ''}
@@ -2428,6 +2439,451 @@ async function vObs(id) {
     onCleanup(() => pv.destroy());
     $('#o-mv')?.addEventListener('click', e => { moving = !moving; e.target.textContent = moving ? 'Touchez l’emplacement sur le plan…' : (o.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'); e.target.classList.toggle('primary', moving); pv.setPins(pins()); });
   }
+}
+
+// ---------- incidents (modèle Oasis : Validate → Investigation → Closed, ou Cancelled) ----------
+// Déclaration par n'importe qui, validation et clôture par un admin (Ahmed), enquête par le responsable désigné.
+const INC_TYPES = ['Injury', 'Illness', 'Environmental', 'Property Damage', 'Security', 'Commuting', 'Social', 'Near Miss', 'Fire'];
+const INC_TYPE_FR = { Injury: 'Blessure', Illness: 'Maladie', Environmental: 'Environnement', 'Property Damage': 'Dégâts matériels', Security: 'Sûreté', Commuting: 'Trajet', Social: 'Social', 'Near Miss': 'Presque accident', Fire: 'Incendie' };
+// sous-types : listes standard proposées, à corriger par Ahmed (Oasis en a d'autres)
+const INC_SUBTYPES = {
+  Injury: ['Fracture', 'Laceration / cut', 'Bruise / contusion', 'Sprain / strain', 'Burn', 'Eye injury', 'Crush injury', 'Amputation', 'Electric shock', 'Other injuries'],
+  Illness: ['Musculoskeletal disorder', 'Respiratory', 'Skin disease', 'Hearing loss', 'Heat / cold stress', 'Psychosocial', 'Other illness'],
+  Environmental: ['Release of pollutant / Spill', 'Air emission / dust', 'Noise / vibration', 'Waste mismanagement', 'Water discharge', 'Damage to fauna / flora', 'Other environmental'],
+  'Property Damage': ['Equipment / plant', 'Vehicle', 'Structure / building', 'Third-party property', 'Utilities (cables, pipes)', 'Other damage'],
+  Security: ['Theft', 'Intrusion', 'Vandalism', 'Aggression', 'Other security'],
+  Commuting: ['Road accident', 'Public transport', 'Other commuting'],
+  Social: ['Strike / protest', 'Complaint from neighbours', 'Other social'],
+  'Near Miss': ['Falling object', 'Fall from height', 'Vehicle / plant movement', 'Lifting operation', 'Electrical', 'Excavation / trench', 'Other near miss'],
+  Fire: ['Fire', 'Explosion', 'Smoke / overheating'],
+};
+const INC_ACTIVITIES = ['Site (de)mobilization', 'Site Logistics', 'Surveying', 'Site Supervision', 'Demolition works', 'Deep foundations', 'Earthworks & dewatering', 'Concrete works', 'Mounting of prefabricated elements (concrete, steel)', 'Masonry', 'Facade & exterior cladding', 'Interior finishing', 'Landscaping', 'Roofing', 'MEP (interior & exterior)', 'Road works', 'Technical installation', 'Cable installation', 'Handing over to client', 'Special activities', 'Marine works', 'Commuting', 'Office work', 'Walking/Driving on site', 'Scaffolding', 'Housekeeping', 'General labouring', 'Temporary electrical installation', 'Non-work related activity', 'Plant Operation', 'Preventive/Corrective Maintenance', 'System monitoring', 'Shutdown/Startup Activities', 'Commissioning & Testing'];
+const SEVERITIES = ['Major', 'Serious', 'Moderate', 'Minor'];
+const SEV = { Major: { fr: 'Majeure', m: 'majeur', c: '#7A1010', fg: '#fff' }, Serious: { fr: 'Sérieuse', m: 'sérieux', c: '#C62828', fg: '#fff' }, Moderate: { fr: 'Modérée', m: 'modéré', c: '#F5B400', fg: '#1A1A1A' }, Minor: { fr: 'Mineure', m: 'mineur', c: '#A3B825', fg: '#1A1A1A' } };
+const INJ_CLASS = ['First Aid Injury (FAI)', 'Medical Treatment Injury (MTI)', 'Restricted Work Case (RWC)', 'Lost Time Injury (LTI)', 'Fatality'];
+const INJ_EMPLOYER = ['JV-partner', 'Subcontractor', 'Client', 'Third party', 'Temporary worker'];
+const INJ_MECHANISM = ['Hitting object with part of body', 'Struck by moving object', 'Fall from height', 'Slip / trip / fall on same level', 'Caught in / between', 'Contact with electricity', 'Contact with hot / cold', 'Contact with chemical', 'Overexertion / manual handling', 'Vehicle / plant accident', 'Other'];
+const INJ_BODY = ['Head', 'Eyes', 'Face', 'Neck', 'Back', 'Trunk', 'Upper Limbs', 'Hands / fingers', 'Lower Limbs', 'Feet / toes', 'Multiple', 'Internal'];
+const STAGES = { draft: { l: 'Brouillon', c: '#9AA6B8' }, validate: { l: 'Validate', fr: 'À valider', c: '#5EEAD4', fg: '#06302B' }, investigation: { l: 'Investigation', fr: 'Enquête', c: '#3E9AAE', fg: '#fff' }, review: { l: 'Investigation', fr: 'Enquête terminée · à clôturer', c: '#3E9AAE', fg: '#fff' }, closed: { l: 'Closed', fr: 'Clôturé', c: '#0B2D5B', fg: '#fff' }, cancelled: { l: 'Cancelled', fr: 'Annulé', c: '#B26BC4', fg: '#fff' } };
+const sevChip = s => s && SEV[s] ? `<span class="sev-chip" style="--sc:${SEV[s].c};--sf:${SEV[s].fg}">${esc(s)}</span>` : '<span class="muted">—</span>';
+const stageChip = st => `<span class="stage-chip" style="--sc:${STAGES[st]?.c || '#999'};--sf:${STAGES[st]?.fg || '#fff'}">${esc(STAGES[st]?.l || st)}</span>`;
+const incTypes = i => (i.types || []).map(t => INC_TYPE_FR[t] || t).join(', ');
+const incOpen = i => !['closed', 'cancelled', 'draft'].includes(i.stage);
+const incGrave = i => incOpen(i) && ['Major', 'Serious'].includes(i.severity);
+/** Personnes qui voient l'incident / qui peuvent faire l'enquête */
+const incEditors = i => [...new Set([i.leader, ...(i.team || []), ...(i.qhse || [])].filter(Boolean))];
+const incParticipants = i => [...new Set([i.owner, i.manager, i.opsManager, ...(i.info || []), ...(i.involved || []), ...incEditors(i)].filter(Boolean))];
+const canInvestigate = i => cloud.isAdmin() || (teamOn() && incEditors(i).includes(cloud.uid())) || (!teamOn());
+const canValidateInc = () => !cloud.enabled || cloud.isAdmin();
+async function nextIncRef() {
+  const d = new Date(), ymd = `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const all = await db.all('incidents', { includeDeleted: true });
+  let ref, n = 0;
+  do { ref = `INC-${ymd}-${Array.from(crypto.getRandomValues(new Uint8Array(3)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('')}`; n++; } while (all.some(x => x.ref === ref) && n < 20);
+  return ref;
+}
+async function incidentSheet() {
+  const all = (await pAll('incidents')).filter(i => i.stage !== 'draft' || isMine(i));
+  openSheet(`<h3>Incident</h3>
+    <div class="obs-choices">
+      <button type="button" class="obs-choice" data-i="new"><span class="help-ic" style="--mc:#C62828">${ic('siren', 24)}</span><span class="grow"><b>Déclarer un incident</b><small>Blessure, presque accident, environnement, dégâts…</small></span>${ic('chevron', 18)}</button>
+    </div>
+    <div style="display:grid;gap:8px;margin-top:12px">${all.length ? `<a class="btn block" href="#/incidents" data-close>Tous les incidents (${all.length})</a>` : ''}<button class="btn block" data-close>Annuler</button></div>`,
+  (el, close) => el.querySelector('[data-i]').onclick = () => { close(); newIncident(); });
+}
+async function newIncident(at = {}) {
+  await loadDir();
+  const qhse = Object.entries(DIR).filter(([, p]) => p.job === 'hsem' && (!Array.isArray(p.projects) || !p.projects.length || p.projects.includes(PROJECT?.id))).map(([id]) => id);
+  const now = new Date();
+  const i = await db.put('incidents', {
+    ref: await nextIncRef(), owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, stage: 'draft', reportedAt: now.toISOString(),
+    date: todayISO(), time: now.toTimeString().slice(0, 5), title: '', what: '', immediate: '', types: [], activity: '', severity: null, potential: null, subtypes: {},
+    hotWork: null, witnesses: null, firstReporter: '', qhse, manager: null, info: [], subId: at.subId || null, zone: at.zone || '', planId: at.planId || null, pin: at.pin || null,
+    photos: [], injury: {}, investigation: {}, witnessList: [], team: [], involved: [], reporterName: cloud.enabled ? cloud.myName() : (await getSettings()).inspector || '',
+  });
+  location.hash = '#/incident/' + i.id;
+}
+/** Choisir plusieurs personnes (QHSE responsables, équipe d'enquête, pour info…) */
+async function peopleSheet({ title, hint = '', current = [], onDone }) {
+  if (navigator.onLine) await cloud.refreshDirectory().catch(() => {});
+  await loadDir();
+  const sel = new Set(current || []);
+  const list = Object.entries(DIR).map(([id, p]) => ({ id, ...p }))
+    .filter(p => p.role === 'admin' || !Array.isArray(p.projects) || !p.projects.length || p.projects.includes(PROJECT?.id))
+    .sort((a, b) => natural(a.name || '', b.name || ''));
+  openSheet(`<h3>${esc(title)}</h3>${hint ? `<p class="muted">${hint}</p>` : ''}
+    ${list.length > 6 ? `<input class="in" type="search" id="pp-q" placeholder="Nom, fonction, entreprise…" autocomplete="off" style="margin-bottom:10px">` : ''}
+    <div class="person-list">${list.map(p => `<button type="button" class="person-row ${sel.has(p.id) ? 'on' : ''}" data-pid="${esc(p.id)}" data-q="${esc([p.name, cloud.JOBS[p.job], p.company].join(' ').toLowerCase())}">
+      <span class="p-av">${initialsOf(p.name)}</span><span class="grow"><b>${esc(p.name || '—')}${p.id === cloud.uid() ? ' <span class="muted">(moi)</span>' : ''}</b><small>${esc(jobLabel(p) || 'Fonction non renseignée')}</small></span><span class="pp-check">${ic('check', 18)}</span></button>`).join('') || '<div class="empty">Aucune personne disponible.</div>'}</div>
+    <div style="display:grid;gap:8px;margin-top:10px"><button class="btn primary block" id="pp-ok">Valider</button><button class="btn block" data-close>Annuler</button></div>`,
+  (el, close) => {
+    el.querySelector('#pp-q')?.addEventListener('input', e => { const v = e.target.value.trim().toLowerCase(); el.querySelectorAll('.person-row').forEach(r => { r.hidden = !!v && !r.dataset.q.includes(v); }); });
+    el.querySelectorAll('.person-row').forEach(r => r.onclick = () => { const id = r.dataset.pid; sel.has(id) ? sel.delete(id) : sel.add(id); r.classList.toggle('on', sel.has(id)); navigator.vibrate?.(8); });
+    el.querySelector('#pp-ok').onclick = () => { close(); onDone([...sel]); };
+  });
+}
+const peopleRow = (key, label, ids, editable, multi = true) => {
+  const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
+  const inner = `<span class="grow"><small>${label}</small>${list.length ? `<span class="pp-avs">${list.map(id => `<span class="pp-pill"><span class="p-av sm">${initialsOf(personFull(id))}</span>${esc(personFull(id))}</span>`).join('')}</span>` : '<b class="muted">—</b>'}</span>`;
+  return editable ? `<button type="button" class="who-row" data-people="${key}" data-multi="${multi ? 1 : ''}">${inner}<span class="who-edit">${list.length ? 'Changer' : 'Choisir'}</span></button>` : `<div class="who-row">${inner}</div>`;
+};
+function incStepper(i) {
+  const steps = ['validate', 'investigation', 'closed'];
+  const cur = i.stage === 'review' ? 1 : i.stage === 'draft' ? -1 : steps.indexOf(i.stage);
+  if (i.stage === 'cancelled') return `<div class="inc-cancel">${ic('x', 16)} Incident annulé${i.cancelNote ? ' : ' + esc(i.cancelNote) : ''}</div>`;
+  return `<ol class="stepper">${steps.map((st, k) => `<li class="${k < cur || i.stage === 'closed' ? 'done' : k === cur ? 'cur' : ''}"><i>${k < cur || i.stage === 'closed' ? ic('check', 12) : ''}</i><span>${['À valider', 'Enquête', 'Clôturé'][k]}</span></li>`).join('')}</ol>`;
+}
+const incTab = { id: null, tab: 'decl' };
+async function vIncident(id) {
+  const i = await db.get('incidents', id);
+  if (!i || i.deleted) return vNotFound();
+  await loadDir();
+  const { subs, subList, plans, planList } = await maps();
+  const admin = canValidateInc(), owner = isMine(i);
+  const declEdit = (i.stage === 'draft' && owner) || (i.stage === 'validate' && (owner || admin)) || admin;
+  const invEdit = ['investigation', 'review'].includes(i.stage) && canInvestigate(i);
+  if (incTab.id !== id) { incTab.id = id; incTab.tab = i.stage === 'investigation' || i.stage === 'review' ? 'inv' : 'decl'; }
+  setTop({ title: i.ref || 'Incident', sub: i.stage === 'draft' ? 'Nouvelle déclaration' : (STAGES[i.stage]?.fr || ''), back: '#/incidents', actions: i.stage !== 'draft' ? [{ icon: 'download', aria: 'Rapport PDF', onClick: () => incidentPDF(i) }] : [] });
+  const save = debounce(() => db.put('incidents', i), 300);
+  onCleanup(() => save.flush());
+  const acts = (await pAll('actions')).filter(a => a.incidentId === i.id);
+  const planId = i.planId && plans[i.planId] ? i.planId : planList[0]?.id || null;
+  const yn = (k, v) => `<div class="seg yn" data-yn="${k}"><button type="button" data-v="1" class="${v === true ? 'on' : ''}">Oui</button><button type="button" data-v="0" class="${v === false ? 'on' : ''}">Non</button></div>`;
+  const sel = (k, list, v, ph = '— Choisir —', fr = null) => `<select class="in" data-k="${k}"><option value="">${ph}</option>${list.map(x => `<option value="${esc(x)}" ${x === v ? 'selected' : ''}>${esc(fr ? `${fr[x] || x}` : x)}</option>`).join('')}</select>`;
+  const req = '<span class="req">*</span>';
+  const tabs = i.stage === 'draft' ? [] : [['decl', 'Déclaration'], ['val', 'Validation'], ['inv', 'Enquête'], ['wit', `Témoins${(i.witnessList || []).length ? ' · ' + i.witnessList.length : ''}`], ['act', `Actions${acts.length ? ' · ' + acts.length : ''}`]];
+  const grave = incGrave(i);
+  // ---- bloc de tête : étape, gravité, boutons du circuit
+  const head = `<div class="card inc-head ${grave ? 'grave' : ''}">
+    <div class="row wrap" style="gap:8px">${i.stage === 'draft' ? '<span class="stage-chip draft">Brouillon</span>' : stageChip(i.stage)}${i.severity ? sevChip(i.severity) : ''}<span class="grow"></span><span class="muted small">${dateFR(i.date)}${i.time ? ' · ' + esc(i.time) : ''}</span></div>
+    <div class="act-head-title">${esc(i.title || 'Nouvel incident')}</div>
+    <div class="muted small">${esc([incTypes(i), i.zone ? 'Zone ' + i.zone : '', subs[i.subId]?.name].filter(Boolean).join(' · ') || 'À compléter')}</div>
+    ${i.stage !== 'draft' ? incStepper(i) : ''}
+    ${grave ? `<div class="flow-refused">${ic('siren', 18)}<span><b>Incident ${SEV[i.severity].m}</b><small>Signalé aux personnes concernées dans l’app.</small></span></div>` : ''}
+    ${i.refusal && i.stage === 'investigation' ? `<div class="flow-refused">${ic('alert', 18)}<span><b>Enquête renvoyée par ${esc(personFull(i.refusal.by))}</b><small>${esc(i.refusal.note || '')}</small></span></div>` : ''}
+    <div class="flow-btns">${incButtons(i, admin)}</div></div>`;
+  // ---- déclaration (formulaire Oasis)
+  const decl = `
+    <div class="section-head"><span>Ce qui s’est passé</span></div>
+    <div class="card">
+      <label class="f" style="margin-top:0">Description courte ${req}</label>
+      <input class="in" data-k="title" value="${esc(i.title)}" placeholder="ex. Ouvrier JDN glissé en ouvrant une caisse au cutter, coupure à la main droite">
+      <div class="btns" style="margin-bottom:0"><div><label class="f">Date de l’incident ${req}</label><input class="in" type="date" data-k="date" value="${esc(i.date || '')}"></div><div><label class="f">Heure ${req}</label><input class="in" type="time" data-k="time" value="${esc(i.time || '')}"></div></div>
+      <label class="f">Que s’est-il passé ? ${req}</label><textarea class="in" data-k="what" rows="4" placeholder="Description détaillée : ce qui a mené à l’incident et ce qui a suivi juste après">${esc(i.what)}</textarea>
+      <label class="f">Mesure immédiate prise ${req}</label><textarea class="in" data-k="immediate" placeholder="Ce qui a été fait tout de suite pour éviter une nouvelle exposition au même risque">${esc(i.immediate)}</textarea>
+      <label class="f">Photos et documents</label>
+      <label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="i-photo" multiple></label>
+      <div class="thumbs" id="i-thumbs"></div>
+    </div>
+    <div class="section-head"><span>Classement</span></div>
+    <div class="card">
+      <label class="f" style="margin-top:0">Type d’incident ${req} <span class="muted small">· limiter au type principal</span></label>
+      <div class="chips-wrap inc-types">${INC_TYPES.map(t => `<button type="button" class="pchip ${(i.types || []).includes(t) ? 'on' : ''}" data-itype="${t}">${esc(INC_TYPE_FR[t])}</button>`).join('')}</div>
+      <label class="f">Gravité réelle ${req}</label>
+      <div class="sev-seg" data-sevk="severity">${SEVERITIES.map(s => `<button type="button" data-v="${s}" class="${i.severity === s ? 'on' : ''}" style="--sc:${SEV[s].c};--sf:${SEV[s].fg}">${SEV[s].fr}</button>`).join('')}</div>
+      <label class="f">Type d’activité</label>${sel('activity', INC_ACTIVITIES, i.activity)}
+      <label class="f">Entreprise sous-traitante</label><select class="in" data-k="subId"><option value="">Aucune</option>${subList.filter(s => !s.archived || s.id === i.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === i.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <div class="btns" style="margin-bottom:0"><div><label class="f">Travail par point chaud ?</label>${yn('hotWork', i.hotWork)}</div><div><label class="f">Des témoins ? ${req}</label>${yn('witnesses', i.witnesses)}</div></div>
+      <label class="f">Qui a signalé l’incident sur place ?</label><input class="in" data-k="firstReporter" value="${esc(i.firstReporter || '')}" placeholder="Nom de la personne">
+    </div>
+    <div class="section-head"><span>Lieu</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
+    <div class="card">
+      <label class="f" style="margin-top:0" for="i-zone">Zone</label><input class="in" id="i-zone" data-k="zone" value="${esc(i.zone || '')}" autocomplete="off" placeholder="ex. B3, UTI 13">
+      ${planId ? `<div id="i-plan" class="pv plan-box" style="height:30vh;margin-top:12px"></div><button class="btn block" id="i-mv" style="margin-top:8px">${i.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'}</button>` : ''}
+    </div>
+    <div class="section-head"><span>Personnes</span></div>
+    <div class="card who-box" style="padding:0">
+      ${teamOn() ? `${peopleRow('qhse', 'QHSE responsable *', i.qhse, declEdit)}${peopleRow('manager', 'Responsable (Project / Site Manager) *', i.manager, declEdit, false)}${peopleRow('info', 'Pour info · voient l’incident dans l’app', i.info, declEdit)}` : ''}
+      <div class="who-row"><span class="grow"><small>Déclaré par</small><b>${esc(personFull(i.owner, i.reporterName || '—'))}</b><small>${i.reportedAt ? 'le ' + dtFR(i.reportedAt) : ''}</small></span></div>
+    </div>
+    ${i.stage === 'draft' ? `<button class="btn primary big" id="i-submit">${ic('check')} Déclarer l’incident</button>
+      <p class="muted small" style="text-align:center">L’incident sera envoyé pour validation à l’administrateur HSE.</p>` : ''}`;
+  // ---- validation
+  const v = i.validation || {};
+  const val = `<div class="section-head"><span>Validation</span>${v.at ? `<span class="muted small">${dtFR(v.at)}</span>` : ''}</div>
+    <div class="card">${i.stage === 'validate' ? `<p class="muted" style="margin-top:0">${admin ? 'Validez l’incident et choisissez le type d’enquête à mener.' : 'En attente de validation par l’administrateur HSE.'}</p>` : ''}
+      ${v.at || i.stage === 'cancelled' ? `<div class="kv"><span>Résultat</span><b>${i.stage === 'cancelled' ? 'Annulé' : v.result === 'rca' ? 'Analyse des causes (RCA)' : 'Enquête simple'}</b></div>
+      <div class="kv"><span>Gravité potentielle</span>${sevChip(i.potential)}</div>
+      <div class="kv"><span>Sous-types</span><b>${esc(Object.entries(i.subtypes || {}).filter(([, x]) => x).map(([t, x]) => `${INC_TYPE_FR[t] || t} : ${x}`).join(' · ') || '—')}</b></div>
+      <div class="kv"><span>Validé par</span><b>${esc(personFull(v.by, '—'))}</b></div>${v.note ? `<div class="kv"><span>Commentaire</span><b>${esc(v.note)}</b></div>` : ''}` : ''}
+    </div>`;
+  // ---- enquête
+  const inj = i.injury || {}, inv = i.investigation || {};
+  const injury = (i.types || []).some(t => t === 'Injury' || t === 'Illness');
+  const enq = `<div class="section-head"><span>Enquête</span><span class="muted small">${v.result === 'rca' ? 'RCA' : v.at ? 'simple' : ''}</span></div>
+    <div class="card who-box" style="padding:0">${teamOn() ? `${peopleRow('leader', 'Responsable d’enquête', i.leader, admin, false)}${peopleRow('team', 'Équipe d’enquête', i.team, admin || invEdit)}${peopleRow('involved', 'Personnes impliquées', i.involved, admin || invEdit)}${peopleRow('opsManager', 'Operations manager', i.opsManager, admin || invEdit, false)}` : ''}</div>
+    <div class="card">
+      ${i.stage === 'validate' || i.stage === 'draft' ? '<p class="muted" style="margin:0">L’enquête commence après la validation.</p>' : `
+      <p class="muted small" style="margin-top:0">Selon la gravité : enquête simple ou analyse complète des causes (RCA). Pour une RCA, remplissez d’abord l’enquête simple, puis joignez le rapport complet.</p>
+      <label class="f">Causes immédiates <span class="muted small">(actes et conditions dangereuses)</span></label><textarea class="in" data-inv="immediateCauses" ${invEdit ? '' : 'disabled'}>${esc(inv.immediateCauses || '')}</textarea>
+      <label class="f">Causes profondes</label><textarea class="in" data-inv="rootCauses" ${invEdit ? '' : 'disabled'}>${esc(inv.rootCauses || '')}</textarea>
+      <label class="f">Leçons à retenir</label><textarea class="in" data-inv="lessons" ${invEdit ? '' : 'disabled'}>${esc(inv.lessons || '')}</textarea>
+      <label class="f">Règle vitale (LSR) non respectée ?</label><input class="in" data-inv="lsr" value="${esc(inv.lsr || '')}" placeholder="ex. LSR 3 — ligne de tir" ${invEdit ? '' : 'disabled'}>
+      ${v.result === 'rca' ? `<label class="f">Rapport RCA complet <span class="muted small">(lien SharePoint)</span></label><input class="in" type="url" data-inv="rcaLink" value="${esc(inv.rcaLink || '')}" placeholder="https://…" ${invEdit ? '' : 'disabled'}>${inv.rcaLink && /^https:\/\//.test(inv.rcaLink) ? `<a class="small" href="${esc(inv.rcaLink)}" target="_blank" rel="noopener">Ouvrir le rapport</a>` : ''}` : ''}`}
+    </div>
+    ${injury ? `<div class="section-head"><span>Personne blessée</span></div>
+    <div class="card">
+      <label class="f" style="margin-top:0">Nom de la personne blessée</label><input class="in" data-inj="name" value="${esc(inj.name || '')}" ${invEdit || declEdit ? '' : 'disabled'}>
+      <div class="btns" style="margin-bottom:0"><div><label class="f">Employée par</label><select class="in" data-inj="employer" ${invEdit || declEdit ? '' : 'disabled'}><option value="">—</option>${INJ_EMPLOYER.map(x => `<option ${inj.employer === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+      <div><label class="f">Lié au travail ?</label><select class="in" data-inj="workRelated" ${invEdit || declEdit ? '' : 'disabled'}><option value="">—</option><option value="yes" ${inj.workRelated === 'yes' ? 'selected' : ''}>Work Related</option><option value="no" ${inj.workRelated === 'no' ? 'selected' : ''}>Non lié au travail</option></select></div></div>
+      <label class="f">Classification</label><select class="in" data-inj="classification" ${invEdit ? '' : 'disabled'}><option value="">—</option>${INJ_CLASS.map(x => `<option ${inj.classification === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+      <div class="btns" style="margin-bottom:0"><div><label class="f">Jours perdus</label><input class="in" type="number" min="0" inputmode="numeric" data-inj="daysLost" value="${esc(inj.daysLost ?? '')}" ${invEdit ? '' : 'disabled'}></div><div><label class="f">Jours de travail adapté</label><input class="in" type="number" min="0" inputmode="numeric" data-inj="restrictedDays" value="${esc(inj.restrictedDays ?? '')}" ${invEdit ? '' : 'disabled'}></div></div>
+      <label class="f">Mécanisme</label><select class="in" data-inj="mechanism" ${invEdit ? '' : 'disabled'}><option value="">—</option>${INJ_MECHANISM.map(x => `<option ${inj.mechanism === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+      <label class="f">Partie du corps</label><select class="in" data-inj="bodyPart" ${invEdit ? '' : 'disabled'}><option value="">—</option>${INJ_BODY.map(x => `<option ${inj.bodyPart === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+    </div>` : ''}`;
+  // ---- témoins
+  const wit = `<div class="section-head"><span>Témoins</span><span class="muted small">${(i.witnessList || []).length || ''}</span></div>
+    ${(i.witnessList || []).map((w, k) => `<div class="card wit-card"><div class="row"><span class="p-av">${initialsOf(w.name)}</span><span class="grow"><b>${esc(w.name)}</b><small class="muted">${esc([w.company, w.at ? dtFR(w.at) : ''].filter(Boolean).join(' · '))}</small></span>${invEdit ? `<button class="icon-btn" data-wdel="${k}" aria-label="Retirer">${ic('trash', 18)}</button>` : ''}</div>${w.statement ? `<p class="wit-st">${esc(w.statement)}</p>` : ''}</div>`).join('') || `<div class="card muted small">${i.witnesses === false ? 'Pas de témoin déclaré.' : 'Aucune déclaration de témoin pour l’instant.'}</div>`}
+    ${invEdit ? `<button class="btn block" id="i-wit">${ic('plus')} Ajouter une déclaration de témoin</button>` : ''}`;
+  // ---- actions
+  const act = `<div class="section-head"><span>Actions correctives</span><span class="muted small">${acts.length || ''}</span></div>
+    ${acts.map(a => actionCard(a, subs)).join('') || '<div class="card muted small">Aucune action pour l’instant. Ajoutez les actions correctives selon les conclusions de l’enquête.</div>'}
+    ${invEdit || admin ? `<button class="btn block" id="i-act">${ic('plus')} Créer une action corrective</button>` : ''}`;
+  const bodyOf = t => ({ decl, val, inv: enq, wit, act }[t] || decl);
+  view.innerHTML = `${head}
+    ${tabs.length ? `<div class="inc-tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" class="${incTab.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>` : ''}
+    <div id="i-body">${i.stage === 'draft' ? decl : bodyOf(incTab.tab)}</div>
+    ${i.stage === 'draft' && owner ? `<button class="btn danger block" id="i-del" style="margin-top:16px">${ic('trash')} Supprimer le brouillon</button>` : ''}`;
+  const bind = async () => {
+    const body = $('#i-body');
+    if (!declEdit) body.querySelectorAll('[data-k], .inc-types button, .sev-seg button, .yn button').forEach(el => { el.disabled = true; });
+    if (!declEdit) body.querySelectorAll('label.btn, #i-mv').forEach(el => el.remove());
+    if ($('#i-thumbs')) $('#i-thumbs').innerHTML = await thumbsHTML(i.photos);
+    if ($('#i-zone') && declEdit) zonePicker($('#i-zone'), plans[planId]);
+    if ($('#i-plan')) {
+      let moving = false;
+      const pins = () => i.pin ? [{ id: 'i', ...i.pin, color: '#C62828', label: '!', ghost: moving }] : [];
+      const pv = createPlanViewer($('#i-plan'), { imageURL: await db.blobURL(plans[planId].blobId), pins: pins(), focus: i.pin,
+        onTap: (x, y) => { if (!moving) return; i.pin = { x, y }; i.planId = planId; moving = false; $('#i-mv').textContent = 'Déplacer l’épingle'; $('#i-mv').classList.remove('primary'); pv.setPins(pins()); save.flush(); } });
+      onCleanup(() => pv.destroy());
+      $('#i-mv')?.addEventListener('click', e => { moving = !moving; e.target.textContent = moving ? 'Touchez l’emplacement sur le plan…' : (i.pin ? 'Déplacer l’épingle' : 'Placer l’épingle sur le plan'); e.target.classList.toggle('primary', moving); pv.setPins(pins()); });
+    }
+  };
+  await bind();
+  view.addEventListener('input', e => {
+    const k = e.target.dataset.k, iv = e.target.dataset.inv, ij = e.target.dataset.inj;
+    if (k && k !== 'subId' && k !== 'activity') { i[k] = e.target.value; save(); }
+    if (iv) { i.investigation = { ...(i.investigation || {}), [iv]: e.target.value }; save(); }
+    if (ij && e.target.tagName !== 'SELECT') { i.injury = { ...(i.injury || {}), [ij]: e.target.type === 'number' ? (e.target.value === '' ? null : +e.target.value) : e.target.value }; save(); }
+  });
+  view.addEventListener('change', async e => {
+    const k = e.target.dataset.k, ij = e.target.dataset.inj;
+    if (k === 'subId' || k === 'activity') { i[k] = e.target.value || null; save.flush(); return; }
+    if (ij && e.target.tagName === 'SELECT') { i.injury = { ...(i.injury || {}), [ij]: e.target.value }; save.flush(); return; }
+    if (e.target.id === 'i-photo') { toast('Compression…'); i.photos = [...(i.photos || []), ...photoBy(i, await addPhotos(e.target.files))]; save.flush(); $('#i-thumbs').innerHTML = await thumbsHTML(i.photos); e.target.value = ''; }
+  });
+  view.addEventListener('click', async e => {
+    const tb = e.target.closest('[data-tab]');
+    if (tb) { save.flush(); incTab.tab = tb.dataset.tab; view.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b === tb)); $('#i-body').innerHTML = bodyOf(incTab.tab); await bind(); return; }
+    const it = e.target.closest('[data-itype]');
+    if (it && !it.disabled) { const t = it.dataset.itype, s2 = new Set(i.types || []); s2.has(t) ? s2.delete(t) : s2.add(t); i.types = INC_TYPES.filter(x => s2.has(x)); it.classList.toggle('on', s2.has(t)); save.flush(); return; }
+    const sv = e.target.closest('[data-sevk] [data-v]');
+    if (sv && !sv.disabled) { i.severity = sv.dataset.v; sv.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === sv)); save.flush(); return; }
+    const y = e.target.closest('[data-yn] [data-v]');
+    if (y && !y.disabled) { const k = y.closest('[data-yn]').dataset.yn; i[k] = y.dataset.v === '1'; y.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === y)); save.flush(); return; }
+    const pp = e.target.closest('[data-people]');
+    if (pp) {
+      save.flush();
+      const k = pp.dataset.people, multi = !!pp.dataset.multi;
+      const titles = { qhse: 'QHSE responsable', manager: 'Responsable (Project / Site Manager)', info: 'Pour info', leader: 'Responsable d’enquête', team: 'Équipe d’enquête', involved: 'Personnes impliquées', opsManager: 'Operations manager' };
+      const done = async val => { i[k] = val; await db.put('incidents', i); render(); };
+      if (multi) peopleSheet({ title: titles[k], current: i[k] || [], onDone: done });
+      else personSheet({ title: titles[k], current: i[k], noneLabel: 'Personne', onPick: id => done(id || null) });
+      return;
+    }
+    const wd = e.target.closest('[data-wdel]');
+    if (wd && await confirmBox('Retirer cette déclaration ?', '', 'Retirer')) { i.witnessList = i.witnessList.filter((_, k) => k !== +wd.dataset.wdel); await db.put('incidents', i); render(); return; }
+    const go = e.target.closest('[data-igo]');
+    if (go) { save.flush(); return incGo(i, go.dataset.igo); }
+    const ph = e.target.closest('[data-photo]');
+    if (ph) photoViewer(ph.dataset.photo, !declEdit ? null : async () => { i.photos = i.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#i-thumbs').innerHTML = await thumbsHTML(i.photos); }, null);
+    if (e.target.closest('#i-wit')) return witnessSheet(i);
+    if (e.target.closest('#i-act')) {
+      const a = await createAction(null, { subId: i.subId || null, planId: i.pin ? planId : null, pin: i.pin || null, observation: i.title || '', priority: ['Major', 'Serious'].includes(i.severity) ? 'High' : 'Medium' });
+      a.incidentId = i.id; a.incidentRef = i.ref; a.zone = i.zone || ''; await db.put('actions', a); location.hash = '#/action/' + a.id; return;
+    }
+    if (e.target.closest('#i-submit')) return incGo(i, 'submit');
+    if (e.target.closest('#i-del') && await confirmBox('Supprimer ce brouillon ?', '', 'Supprimer')) { await db.remove('incidents', i.id); location.replace('#/incidents'); }
+  });
+}
+function incButtons(i, admin) {
+  if (i.stage === 'draft') return '';
+  if (i.stage === 'validate') return admin
+    ? `<div class="flow-2"><button class="btn danger" data-igo="cancel">${ic('x', 18)} Annuler</button><button class="btn primary" data-igo="validate">${ic('check', 18)} Valider</button></div>`
+    : `<p class="flow-wait">${ic('clock', 18)}<span>En attente de validation par <b>l’administrateur HSE</b></span></p>`;
+  if (i.stage === 'investigation') return canInvestigate(i)
+    ? `<div class="flow-2 one"><button class="btn primary" data-igo="finish">${ic('check', 18)} Enquête terminée</button></div><p class="muted small flow-hint">L’administrateur HSE clôturera l’incident ou le renverra avec un commentaire.</p>`
+    : `<p class="flow-wait">${ic('clock', 18)}<span>Enquête en cours${i.leader ? ` · <b>${esc(personFull(i.leader))}</b>` : ''}</span></p>`;
+  if (i.stage === 'review') return admin
+    ? `<div class="flow-2"><button class="btn danger" data-igo="back">${ic('x', 18)} Renvoyer</button><button class="btn primary" data-igo="close">${ic('check', 18)} Clôturer</button></div>`
+    : `<p class="flow-wait">${ic('clock', 18)}<span>Enquête terminée · en attente de clôture par <b>l’administrateur HSE</b></span></p>`;
+  return admin ? `<button class="btn block" data-igo="reopen">Rouvrir l’incident</button>` : '';
+}
+/** Faire avancer un incident (déclarer, valider, annuler, terminer l'enquête, clôturer, renvoyer, rouvrir) */
+async function incGo(i, op) {
+  if (op === 'submit') {
+    const miss = [!i.title && 'description courte', !i.date && 'date', !i.time && 'heure', !i.what && 'ce qui s’est passé', !i.immediate && 'mesure immédiate', !(i.types || []).length && 'type', !i.severity && 'gravité réelle', i.witnesses === null && 'témoins oui/non',
+      teamOn() && !(i.qhse || []).length && 'QHSE responsable', teamOn() && !i.manager && 'responsable'].filter(Boolean);
+    if (miss.length) { toast('À compléter : ' + miss.join(', '), 4500); return; }
+    i.stage = 'validate'; i.reportedAt = new Date().toISOString(); logStep(i, 'declared'); await db.put('incidents', i);
+    toast('Incident déclaré · envoyé pour validation'); render(); return;
+  }
+  if (op === 'validate') return validateSheet(i);
+  if (op === 'cancel' || op === 'back') {
+    const cancel = op === 'cancel';
+    openSheet(`<h3>${cancel ? 'Annuler l’incident' : 'Renvoyer l’enquête'}</h3><p class="muted">${cancel ? 'Ex. doublon, ce n’est pas un incident.' : 'Dites ce qui manque : le responsable d’enquête verra votre commentaire.'}</p>
+      <textarea class="in" id="ig-note" rows="3"></textarea>
+      <div style="display:grid;gap:10px;margin-top:12px"><button class="btn danger block" id="ig-go">${cancel ? 'Annuler l’incident' : 'Renvoyer'}</button><button class="btn block" data-close>Retour</button></div>`,
+    (el, close) => el.querySelector('#ig-go').onclick = async () => {
+      const note = el.querySelector('#ig-note').value.trim(); if (!note) { toast('Ajoutez un commentaire'); return; }
+      close();
+      if (cancel) { i.stage = 'cancelled'; i.cancelNote = note; logStep(i, 'cancelled', { note }); }
+      else { i.stage = 'investigation'; i.refusal = { by: cloud.uid(), note, at: new Date().toISOString() }; logStep(i, 'refuse', { note }); }
+      await db.put('incidents', i); toast(cancel ? 'Incident annulé' : 'Enquête renvoyée'); render();
+    });
+    return;
+  }
+  if (op === 'finish') {
+    if (!(i.investigation?.immediateCauses || i.investigation?.rootCauses)) { incTab.tab = 'inv'; toast('Remplissez au moins les causes de l’incident', 3500); render(); return; }
+    i.stage = 'review'; i.refusal = null; logStep(i, 'investigated');
+  }
+  if (op === 'close') { i.stage = 'closed'; i.closedAt = new Date().toISOString(); logStep(i, 'closed'); }
+  if (op === 'reopen') { if (!await confirmBox('Rouvrir l’incident ?', 'Il repassera à l’étape Enquête.', 'Rouvrir', 'primary')) return; i.stage = 'investigation'; i.closedAt = null; logStep(i, 'reopen'); }
+  await db.put('incidents', i); navigator.vibrate?.(20);
+  toast({ finish: 'Enquête terminée · envoyée pour clôture', close: 'Incident clôturé', reopen: 'Incident rouvert' }[op] || 'Enregistré'); render();
+}
+async function validateSheet(i) {
+  const st = { result: i.validation?.result || 'basic', potential: i.potential || i.severity || null, subtypes: { ...(i.subtypes || {}) }, leader: i.leader || null };
+  const draw = el => {
+    el.innerHTML = `<h3>Valider l’incident</h3>
+      <label class="f" style="margin-top:0">Type d’enquête</label>
+      <div class="seg type-seg" id="v-res"><button type="button" data-r="basic" class="${st.result === 'basic' ? 'on' : ''}">Enquête simple<small>formulaire d’enquête</small></button><button type="button" data-r="rca" class="${st.result === 'rca' ? 'on' : ''}">Analyse des causes<small>RCA complète</small></button></div>
+      <label class="f">Gravité potentielle</label>
+      <div class="sev-seg" id="v-pot">${SEVERITIES.map(s => `<button type="button" data-v="${s}" class="${st.potential === s ? 'on' : ''}" style="--sc:${SEV[s].c};--sf:${SEV[s].fg}">${SEV[s].fr}</button>`).join('')}</div>
+      ${(i.types || []).map(t => `<label class="f">Sous-type · ${esc(INC_TYPE_FR[t] || t)}</label><select class="in" data-st="${esc(t)}"><option value="">—</option>${(INC_SUBTYPES[t] || []).map(x => `<option ${st.subtypes[t] === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`).join('')}
+      ${teamOn() ? `<label class="f">Responsable d’enquête</label><div class="who-box" style="margin-top:0"><button type="button" class="who-row" id="v-lead"><span class="p-av ${st.leader ? '' : 'none'}">${st.leader ? initialsOf(personFull(st.leader)) : ic('user', 18)}</span><span class="grow"><b>${st.leader ? esc(personFull(st.leader)) : '<span class="muted">À choisir</span>'}</b><small>${st.leader ? esc(jobLabel(DIR[st.leader])) : 'Mène l’enquête et ajoute les actions'}</small></span><span class="who-edit">${st.leader ? 'Changer' : 'Choisir'}</span></button></div>` : ''}
+      <label class="f">Commentaire</label><textarea class="in" id="v-note" rows="2">${esc(i.validation?.note || '')}</textarea>
+      <div style="display:grid;gap:10px;margin-top:14px"><button class="btn primary block" id="v-ok">${ic('check')} Valider et lancer l’enquête</button><button class="btn block" data-close>Annuler</button></div>`;
+  };
+  openSheet('<div id="v-wrap"></div>', (el, close) => {
+    const wrap = el.querySelector('#v-wrap'); draw(wrap);
+    wrap.addEventListener('change', e => { const t = e.target.dataset.st; if (t) st.subtypes[t] = e.target.value; });
+    wrap.addEventListener('click', e => {
+      const r = e.target.closest('[data-r]'); if (r) { st.result = r.dataset.r; wrap.querySelectorAll('[data-r]').forEach(b => b.classList.toggle('on', b === r)); return; }
+      const p = e.target.closest('#v-pot [data-v]'); if (p) { st.potential = p.dataset.v; wrap.querySelectorAll('#v-pot button').forEach(b => b.classList.toggle('on', b === p)); return; }
+      if (e.target.closest('#v-lead')) { const note = wrap.querySelector('#v-note').value; close(); personSheet({ title: 'Responsable d’enquête', current: st.leader, onPick: id => { st.leader = id; i.validation = { ...(i.validation || {}), note }; validateSheetWith(i, st); } }); return; }
+      if (e.target.closest('#v-ok')) {
+        if (!st.potential) { toast('Choisissez la gravité potentielle'); return; }
+        const note = wrap.querySelector('#v-note').value.trim();
+        close(); confirmValidation(i, st, note);
+      }
+    });
+  });
+}
+// réouvre la feuille de validation avec l'état choisi (après le choix du responsable d'enquête)
+function validateSheetWith(i, st) { validateSheet(Object.assign(i, { leader: st.leader, potential: st.potential, subtypes: st.subtypes, validation: { ...(i.validation || {}), result: st.result } })); }
+async function confirmValidation(i, st, note) {
+  i.potential = st.potential; i.subtypes = st.subtypes; i.leader = st.leader || i.leader || null;
+  i.validation = { result: st.result, by: cloud.uid(), at: new Date().toISOString(), note };
+  i.stage = 'investigation'; logStep(i, 'validated', { note });
+  await db.put('incidents', i); incTab.tab = 'inv'; toast('Incident validé · enquête lancée'); render();
+}
+function witnessSheet(i) {
+  openSheet(`<h3>Déclaration de témoin</h3>
+    <label class="f" style="margin-top:0">Nom du témoin</label><input class="in" id="w-name" autocomplete="off">
+    <label class="f">Entreprise</label><input class="in" id="w-comp" list="comp-list2" autocomplete="off"><datalist id="comp-list2">${['JDN-Besix', ...Object.values(DIR).map(p => p.company)].filter((x, k, a) => x && a.indexOf(x) === k).map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+    <label class="f">Ce qu’il a vu</label><textarea class="in" id="w-st" rows="4"></textarea>
+    <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="w-ok">Enregistrer</button><button class="btn block" data-close>Annuler</button></div>`,
+  (el, close) => el.querySelector('#w-ok').onclick = async () => {
+    const name = el.querySelector('#w-name').value.trim(); if (!name) { toast('Nom du témoin'); return; }
+    i.witnessList = [...(i.witnessList || []), { name, company: el.querySelector('#w-comp').value.trim(), statement: el.querySelector('#w-st').value.trim(), at: new Date().toISOString(), by: cloud.uid() }];
+    close(); await db.put('incidents', i); toast('Déclaration ajoutée'); render();
+  });
+}
+// ---- liste des incidents : cartes sur téléphone, tableau façon Oasis sur PC
+const incF = { stage: 'open' };
+function incCard(i, subs) {
+  return `<a class="card link inc-card ${incGrave(i) ? 'grave' : ''}" href="#/incident/${i.id}">
+    <div class="row" style="gap:8px">${i.stage === 'draft' ? '<span class="stage-chip draft">Brouillon</span>' : stageChip(i.stage)}${i.severity ? sevChip(i.severity) : ''}<span class="grow"></span><span class="muted small">${dateFR(i.date)}</span></div>
+    <div class="act-title">${esc(i.title || 'Incident à compléter')}</div>
+    <div class="muted small act-meta"><span class="ellip">${esc([i.ref, incTypes(i), i.zone ? 'Zone ' + i.zone : ''].filter(Boolean).join(' · '))}</span>${subs[i.subId] ? subChip(subs[i.subId]) : ''}</div></a>`;
+}
+async function vIncidents() {
+  setTop({ title: 'Incidents', sub: PROJECT?.name || '', actions: [{ icon: 'plus', aria: 'Déclarer un incident', onClick: () => newIncident() }] });
+  const { subs } = await maps();
+  const all = (await pAll('incidents')).filter(i => i.stage !== 'draft' || isMine(i)).sort((a, b) => ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || '')));
+  const F = { open: ['En cours', i => incOpen(i) || i.stage === 'draft'], closed: ['Clôturés', i => i.stage === 'closed'], cancelled: ['Annulés', i => i.stage === 'cancelled'], all: ['Tous', () => true] };
+  const subOf = i => Object.values(i.subtypes || {}).filter(Boolean).join(', ');
+  const draw = () => {
+    const list = all.filter(F[incF.stage][1]);
+    $('#ibody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-is="${k}" class="${incF.stage === k ? 'on' : ''}">${l}<b>${all.filter(f).length}</b></button>`).join('')}</div>
+      <div class="inc-cards">${list.map(i => incCard(i, subs)).join('') || '<div class="empty">Aucun incident.</div>'}</div>
+      <div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Incident ID</th><th>Date et heure</th><th>Étape</th><th>Type</th><th>Sous-type</th><th>Employé par</th><th>Classification</th><th>Jours perdus</th><th>Description</th><th>Gravité potentielle</th><th>Gravité réelle</th><th>Signalé par</th><th>Entreprise</th></tr></thead><tbody>
+      ${list.map(i => `<tr data-href="#/incident/${i.id}" tabindex="0"><td><a href="#/incident/${i.id}">${esc(i.ref || '—')}</a></td><td class="it-due">${dateFR(i.date)}<br><span class="muted">${esc(i.time || '')}</span></td><td>${i.stage === 'draft' ? '<span class="stage-chip draft">Brouillon</span>' : stageChip(i.stage)}</td>
+        <td>${esc(incTypes(i) || '—')}</td><td>${esc(subOf(i) || '—')}</td><td>${esc(i.injury?.employer || '—')}</td><td>${esc(i.injury?.classification || '—')}</td><td>${i.injury?.daysLost ?? '—'}</td>
+        <td class="it-what"><b>${esc(i.title || '—')}</b></td><td>${sevChip(i.potential)}</td><td>${sevChip(i.severity)}</td><td>${esc(personFull(i.owner, i.reporterName || '—'))}</td><td>${subs[i.subId] ? subChip(subs[i.subId]) : '<span class="muted">—</span>'}</td></tr>`).join('') || '<tr><td colspan="13" class="it-empty">Aucun incident</td></tr>'}</tbody></table></div>`;
+    view.querySelectorAll('.inc-table tr[data-href]').forEach(tr => { tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href; }; });
+  };
+  view.innerHTML = `<button class="btn primary big inc-new" id="i-new">${ic('siren')} Déclarer un incident</button><div id="ibody" style="margin-top:12px"></div>`;
+  draw();
+  $('#i-new').onclick = () => newIncident();
+  view.addEventListener('click', e => { const b = e.target.closest('[data-is]'); if (b) { incF.stage = b.dataset.is; draw(); } });
+}
+/** Accueil : incidents graves ouverts + incidents qui m'attendent (valider, enquêter, clôturer) */
+async function homeIncidents(subs) {
+  const all = (await pAll('incidents')).filter(i => !i.deleted && i.stage !== 'draft');
+  const u = cloud.uid(), admin = canValidateInc();
+  const mine = all.filter(i => (admin && (i.stage === 'validate' || i.stage === 'review')) || (i.stage === 'investigation' && teamOn() && incEditors(i).includes(u)));
+  const grave = all.filter(incGrave).filter(i => !mine.includes(i));
+  if (!mine.length && !grave.length) return '';
+  const label = i => i.stage === 'validate' ? 'À valider' : i.stage === 'review' ? 'À clôturer' : 'Enquête à mener';
+  return `<div class="section-head"><span>Incidents</span><a class="small" href="#/incidents">Tout voir</a></div>
+    <div class="inc-alerts">${[...mine, ...grave].slice(0, 5).map(i => `<a class="inc-alert ${incGrave(i) ? 'grave' : ''}" href="#/incident/${i.id}"><span class="ia-ic">${ic('siren', 20)}</span>
+      <span class="grow"><b class="ellip">${esc(i.title || i.ref)}</b><small>${esc([mine.includes(i) ? label(i) : 'Incident ' + (SEV[i.severity]?.m || ''), dateFR(i.date), subs[i.subId]?.name].filter(Boolean).join(' · '))}</small></span>${sevChip(i.severity)}</a>`).join('')}</div>`;
+}
+
+/** Rapport PDF d'un incident (même habillage que le rapport d'audit) */
+async function incidentPDF(i) {
+  if (!window.jspdf) { toast('Le module PDF n’est pas encore chargé, réessayez'); return; }
+  toast('Préparation du PDF…');
+  const { jsPDF } = window.jspdf;
+  const { subs } = await maps();
+  const acts = (await db.all('actions')).filter(a => a.incidentId === i.id && !a.deleted);
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const W = 210, M = 14, CW = W - 2 * M, BR = [11, 45, 91], INK = [15, 27, 45], MU = [85, 97, 112];
+  const header = () => { doc.setFillColor(...BR); doc.rect(0, 0, W, 14, 'F'); doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.text('Rapport d’incident', M, 9.2);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.text(`${i.ref || ''}  ·  ${PROJECT?.name || ''}`, W - M, 9.2, { align: 'right' }); doc.setTextColor(...INK); };
+  const T = { theme: 'grid', margin: { left: M, right: M, top: 22 }, styles: { fontSize: 8.5, cellPadding: 2, textColor: INK, lineColor: [210, 216, 224], lineWidth: 0.2 }, headStyles: { fillColor: BR, textColor: 255, fontStyle: 'bold' }, didDrawPage: header };
+  const kv = rows => ({ ...T, body: rows.filter(r => r[1] !== undefined), columnStyles: { 0: { cellWidth: 52, textColor: MU }, 1: { fontStyle: 'bold' } }, theme: 'plain', styles: { ...T.styles, lineWidth: 0 } });
+  let y = 24;
+  const section = t => { if (y > 255) { doc.addPage(); y = 24; } doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...BR); doc.text(t, M, y); doc.setDrawColor(...BR); doc.setLineWidth(0.5); doc.line(M, y + 2, W - M, y + 2); doc.setTextColor(...INK); y += 6; };
+  const after = () => { y = doc.lastAutoTable.finalY + 8; };
+  header();
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.text(doc.splitTextToSize(i.title || 'Incident', CW), M, y + 4); y += 8 + 7 * (doc.splitTextToSize(i.title || '', CW).length - 1);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...MU);
+  doc.text(`${STAGES[i.stage]?.fr || i.stage} · gravité réelle : ${SEV[i.severity]?.fr || '—'}${i.potential ? ' · potentielle : ' + SEV[i.potential].fr : ''}`, M, y + 2); doc.setTextColor(...INK); y += 8;
+  section('Déclaration');
+  doc.autoTable({ ...kv([['Date et heure', `${dateFR(i.date)} ${i.time || ''}`], ['Déclaré le', i.reportedAt ? dtFR(i.reportedAt) : '—'], ['Déclaré par', personFull(i.owner, i.reporterName || '—')], ['Type', incTypes(i) || '—'],
+    ['Sous-type', Object.values(i.subtypes || {}).filter(Boolean).join(', ') || '—'], ['Activité', i.activity || '—'], ['Zone', i.zone || '—'], ['Entreprise', subs[i.subId]?.name || '—'],
+    ['Point chaud', i.hotWork === true ? 'Oui' : i.hotWork === false ? 'Non' : '—'], ['Témoins', i.witnesses === true ? 'Oui' : i.witnesses === false ? 'Non' : '—'], ['Signalé sur place par', i.firstReporter || '—'],
+    ['QHSE responsable', (i.qhse || []).map(x => personFull(x)).join(', ') || '—'], ['Responsable', personFull(i.manager, '—')]]), startY: y }); after();
+  section('Ce qui s’est passé');
+  doc.autoTable({ ...T, startY: y, head: [['Description', 'Mesure immédiate prise']], body: [[i.what || '—', i.immediate || '—']] }); after();
+  if (i.validation?.at) { section('Validation'); doc.autoTable({ ...kv([['Résultat', i.validation.result === 'rca' ? 'Analyse des causes (RCA)' : 'Enquête simple'], ['Validé par', personFull(i.validation.by, '—')], ['Le', dtFR(i.validation.at)], ['Responsable d’enquête', personFull(i.leader, '—')], ['Commentaire', i.validation.note || '—']]), startY: y }); after(); }
+  const inv = i.investigation || {};
+  if (inv.immediateCauses || inv.rootCauses || inv.lessons) { section('Enquête'); doc.autoTable({ ...kv([['Causes immédiates', inv.immediateCauses || '—'], ['Causes profondes', inv.rootCauses || '—'], ['Leçons à retenir', inv.lessons || '—'], ['LSR non respectée', inv.lsr || '—'], ...(inv.rcaLink ? [['Rapport RCA', inv.rcaLink]] : [])]), startY: y }); after(); }
+  const inj = i.injury || {};
+  if ((i.types || []).some(t => t === 'Injury' || t === 'Illness')) { section('Personne blessée'); doc.autoTable({ ...kv([['Nom', inj.name || '—'], ['Employée par', inj.employer || '—'], ['Classification', inj.classification || '—'], ['Jours perdus / adaptés', `${inj.daysLost ?? '—'} / ${inj.restrictedDays ?? '—'}`], ['Mécanisme', inj.mechanism || '—'], ['Partie du corps', inj.bodyPart || '—']]), startY: y }); after(); }
+  if ((i.witnessList || []).length) { section('Témoins'); doc.autoTable({ ...T, startY: y, head: [['Témoin', 'Entreprise', 'Déclaration']], body: i.witnessList.map(w => [w.name, w.company || '', w.statement || '']), columnStyles: { 2: { cellWidth: 100 } } }); after(); }
+  if (acts.length) { section('Actions correctives'); doc.autoTable({ ...T, startY: y, head: [['Action', 'Assignée à', 'Échéance', 'Statut']], body: acts.map(a => [a.corrective || a.observation || '—', a.assignee ? personFull(a.assignee) : (a.responsibility || '—'), dateFR(a.dueDate), STATUS_FR[a.status] || a.status]) }); after(); }
+  // photos (4 au plus)
+  const ph = [];
+  for (const id of (i.photos || []).slice(0, 4)) { const b = await db.getBlob(id).catch(() => null); if (b) ph.push(await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); })); }
+  if (ph.length) { if (y > 200) { doc.addPage(); header(); y = 24; } section('Photos'); const w = (CW - 6) / 2, h = w * 0.75; ph.forEach((u, k) => { const x = M + (k % 2) * (w + 6), yy = y + Math.floor(k / 2) * (h + 6); if (yy + h > 285) return; try { doc.addImage(u, 'JPEG', x, yy, w, h, undefined, 'FAST'); } catch { /* image illisible */ } }); }
+  const n = doc.getNumberOfPages();
+  for (let k = 1; k <= n; k++) { doc.setPage(k); doc.setFontSize(7.5); doc.setTextColor(...MU); doc.text(`${BRAND.name} · ${i.ref || ''}`, M, 290); doc.text(`Page ${k} / ${n}`, W - M, 290, { align: 'right' }); }
+  const file = new File([doc.output('blob')], `${i.ref || 'incident'}.pdf`, { type: 'application/pdf' });
+  readySheet(file);
 }
 
 // ---------- carte / plan ----------
@@ -3782,6 +4238,8 @@ const routes = [
   [/^\/member\/([^/]+)$/, vMember, 'home'],
   [/^\/levels$/, vLevels, 'home'],
   [/^\/observations$/, vObservations, 'obs'],
+  [/^\/incidents$/, vIncidents, 'inc'],
+  [/^\/incident\/([^/]+)$/, vIncident, 'inc'],
   [/^\/obs\/([^/]+)$/, vObs, 'obs'],
 ];
 

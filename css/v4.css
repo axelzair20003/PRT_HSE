@@ -626,3 +626,50 @@ button.who-row:active { background: var(--surface-2); }
   .mk-list { display: none; }
 }
 .mk-list { white-space: nowrap; flex: none; }
+
+/* =========================================================================
+   v4.7 — incidents (modèle Oasis)
+   ========================================================================= */
+.sev-chip, .stage-chip { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 7px; background: var(--sc); color: var(--sf); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.stage-chip.draft { background: var(--surface-2); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-2); }
+.inc-head.grave { box-shadow: inset 4px 0 0 #C62828, var(--sh-2); }
+.inc-cancel { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #B26BC4 12%, var(--surface)); color: #7B3A8C; font-weight: 600; font-size: 14.5px; }
+.inc-tabs { display: flex; gap: 6px; overflow-x: auto; margin: 14px -2px 4px; padding: 2px; scrollbar-width: none; }
+.inc-tabs::-webkit-scrollbar { display: none; }
+.inc-tabs button { flex: none; min-height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--muted); font: inherit; font-size: 14.5px; font-weight: 600; white-space: nowrap; }
+.inc-tabs button.on { background: var(--brand); color: #fff; box-shadow: none; }
+:root[data-theme="dark"] .inc-tabs button.on { background: #2563C9; }
+.req { color: var(--danger); font-weight: 700; }
+.sev-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.sev-seg button { min-height: 46px; border: 0; border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--line-2); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; }
+.sev-seg button::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--sc); margin-right: 6px; vertical-align: 0; }
+.sev-seg button.on { background: var(--sc); color: var(--sf); box-shadow: 0 4px 12px color-mix(in srgb, var(--sc) 35%, transparent); }
+.sev-seg button.on::before { background: currentColor; opacity: .7; }
+.seg.yn button { min-height: 44px; }
+.inc-types .pchip { min-height: 40px; }
+.kv { display: grid; grid-template-columns: 150px 1fr; gap: 10px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14.5px; }
+.kv:first-child { border-top: 0; }
+.kv > span { color: var(--muted); }
+.kv b { font-weight: 600; }
+.pp-avs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.pp-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 99px; background: var(--surface-2); font-size: 14px; font-weight: 600; }
+.p-av.sm { width: 26px; height: 26px; font-size: 11px; }
+.pp-check { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px var(--line-2); color: transparent; flex: none; }
+.person-row.on .pp-check { background: var(--brand-2); color: #fff; box-shadow: none; }
+.wit-card .row { gap: 12px; }
+.wit-card .grow { display: grid; }
+.wit-st { margin: 10px 0 0; white-space: pre-wrap; }
+.inc-card.grave { box-shadow: inset 4px 0 0 #C62828, var(--sh-1); }
+.inc-table { display: none; }
+@media (min-width: 1024px) { .inc-cards { display: none; } .inc-table { display: block; } .inc-new { max-width: 360px; } }
+.inc-alerts { display: grid; gap: 8px; }
+.inc-alert { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line), var(--sh-1); color: var(--ink); text-decoration: none; }
+.inc-alert .grow { display: grid; min-width: 0; }
+.inc-alert b { font-weight: 600; }
+.inc-alert small { color: var(--muted); font-size: 13px; }
+.ia-ic { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, #C62828 10%, var(--surface)); color: #C62828; }
+.inc-alert.grave { background: #C62828; box-shadow: 0 6px 18px rgba(198,40,40,.28); }
+.inc-alert.grave b, .inc-alert.grave small { color: #fff; }
+.inc-alert.grave .ia-ic { background: rgba(255,255,255,.18); color: #fff; }
+.inc-alert.grave .sev-chip { box-shadow: 0 0 0 1.5px rgba(255,255,255,.6); }
+.inc-alert:active { transform: scale(.985); }

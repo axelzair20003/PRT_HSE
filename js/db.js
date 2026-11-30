@@ -4,8 +4,8 @@
 // et pousser les changements — voir js/sync.js.
 
 const DB_NAME = 'prt-hse';
-const DB_VERSION = 3; // v2 : ajout des projets ; v3 : observations HSE
-export const STORES = ['projects', 'subs', 'plans', 'inspections', 'actions', 'observations', 'blobs', 'meta', 'outbox'];
+const DB_VERSION = 4; // v2 : projets ; v3 : observations HSE ; v4 : incidents
+export const STORES = ['projects', 'subs', 'plans', 'inspections', 'actions', 'observations', 'incidents', 'blobs', 'meta', 'outbox'];
 
 let dbp = null;
 function open() {
