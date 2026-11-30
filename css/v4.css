@@ -804,3 +804,10 @@ button.who-row:active { background: var(--surface-2); }
 }
 #my-items .empty { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-weight: 500; }
 #my-items .empty::before { content: ""; width: 18px; height: 18px; border-radius: 50%; background: color-mix(in srgb, #2E7D32 18%, transparent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232E7D32' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5L20 7'/%3E%3C/svg%3E") center/12px no-repeat; }
+/* bandeau des chiffres du chantier */
+.kpi-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin-bottom: 18px; border-radius: 16px; overflow: hidden; background: var(--line); box-shadow: var(--sh-1); }
+.kpi-strip a { display: grid; gap: 2px; padding: 14px 16px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.kpi-strip b { font-size: 26px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kpi-strip span { font-size: 13px; color: var(--muted); font-weight: 500; }
+.kpi-strip a:hover { background: color-mix(in srgb, var(--brand-2) 5%, var(--surface)); }
+@media (min-width: 1024px) { .kpi-strip { grid-template-columns: repeat(6, 1fr); } .kpi-strip a { padding: 18px 20px; } .kpi-strip b { font-size: 30px; } }

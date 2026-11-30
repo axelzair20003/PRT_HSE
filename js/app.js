@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.13.1';
+export const APP_VERSION = '4.13.2';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -778,6 +778,17 @@ async function teamWeekCard() {
       <span class="grow"><b class="ellip">${esc(r.name)}</b><small class="${r.idle ? 'tw-idle' : 'muted'}">${when(r)}</small></span>
       <span class="tw-n"><b>${r.week}</b><small>audit${r.week > 1 ? 's' : ''}</small></span>${ic('chevron', 18)}</a>`).join('')}</div>`;
 }
+/** Bandeau des chiffres du chantier (pleine largeur) : score PRT, audits, actions, incidents, permis */
+async function kpiStrip(month, avgPct, nLate, nOpen) {
+  const inc = (await pAll('incidents')).filter(i => !i.deleted && !['closed', 'cancelled'].includes(i.stage)).length;
+  const per = (await pAll('permits')).filter(p => !p.deleted && p.status === 'pending').length;
+  const sc = avgPct === null ? null : Math.round(avgPct * 100);
+  const K = [[cloud.isAdmin() ? '#/stats' : '#/audits', sc === null ? '—' : sc + ' %', 'Score PRT · 30 j', sc === null ? '' : rating(avgPct).color],
+    ['#/audits', month.length, 'Audits · 30 j'], ['#/actions', nOpen, 'Actions ouvertes'], ['#/actions?late=1', nLate, 'En retard', nLate ? '#C62828' : ''],
+    ['#/incidents', inc, 'Incidents ouverts', inc ? '#C62828' : ''], ['#/permits', per, 'Permis à approuver']];
+  return `<div class="section-head"><span>Le chantier en chiffres</span></div>
+    <div class="kpi-strip">${K.map(([h, v, l, c]) => `<a href="${h}"><b style="${c ? 'color:' + c : ''}">${esc(String(v))}</b><span>${esc(l)}</span></a>`).join('')}</div>`;
+}
 function pulseCard(insps, month, avgPct, nLate, nOpen) {
   const DAY = 864e5, now = Date.now();
   const pctOf = i => overallScore(i.scores, i.bonus, i.penalty).pct;
@@ -851,7 +862,7 @@ async function vHome() {
     ${await homePermits(subs)}
     ${await homeMetrics()}
     ${await homeKb()}
-    ${insps.length ? pulseCard(insps, month, avgPct, late.length, openActs) : ''}
+    ${await kpiStrip(month, avgPct, late.length, openActs)}
     ${teamCard}
     ${cloud.can('audit') && !subList.some(s => !s.archived) ? noCompanyCard() : ''}`;
   if (teamAdmin && navigator.onLine) cloud.team().then(async () => {
