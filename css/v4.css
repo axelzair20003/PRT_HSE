@@ -811,3 +811,29 @@ button.who-row:active { background: var(--surface-2); }
 .kpi-strip span { font-size: 13px; color: var(--muted); font-weight: 500; }
 .kpi-strip a:hover { background: color-mix(in srgb, var(--brand-2) 5%, var(--surface)); }
 @media (min-width: 1024px) { .kpi-strip { grid-template-columns: repeat(6, 1fr); } .kpi-strip a { padding: 18px 20px; } .kpi-strip b { font-size: 30px; } }
+/* accueil : blocs « à faire, vérifier ou suivre » (Oasis) */
+.ib-grid { display: grid; gap: 14px; }
+.ib-block { background: var(--surface); border-radius: 16px; box-shadow: var(--sh-1); padding: 14px; min-width: 0; }
+.ib-h { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.ib-h b { flex: 1; font-size: 15.5px; }
+.ib-dot { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: color-mix(in srgb, var(--c) 12%, var(--surface)); color: var(--c); flex: none; }
+.ib-n { min-width: 26px; height: 24px; padding: 0 8px; border-radius: 12px; background: var(--surface-2); font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+.ib-rows { display: grid; }
+.ib-row { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; min-height: 52px; }
+.ib-row b { display: block; font-size: 15px; } .ib-row small { display: block; color: var(--muted); font-size: 13px; }
+.ib-row.late small { color: var(--danger); }
+.ib-date { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.ib-none { margin: 0; color: var(--muted); font-size: 14px; }
+.ib-more { display: block; text-align: center; padding: 8px; font-weight: 600; color: var(--brand-2); text-decoration: none; }
+.ib-pc { display: none; }
+.ib-block .action-card, .ib-block .card { box-shadow: none; }
+@media (max-width: 1023px) { .ib-empty { display: none; } }
+@media (min-width: 1024px) {
+  .ib-grid { grid-template-columns: 1fr 1fr; align-items: start; }
+  .ib-block:has(.ib-pc) { grid-column: span 1; }
+  .ib-phone { display: none; } .ib-pc { display: block; overflow-x: auto; } .ib-pc .items-table-wrap { box-shadow: none; padding: 0; margin: 0; }
+  .ib-block { min-height: 150px; }
+}
+.ib-row .grow { min-width: 0; flex: 1; } .ib-row .stage-chip, .ib-date { flex: none; }
+@media (max-width: 1023px) { .ib-date { display: none; } .kpi-strip a { padding: 12px; } .kpi-strip span { font-size: 12.5px; } }
+.ib-rows { grid-template-columns: minmax(0, 1fr); } .ib-row { min-width: 0; } .ib-grid { grid-template-columns: minmax(0, 1fr); } @media (min-width: 1024px) { .ib-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }

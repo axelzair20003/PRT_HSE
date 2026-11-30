@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.13.2';
+export const APP_VERSION = '4.14.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -857,11 +857,7 @@ async function vHome() {
     </section>
     ${resume}
     ${registerGrid()}
-    ${myItems(acts, subs, prof)}
-    ${await homeIncidents(subs)}
-    ${await homePermits(subs)}
-    ${await homeMetrics()}
-    ${await homeKb()}
+    ${await homeInbox(acts, subs, prof)}
     ${await kpiStrip(month, avgPct, late.length, openActs)}
     ${teamCard}
     ${cloud.can('audit') && !subList.some(s => !s.archived) ? noCompanyCard() : ''}`;
@@ -4119,6 +4115,46 @@ async function vEquipList() {
   $('#q-fcat').onchange = x => { eqF.cat = x.target.value; draw(); };
   $('#q-fsub').onchange = x => { eqF.sub = x.target.value; draw(); };
   view.querySelectorAll('[data-qst]').forEach(a => a.onclick = () => { eqF.st = eqF.st === a.dataset.qst ? '' : a.dataset.qst; draw(); });
+}
+
+// ---------- Accueil : « Mes éléments à faire, vérifier ou suivre » (logique Oasis, un bloc par sujet) ----------
+async function homeInbox(acts, subs, prof) {
+  const u = cloud.uid(), L = myLists(acts), team = teamOn(), admin = cloud.isAdmin();
+  const R = (href, ref, title, sub, date, badge, late) => ({ href, ref, title, sub, date, badge, late });
+  const incs = (await pAll('incidents')).filter(i => !i.deleted && i.stage !== 'draft');
+  const incA = canValidateInc();
+  const incLbl = i => i.stage === 'validate' ? 'À valider' : i.stage === 'review' ? 'À clôturer' : 'Enquête à mener';
+  const incMine = incs.filter(i => (incA && (i.stage === 'validate' || i.stage === 'review')) || (i.stage === 'investigation' && team && incEditors(i).includes(u)));
+  const incGr = incs.filter(i => incGrave(i) && !incMine.includes(i) && !['closed', 'cancelled'].includes(i.stage));
+  const perms = (await pAll('permits')).filter(p => !p.deleted), rams = (await pAll('rams')).filter(r => !r.deleted);
+  const recent = x => (Date.now() - new Date(x || 0)) < 7 * 864e5;
+  const mets = (await pAll('metrics')).filter(m => !m.deleted);
+  const eqs = (await pAll('equipment')).filter(e => !e.deleted).map(eqNorm).filter(e => ['due', 'overdue'].includes(eqState(e)) && (admin || e.owner === u));
+  const kb = (await kbAll()).filter(kbToRead);
+  const B = [
+    { k: 'todo', t: 'Mes actions à faire', c: '#2E7D32', icon: 'action', acts: L.todo },
+    { k: 'verify', t: 'Mes actions à vérifier', c: '#6A4BC4', icon: 'check', acts: L.approve },
+    { k: 'assigned', t: 'Actions ouvertes que j’ai assignées', c: '#0B2D5B', icon: 'users', acts: L.assigned },
+    { k: 'inc', t: 'Incidents en attente de moi', c: '#C62828', icon: 'siren', rows: [...incMine.map(i => R('#/incident/' + i.id, i.ref, i.title || i.ref, [incLbl(i), subs[i.subId]?.name].filter(Boolean).join(' · '), i.date, SEV[i.severity] ? { t: SEV[i.severity].fr, c: SEV[i.severity].c, fg: SEV[i.severity].fg } : null)),
+      ...incGr.map(i => R('#/incident/' + i.id, i.ref, i.title || i.ref, 'Incident grave en cours', i.date, SEV[i.severity] ? { t: SEV[i.severity].fr, c: SEV[i.severity].c, fg: SEV[i.severity].fg } : null))] },
+    { k: 'appr', t: 'Permis et RAMS en attente de mon approbation', c: '#B45309', icon: 'permit', rows: [...perms.filter(p => p.status === 'pending' && p.approver === u).map(p => R('#/permit/' + p.id, p.ref, `${PERMIT_TYPES[p.type]?.l || 'Permis'} · ${p.description || ''}`, `Étape ${p.step + 1}/4 · ${subs[p.subId]?.name || ''}`, p.startDate, { t: 'À approuver', c: '#F5B400', fg: '#1A1A1A' })),
+      ...rams.filter(r => r.status === 'pending' && r.approver === u).map(r => R('#/rams/' + r.id, r.ref, `RAMS · ${r.name || ''}`, `Étape ${(r.step || 0) + 1}/4`, r.startDate, { t: 'À approuver', c: '#F5B400', fg: '#1A1A1A' }))] },
+    { k: 'req', t: 'Mes demandes de permis et RAMS', c: '#37474F', icon: 'rams', rows: [...perms.filter(p => p.owner === u && (p.status === 'pending' || (p.status === 'refused' && recent(p.refusal?.at)) || (p.status === 'approved' && p.endDate >= todayISO()))).map(p => R('#/permit/' + p.id, p.ref, `${PERMIT_TYPES[p.type]?.l || 'Permis'} · ${p.description || ''}`, p.status === 'refused' ? (p.refusal?.note || 'Refusé') : p.status === 'pending' ? `En attente · étape ${p.step + 1}/4` : 'Approuvé', p.startDate, PSTATUS[p.status] ? { t: PSTATUS[p.status].fr, c: PSTATUS[p.status].c, fg: PSTATUS[p.status].fg } : null, p.status === 'refused')),
+      ...rams.filter(r => r.owner === u && (r.status === 'pending' || (r.status === 'refused' && recent(r.refusal?.at)))).map(r => R('#/rams/' + r.id, r.ref, `RAMS · ${r.name || ''}`, r.status === 'refused' ? (r.refusal?.note || 'Refusée') : `En attente · étape ${(r.step || 0) + 1}/4`, r.startDate, RSTATUS[r.status] ? { t: RSTATUS[r.status].fr, c: RSTATUS[r.status].c, fg: RSTATUS[r.status].fg } : null, r.status === 'refused'))] },
+    { k: 'met', t: 'Metrics HSE à valider ou à corriger', c: '#0B7285', icon: 'chart', rows: [...mets.filter(canValidate).map(m => R('#/metric/' + m.id, metRef(m), `Metrics ${metLabel(m)}`, `${nf(metHours(m))} h · par ${personFull(m.owner, m.reporterName || '—')}`, null, { t: 'À valider', c: '#F5B400', fg: '#1A1A1A' })),
+      ...mets.filter(m => m.owner === u && m.status === 'returned').map(m => R('#/metric/' + m.id, metRef(m), `Metrics ${metLabel(m)}`, m.returned?.note || 'Renvoyé', null, { t: 'Renvoyé', c: '#C62828' }, true))] },
+    { k: 'eq', t: 'Équipements à contrôler', c: '#AD1457', icon: 'extinguisher', rows: eqs.map(e => R('#/equip/' + e.id, eqRef(e), e.name || e.sub || eqType(e), [eqType(e), e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '), eqNext(e), { t: EQ_ST[eqState(e)].fr, c: EQ_ST[eqState(e)].c, fg: EQ_ST[eqState(e)].fg }, eqState(e) === 'overdue')) },
+    { k: 'kb', t: 'À lire et confirmer', c: '#1565C0', icon: 'file', rows: kb.map(a => R('#/kb/' + a.id, '', a.name, a.category || '', null, null)) },
+  ].filter(b => team || ['todo'].includes(b.k) || (b.rows && b.rows.length));
+  const n = b => (b.acts || b.rows).length;
+  const any = B.some(n);
+  const head = b => `<div class="ib-h"><span class="ib-dot" style="--c:${b.c}">${ic(b.icon, 16)}</span><b>${esc(b.t)}</b><span class="ib-n">${n(b)}</span></div>`;
+  const row = r => `<a class="ib-row ${r.late ? 'late' : ''}" href="${r.href}"><span class="grow"><b class="ellip">${esc(r.title)}</b><small class="ellip">${esc([r.ref, r.sub].filter(Boolean).join(' · '))}</small></span>${r.date ? `<span class="ib-date">${dateFR(r.date)}</span>` : ''}${r.badge ? `<span class="stage-chip" style="--sc:${r.badge.c};--sf:${r.badge.fg || '#fff'}">${esc(r.badge.t)}</span>` : ''}</a>`;
+  const block = b => `<section class="ib-block ${n(b) ? '' : 'ib-empty'}">${head(b)}
+    ${b.acts ? (b.acts.length ? `<div class="ib-phone">${b.acts.slice(0, 4).map(a => actionCard(a, subs)).join('')}${b.acts.length > 4 ? `<a class="ib-more" href="#/actions">Voir les ${b.acts.length}</a>` : ''}</div><div class="ib-pc">${itemsTable(b.acts, subs, prof)}</div>` : '<p class="ib-none">Aucun élément</p>')
+      : (b.rows.length ? `<div class="ib-rows">${b.rows.slice(0, 6).map(row).join('')}</div>` : '<p class="ib-none">Aucun élément</p>')}</section>`;
+  return `<div id="my-items"><h2 class="items-title">Mes éléments à faire, vérifier ou suivre</h2>
+    ${any ? `<div class="ib-grid">${B.map(block).join('')}</div>` : '<p class="empty ib-allclear">Rien à faire pour l’instant</p>'}</div>`;
 }
 
 // ---------- carte / plan ----------
