@@ -352,7 +352,7 @@ const personFull = (id, fb = '') => !id ? fb : (DIR[id]?.name || (id === cloud.u
 const personName = id => !id ? '' : id === cloud.uid() ? 'moi' : personFull(id);
 const jobLabel = p => [cloud.JOBS[p?.job] || '', p?.company || ''].filter(Boolean).join(' · ');
 // ---------- hiérarchie d'approbation : niveau de la fonction (réglable par projet) + supérieur direct (N+1) ----------
-const DEFAULT_LEVELS = { sub: 1, other: 1, site: 2, hse: 3, cm: 3, pm: 4, hsem: 4, client_cm: 5, client_hse: 6 };
+const DEFAULT_LEVELS = { sub: 1, other: 1, site: 2, hse: 3, cm: 3, pm: 4, hsem: 5, client_cm: 6, client_hse: 7 };
 const levelsOf = (proj = PROJECT) => ({ ...DEFAULT_LEVELS, ...(proj?.levels || {}) });
 const levelOf = id => (DIR[id]?.job ? levelsOf()[DIR[id].job] : 0) || 0;
 /** Supérieurs d'une personne : son N+1, le N+1 de son N+1, etc. */
