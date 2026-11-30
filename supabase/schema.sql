@@ -166,11 +166,11 @@ create policy "docs: modification" on public.docs
 create or replace function app_private.guard_docs() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if not app_private.is_admin() and (new.owner is distinct from old.owner or new.kind is distinct from old.kind or new.project is distinct from old.project) then
+  if auth.uid() is not null and not app_private.is_admin() and (new.owner is distinct from old.owner or new.kind is distinct from old.kind or new.project is distinct from old.project) then
     raise exception 'not allowed: owner, kind or project cannot change';
   end if;
   -- seul le créateur (ou l'admin) choisit qui vérifie : la personne qui fait l'action ne peut pas retirer la vérification
-  if new.kind = 'action' and not app_private.is_admin() and new.owner <> auth.uid()
+  if auth.uid() is not null and new.kind = 'action' and not app_private.is_admin() and new.owner <> auth.uid()
      and (new.data ->> 'verifier') is distinct from (old.data ->> 'verifier') then
     raise exception 'not allowed: only the creator chooses the verifier';
   end if;
