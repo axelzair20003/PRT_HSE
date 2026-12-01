@@ -37,11 +37,14 @@ export function createPlanViewer(container, opts) {
   const svg = container.querySelector('.pv-areas'), alabels = container.querySelector('.pv-alabels'), handles = container.querySelector('.pv-handles');
   const NS = 'http://www.w3.org/2000/svg';
   // un nom de zone n'apparaît que si la zone est assez large à l'écran (sinon les noms se chevauchent)
-  const fitLabels = () => alabels.querySelectorAll('.pv-alabel').forEach(el => {
+  // vue d'ensemble : seulement les noms de secteurs ; en zoomant : les noms des zones
+  const fitLabels = () => { const far = s < baseS * 1.3, sec = !!alabels.querySelector('.k-seclab'); alabels.querySelectorAll('.pv-alabel').forEach(el => {
     if (el.classList.contains('k-sel')) return;
+    if (el.classList.contains('k-seclab')) return el.classList.toggle('pv-hide', !far);
+    if (sec && far && el.classList.contains('k-zone')) return el.classList.add('pv-hide');
     const need = el.classList.contains('k-zone') ? el.offsetWidth + 6 : Math.min(80, el.offsetWidth * 0.6 + 24);
     el.classList.toggle('pv-hide', +el.dataset.aw * s < need);
-  });
+  }); };
   const renderAreas = () => {
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.width = W + 'px'; svg.style.height = H + 'px';
     svg.innerHTML = ''; alabels.innerHTML = '';
@@ -63,13 +66,15 @@ export function createPlanViewer(container, opts) {
     }
     for (const a of all) {
       if (!a.pts || a.pts.length < 3) continue;
-      const poly = document.createElementNS(NS, 'polygon');
-      poly.setAttribute('points', a.pts.map(p => `${p.x * W},${p.y * H}`).join(' '));
-      poly.setAttribute('class', 'pv-area k-' + (a.kind || 'zone'));
-      poly.style.setProperty('--c', a.color || '#1A56A8');
-      svg.appendChild(poly);
-      if (a.label) {
-        const c = centroid(a.pts), el = document.createElement('span');
+      if (a.kind !== 'seclab') { // seclab = nom de secteur seul (pas de forme)
+        const poly = document.createElementNS(NS, 'polygon');
+        poly.setAttribute('points', a.pts.map(p => `${p.x * W},${p.y * H}`).join(' '));
+        poly.setAttribute('class', 'pv-area k-' + (a.kind || 'zone') + (a.dim ? ' pv-dim' : ''));
+        poly.style.setProperty('--c', a.color || '#1A56A8');
+        svg.appendChild(poly);
+      }
+      if (a.label && !a.dim) {
+        const c = a.at || centroid(a.pts), el = document.createElement('span');
         el.className = 'pv-alabel k-' + (a.kind || 'zone'); el.textContent = a.label;
         el.style.left = c.x * W + 'px'; el.style.top = c.y * H + 'px'; el.style.setProperty('--c', a.color || '#1A56A8');
         el.dataset.aw = (Math.max(...a.pts.map(p => p.x)) - Math.min(...a.pts.map(p => p.x))) * W; // largeur de la zone (px image)
@@ -80,7 +85,7 @@ export function createPlanViewer(container, opts) {
   };
   // zone du plan sous le doigt (la plus petite si plusieurs se chevauchent)
   const zoneAt = (x, y) => areas.filter(a => (a.kind === 'zone' || a.tap) && a.pts?.length > 2 && inside(a.pts, x, y)).sort((a, b) => polyArea(a.pts) - polyArea(b.pts))[0] || null;
-  let W = 1, H = 1, s = 1, tx = 0, ty = 0, minS = 0.05;
+  let W = 1, H = 1, s = 1, tx = 0, ty = 0, minS = 0.05, baseS = 1; // baseS = échelle de la vue d'ensemble
 
   // le plan ne peut jamais quitter le cadre : plus grand que le cadre, il le couvre toujours ; plus petit, il reste entièrement visible
   const clampView = () => {
@@ -102,7 +107,7 @@ export function createPlanViewer(container, opts) {
     const contain = Math.min(r.width / W, r.height / H) || 1;
     s = cover ? Math.min(Math.max(r.width / W, r.height / H), contain * (typeof cover === 'number' ? cover : 1.7)) : contain;
     minS = contain * 0.8;
-    tx = (r.width - W * s) / 2; ty = (r.height - H * s) / 2;
+    tx = (r.width - W * s) / 2; ty = (r.height - H * s) / 2; baseS = s;
     apply();
   };
   const zoomAt = (factor, cx, cy) => {
@@ -288,6 +293,14 @@ export function createPlanViewer(container, opts) {
     /** édition d'une forme : glisser un coin, un milieu de côté (ajoute un coin) ou l'intérieur (déplace) ; cb(points) après chaque geste */
     setEditArea(p, cb) { edit = p ? { pts: p.map(q => ({ ...q })), onChange: cb } : null; drag = null; container.classList.toggle('pv-editing', !!edit); if (W > 1) renderAreas(); },
     focusArea(pts) { if (!pts?.length || W <= 1) return; const b = bbox(pts); focus(b.x + b.w / 2, b.y + b.h / 2, Math.min(6, Math.max(1, 0.45 / Math.max(b.w, b.h, 0.01)))); },
+    /** cadre une forme entière (ex. un secteur) dans l'écran */
+    fitArea(pts) {
+      if (!pts?.length || W <= 1) return;
+      const b = bbox(pts), r = container.getBoundingClientRect();
+      s = Math.min(Math.max(Math.min(r.width / (b.w * W), r.height / (b.h * H)) * 0.9, baseS, minS), minS * 40); // jamais plus petit que la vue d'ensemble (pas de bandes vides)
+      tx = r.width / 2 - (b.x + b.w / 2) * W * s; ty = r.height / 2 - (b.y + b.h / 2) * H * s;
+      stage.style.transition = 'transform .35s cubic-bezier(.2,.8,.2,1)'; apply(); setTimeout(() => { stage.style.transition = ''; }, 380);
+    },
     fit, focus,
     destroy() { ro.disconnect(); },
   };
