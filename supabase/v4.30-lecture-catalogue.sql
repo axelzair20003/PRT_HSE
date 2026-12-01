@@ -1,0 +1,2 @@
+-- v4.30 : lecture de la bibliothèque produits intégrée à la politique « docs: lecture » (une seule politique SELECT, plus rapide)
+-- voir la migration v4_30_lecture_catalogue_fusion appliquée sur Supabase : ajoute « or kind = 'catalog' » et supprime « docs: bibliothèque produits »
