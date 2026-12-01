@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.42.0';
+export const APP_VERSION = '4.43.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1802,7 +1802,7 @@ document.addEventListener('click', e => {
     [...body.rows].filter(r => r.children.length > 1).sort((a, b) => key(a).localeCompare(key(b), 'fr', { numeric: true }) * d).forEach(r => body.appendChild(r));
     return;
   }
-  const tr = e.target.closest('.inc-table tr[data-href]'); if (tr && !e.target.closest('a, button, select, input')) location.hash = tr.dataset.href;
+  const tr = e.target.closest('.inc-table tr[data-href], .rank tr[data-href]'); if (tr && !e.target.closest('a, button, select, input')) location.hash = tr.dataset.href;
 });
 // ---------- barre de liste commune : période (comme Oasis), recherche, export Excel de ce qui est affiché ----------
 const LT = { f: {}, last: {} };
@@ -5650,6 +5650,40 @@ async function vStats() {
   }).sort((a, b) => b.l.length - a.l.length || a.n.localeCompare(b.n));
   const bySub = [...new Set(insps.flatMap(subIdsOf))].map(id => [id, insps.filter(i => hasSub(i, id))]).map(([id, l]) => ({ s: subs[id], l, avg: avg(l), open: acts.filter(a => a.subId === id && a.status !== 'Closed').length })).sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1));
   const open = acts.filter(a => a.status !== 'Closed'), late = acts.filter(isLate);
+  // ---- v4.43 : tableau de bord HSE façon Intelex (tendances par mois, retards par entreprise, classement) ----
+  const [allIncs, allObs] = await Promise.all([db.all('incidents'), db.all('observations')]);
+  const incs = allIncs.filter(i => scope(i) && !i.deleted && i.stage !== 'draft'), obsA = allObs.filter(o => scope(o) && !o.deleted);
+  const nMonths = statsF.period && statsF.period <= 90 ? 6 : 12, mNow = new Date();
+  const months = [...Array(nMonths)].map((_, k) => { const d = new Date(mNow.getFullYear(), mNow.getMonth() - (nMonths - 1 - k), 1); return { key: d.toISOString().slice(0, 7), l: d.toLocaleDateString('fr-BE', { month: 'short' }).replace('.', '') }; });
+  const inM = (l, f) => months.map(m => l.filter(x => (f(x) || '').slice(0, 7) === m.key).length);
+  const trend = { inc: inM(incs, i => i.date), bad: inM(obsA.filter(o => o.type !== 'good'), o => o.date), good: inM(obsA.filter(o => o.type === 'good'), o => o.date) };
+  const incP = incs.filter(i => (i.date || '') >= since), obsP = obsA.filter(o => (o.date || '') >= since);
+  const lateBySub = group(late.filter(a => a.subId && subs[a.subId]), a => a.subId).map(([id, l]) => ({ s: subs[id], n: l.length })).sort((x, y) => y.n - x.n).slice(0, 8);
+  const rankIds = [...new Set([...insps.flatMap(subIdsOf), ...obsP.map(o => o.subId), ...acts.map(a => a.subId)].filter(id => id && subs[id]))];
+  const ranking = rankIds.map(id => { const l = insps.filter(i => hasSub(i, id)), sc = avg(l);
+    const bad = obsP.filter(o => o.subId === id && o.type !== 'good').length, good = obsP.filter(o => o.subId === id && o.type === 'good').length, lt = late.filter(a => a.subId === id).length;
+    return { s: subs[id], sc, n: l.length, bad, good, lt, k: (sc ?? .7) * 100 - lt * 5 - bad * 2 + good }; }).sort((x, y) => y.k - x.k);
+  const dashHTML = () => {
+    const maxT = Math.max(1, ...months.map((_, k) => trend.inc[k] + trend.bad[k] + trend.good[k])), maxL = Math.max(1, ...lateBySub.map(x => x.n));
+    const any = trend.inc.some(Boolean) || trend.bad.some(Boolean) || trend.good.some(Boolean);
+    return `<div class="dash-kpi">
+        <a href="#/incidents"><b class="${incP.some(incGrave) ? 'red' : ''}">${incP.length}</b><span>Incidents</span><small>${incP.filter(incGrave).length} grave${incP.filter(incGrave).length > 1 ? 's' : ''}</small></a>
+        <a href="#/observations"><b>${obsP.length}</b><span>Observations</span><small>${obsP.filter(o => o.type === 'good').length} bonnes pratiques</small></a>
+        <a href="#/actions"><b class="${late.length ? 'red' : ''}">${late.length}</b><span>Actions en retard</span><small>sur ${open.length} ouvertes</small></a>
+        <a href="#/audits"><b>${avg(insps) === null ? '—' : Math.round(avg(insps) * 100) + ' %'}</b><span>Score PRT moyen</span><small>${insps.length} audit${insps.length > 1 ? 's' : ''}</small></a>
+      </div>
+      <div class="dash-grid">
+        <div class="card dash-card"><div class="dash-h"><b>Tendance par mois</b><span class="dash-leg"><i class="l-inc"></i>Incidents<i class="l-bad"></i>Écarts<i class="l-good"></i>Bonnes pratiques</span></div>
+          ${any ? `<div class="trend">${months.map((m, k) => { const t = trend.inc[k] + trend.bad[k] + trend.good[k]; return `<div class="tcol" title="${esc(m.l)} : ${trend.inc[k]} incident(s), ${trend.bad[k]} écart(s), ${trend.good[k]} bonne(s) pratique(s)"><span class="tn">${t || ''}</span><div class="tbar" style="height:${t / maxT * 100}%"><i class="l-good" style="flex:${trend.good[k]}"></i><i class="l-bad" style="flex:${trend.bad[k]}"></i><i class="l-inc" style="flex:${trend.inc[k]}"></i></div><small>${esc(m.l)}</small></div>`; }).join('')}</div>`
+            : `<div class="empty-state">${ic('chart', 32)}<b>Pas encore de données</b><span class="small">Les incidents et observations s’afficheront ici mois par mois.</span></div>`}</div>
+        <div class="card dash-card"><div class="dash-h"><b>Actions en retard par entreprise</b><a class="small" href="#/actions">Voir</a></div>
+          ${lateBySub.length ? `<div class="hbars">${lateBySub.map(x => `<div class="hb"><span class="hb-l">${esc(x.s.name)}</span><span class="hb-t"><i style="width:${x.n / maxL * 100}%"></i></span><b>${x.n}</b></div>`).join('')}</div>`
+            : `<div class="empty-state">${ic('check', 32)}<b>Aucune action en retard</b></div>`}</div>
+      </div>
+      <div class="card dash-card"><div class="dash-h"><b>Classement des sous-traitants</b><span class="muted small">score PRT, écarts et retards sur la période</span></div>
+        ${ranking.length ? `<table class="rank"><thead><tr><th>#</th><th>Entreprise</th><th>Score PRT</th><th>Audits</th><th>Écarts</th><th>Bonnes pratiques</th><th>Retards</th></tr></thead><tbody>${ranking.map((x, k) => `<tr data-href="#/sub/${x.s.id}"><td class="rk">${k + 1}</td><td><b>${esc(x.s.name)}</b></td><td>${x.sc === null ? '<span class="muted">—</span>' : `<span class="sc" style="--c:${rating(x.sc).color}">${Math.round(x.sc * 100)} %</span>`}</td><td>${x.n}</td><td class="${x.bad ? 'warn' : ''}">${x.bad}</td><td>${x.good}</td><td class="${x.lt ? 'red' : ''}">${x.lt}</td></tr>`).join('')}</tbody></table>`
+          : `<div class="empty-state">${ic('users', 32)}<b>Aucune entreprise sur la période</b></div>`}</div>`;
+  };
   // infractions = critères notés 0, 1 ou 2 (comme les « constats prioritaires » du rapport), audits d'entreprise uniquement
   const compAudits = insps.filter(i => subIdsOf(i).length);
   const infr = (list) => {
@@ -5699,6 +5733,9 @@ async function vStats() {
   view.innerHTML = `
     <div class="tabs3 four">${[[7, '7 j'], [30, '30 j'], [90, '3 mois'], [0, 'Tout']].map(([v, l]) => `<button data-per="${v}" class="${statsF.period === v ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${pList.length > 1 ? `<div class="chips-bar flush scope-bar"><button data-scope="all" class="${statsF.scope === 'all' ? 'on' : ''}">Tous les projets</button>${pList.map(p => `<button data-scope="${p.id}" class="${statsF.scope === p.id ? 'on' : ''}" style="--c:${esc(p.color || '#1A56A8')}"><i></i>${esc(p.name)}</button>`).join('')}</div>` : ''}
+    <div class="section-head"><span>Tableau de bord HSE</span></div>
+    ${dashHTML()}
+    <div class="section-head"><span>Audits PRT</span></div>
     <div class="kpi-grid">
       <div><b>${insps.length}</b><span>Audits</span></div>
       <div><b style="color:${rating(avg(insps)).color === '#9E9E9E' ? 'inherit' : textTone(rating(avg(insps)).color)}">${avg(insps) === null ? '—' : Math.round(avg(insps) * 100) + '%'}</b><span>Score moyen</span></div>
@@ -6092,6 +6129,28 @@ async function startApp() {
   try { await seed(); await migrateProjects(); } catch (e) { console.error('seed', e); }
   await loadProject();
   cloud.onStatus(drawSync); preloadLibs();
+  // v4.43 : dictée vocale dans les champs texte (pratique avec des gants) ; sans reconnaissance vocale, le micro du clavier reste disponible
+  (() => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return;
+    let rec = null, cur = null;
+    const stop = () => { try { rec?.stop(); } catch { /* déjà arrêtée */ } };
+    const enhance = () => document.querySelectorAll('#view textarea:not([data-mic]):not([readonly]):not([disabled])').forEach(ta => {
+      ta.dataset.mic = '1';
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'mic-btn'; b.setAttribute('aria-label', 'Dicter le texte'); b.innerHTML = ic('mic', 20);
+      ta.insertAdjacentElement('afterend', b); ta.parentElement.classList.add('has-mic');
+      b.addEventListener('click', () => {
+        if (cur === b) { stop(); return; }
+        stop(); rec = new SR(); rec.lang = 'fr-BE'; rec.interimResults = false; rec.continuous = true; cur = b; b.classList.add('on'); b.setAttribute('aria-label', 'Arrêter la dictée');
+        rec.onresult = e => { const t = [...e.results].slice(e.resultIndex).filter(r => r.isFinal).map(r => r[0].transcript).join(' ').trim(); if (!t) return;
+          ta.value = (ta.value ? ta.value.replace(/\s*$/, ' ') : '') + t.charAt(0).toUpperCase() + t.slice(1); ta.dispatchEvent(new Event('input', { bubbles: true })); ta.dispatchEvent(new Event('change', { bubbles: true })); };
+        rec.onerror = e => { if (e.error === 'not-allowed') toast('Autorisez le micro dans les réglages du téléphone'); else if (e.error !== 'aborted' && e.error !== 'no-speech') toast('Dictée interrompue'); };
+        rec.onend = () => { b.classList.remove('on'); b.setAttribute('aria-label', 'Dicter le texte'); if (cur === b) { cur = null; rec = null; } };
+        try { rec.start(); toast('Parlez… touchez le micro pour arrêter'); } catch { b.classList.remove('on'); cur = null; }
+      });
+    });
+    let t; new MutationObserver(() => { clearTimeout(t); t = setTimeout(enhance, 80); }).observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('hashchange', stop); enhance();
+  })();
   // v4.42 : action principale toujours à portée de pouce sur téléphone (reprend le bouton « Nouvelle … » de la liste quand il sort de l'écran)
   (() => {
     const fab = document.createElement('button'); fab.id = 'thumb-new'; fab.type = 'button'; fab.tabIndex = -1; document.body.append(fab);
