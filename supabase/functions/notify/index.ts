@@ -10,7 +10,6 @@ async function cfg() {
   if (!CFG) { const { data, error } = await sb.rpc('notify_config'); if (error) throw error; CFG = data; webpush.setVapidDetails('mailto:noreply@audit-hse.app', CFG!.vapid_public, CFG!.vapid_private); }
   return CFG!;
 }
-const APP = 'https://axelzair20003.github.io/prt_hse/';
 
 type Msg = { to: string[]; title: string; body: string; url: string };
 
@@ -58,7 +57,7 @@ Deno.serve(async req => {
     const { data: subs } = await sb.from('push_subs').select('id, endpoint, p256dh, auth').in('user_id', m.to);
     for (const s of subs || []) {
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: m.title, body: m.body, url: APP + m.url, tag: `${e.kind}-${e.id}` }), { TTL: 86400 });
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: m.title, body: m.body, url: m.url, tag: `${e.kind}-${e.id}` }), { TTL: 86400 });
         sent++;
       } catch (err: any) { if ([404, 410].includes(err?.statusCode)) await sb.from('push_subs').delete().eq('id', s.id); }
     }

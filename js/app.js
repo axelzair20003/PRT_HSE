@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.17.0';
+export const APP_VERSION = '4.18.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -5037,7 +5037,7 @@ async function vCompanies() {
 }
 
 // ---------- réglages ----------
-const PUSH_READY = false; // passe à true quand la fonction « notify » est déployée
+const PUSH_READY = true;
 /** Réglages : notifications sur ce téléphone (Web Push) */
 async function pushCard() {
   const box = $('#push-card'); if (!box) return;
