@@ -5377,10 +5377,10 @@ const PUSH_READY = true;
 /** Accueil : proposer d'activer les notifications tant qu'elles ne le sont pas sur ce téléphone */
 async function homePush() {
   const box = $('#home-push'); if (!box || !cloud.enabled || !PUSH_READY) return;
-  if (cloud.pushNeedsInstall()) { box.innerHTML = `<div class="card push-cta"><span class="help-ic">${ic('bell', 20)}</span><span class="grow"><b>Recevoir les notifications</b><small>Ajoutez d’abord l’app à l’écran d’accueil : Partager → « Sur l’écran d’accueil », puis ouvrez-la depuis son icône.</small></span></div>`; return; }
+  if (cloud.pushNeedsInstall()) { box.innerHTML = `<div class="card push-cta"><span class="help-ic">${ic('megaphone', 20)}</span><span class="grow"><b>Recevoir les notifications</b><small>Ajoutez d’abord l’app à l’écran d’accueil : Partager → « Sur l’écran d’accueil », puis ouvrez-la depuis son icône.</small></span></div>`; return; }
   const st = await cloud.pushState().catch(() => 'unsupported');
   if (st === 'on' || st === 'unsupported') return;
-  box.innerHTML = `<div class="card push-cta"><span class="help-ic">${ic('bell', 20)}</span><span class="grow"><b>${st === 'denied' ? 'Notifications bloquées' : 'Activer les notifications'}</b><small>${st === 'denied' ? 'Autorisez-les : Réglages de l’iPhone → Notifications → Audit HSE.' : 'Incident à valider, permis à approuver, action assignée…'}</small></span>${st === 'denied' ? '' : '<button class="btn primary" id="hp-on">Activer</button>'}</div>`;
+  box.innerHTML = `<div class="card push-cta"><span class="help-ic">${ic('megaphone', 20)}</span><span class="grow"><b>${st === 'denied' ? 'Notifications bloquées' : 'Activer les notifications'}</b><small>${st === 'denied' ? 'Autorisez-les : Réglages de l’iPhone → Notifications → Audit HSE.' : 'Incident à valider, permis à approuver, action assignée…'}</small></span>${st === 'denied' ? '' : '<button class="btn primary" id="hp-on">Activer</button>'}</div>`;
   $('#hp-on')?.addEventListener('click', async () => {
     try { await cloud.pushEnable(); toast('Notifications activées sur ce téléphone'); box.innerHTML = ''; }
     catch (err) { toast('Notifications : ' + (err?.message || err), 7000); homePush(); }
