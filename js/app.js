@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.24.0';
+export const APP_VERSION = '4.25.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -3107,7 +3107,7 @@ async function vPermit(id) {
       ${placeHTML('p', p, plans[planId], { edit, req: true, ph: 'Zone du plan', h: 30 })}
     </div>
     ${(p.approvals || []).length || p.status !== 'draft' ? `<div class="section-head"><span>Approbations</span></div>
-    <div class="card"><ol class="history">${[...(p.approvals || []).map(a => `<li class="h-approve"><span><b>Étape ${a.step + 1} · ${esc(PERMIT_STEPS[a.step].l)}</b> <span class="muted">approuvé par ${esc(personFull(a.by))}</span>${a.note ? `<q>${esc(a.note)}</q>` : ''}</span><small>${dtFR(a.at)}</small></li>`),
+    <div class="card"><ol class="history">${[...(p.express ? [`<li class="h-approve"><span><b>Permis de dernière minute</b> <span class="muted">approuvé directement par ${esc(personFull(p.express.by))} · ${dateFR(p.express.at.slice(0, 10))}</span></span></li>`] : []), ...(p.approvals || []).map(a => `<li class="h-approve"><span><b>Étape ${a.step + 1} · ${esc(PERMIT_STEPS[a.step].l)}</b> <span class="muted">approuvé par ${esc(personFull(a.by))}</span>${a.note ? `<q>${esc(a.note)}</q>` : ''}</span><small>${dtFR(a.at)}</small></li>`),
       p.status === 'pending' ? `<li><span><b>Étape ${p.step + 1} · ${esc(PERMIT_STEPS[p.step].l)}</b> <span class="muted">en attente de ${esc(personFull(p.approver, '—'))}</span></span><small></small></li>` : '',
       p.status === 'refused' ? `<li class="h-refuse"><span><b>Refusé</b> <span class="muted">par ${esc(personFull(p.refusal?.by))}</span><q>${esc(p.refusal?.note || '')}</q></span><small>${dtFR(p.refusal?.at)}</small></li>` : '',
       p.submittedAt ? `<li><span><b>Demandé</b> <span class="muted">par ${esc(personFull(p.owner, p.holderName))}</span></span><small>${dtFR(p.submittedAt)}</small></li>` : ''].reverse().join('')}</ol></div>` : ''}
@@ -3121,7 +3121,7 @@ async function vPermit(id) {
   view.querySelector('.flow-btns').addEventListener('click', e => { const b = e.target.closest('[data-pgo]'); if (b) { save.flush(); permitGo(p, b.dataset.pgo); } });
 }
 function permitButtons(p, owner, admin, myTurn) {
-  if (p.status === 'draft') return owner || admin ? `<button class="btn primary block" data-pgo="submit">${ic('check', 18)} Envoyer pour approbation</button>` : '';
+  if (p.status === 'draft') return owner || admin ? `<button class="btn primary block" data-pgo="submit">${ic('check', 18)} Envoyer pour approbation</button>${admin && teamOn() ? `<button class="btn block" data-pgo="express" style="margin-top:8px">${ic('clock', 18)} Dernière minute : approuver directement</button>` : ''}` : '';
   if (p.status === 'pending') return `${myTurn ? `<div class="flow-2"><button class="btn danger" data-pgo="refuse">${ic('x', 18)} Refuser</button><button class="btn primary" data-pgo="approve">${ic('check', 18)} Approuver</button></div>` : `<p class="flow-wait">${ic('clock', 18)}<span>En attente de <b>${esc(personFull(p.approver, '—'))}</b> · étape ${p.step + 1} / 4</span></p>`}
     ${owner && !myTurn ? `<button class="btn block" data-pgo="cancel" style="margin-top:8px">Annuler la demande</button>` : ''}`;
   if (p.status === 'approved') return owner || admin ? `<button class="btn block" data-pgo="close">Clôturer le permis (fin des travaux)</button>` : '';
@@ -3130,6 +3130,14 @@ function permitButtons(p, owner, admin, myTurn) {
 }
 async function permitGo(p, op) {
   const T = PERMIT_TYPES[p.type];
+  if (op === 'express') { // admin : permis de dernière minute, approuvé sans passer par la boucle (RAMS facultative)
+    const miss = [...[{ k: 'holderName', l: 'titulaire' }, { k: 'description', l: 'description' }, { k: 'startDate', l: 'date de début' }].filter(f => isEmpty(p[f.k])).map(f => f.l), !p.zone && 'zone', ...T.f.filter(f => f.req && isEmpty(p.x?.[f.k])).map(f => f.l)].filter(Boolean);
+    if (miss.length) { toast('À compléter : ' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '…' : ''), 4500); return; }
+    if (!await confirmBox('Permis de dernière minute', 'Le permis est approuvé tout de suite à ton nom, sans passer par les 4 étapes. Ce sera indiqué sur le permis.', 'Approuver')) return;
+    const now = new Date().toISOString();
+    Object.assign(p, { status: 'approved', approver: null, submittedAt: now, approvedAt: now, express: { by: cloud.uid(), at: now }, participants: [...new Set([...(p.participants || []), p.owner, cloud.uid()].filter(Boolean))] });
+    await db.put('permits', p); toast('Permis approuvé (dernière minute)'); render(); return;
+  }
   if (op === 'submit') {
     const miss = [...[{ k: 'holderName', l: 'titulaire' }, { k: 'holderEmail', l: 'email du titulaire' }, { k: 'description', l: 'description' }, { k: 'startDate', l: 'date de début' }].filter(f => isEmpty(p[f.k])).map(f => f.l),
       !p.ramsId && 'RAMS approuvée', !p.zone && 'zone', T.maxDays && !p.endDate && 'date de fin', ...T.f.filter(f => f.req && isEmpty(p.x?.[f.k])).map(f => f.l)].filter(Boolean);
@@ -3182,9 +3190,9 @@ async function vPermits() {
   await loadDir();
   const { subs } = await maps();
   const all = (await pAll('permits')).filter(p => p.status !== 'draft' || isMine(p)).sort((a, b) => ((b.startDate || '') + (b.startTime || '')).localeCompare((a.startDate || '') + (a.startTime || '')));
-  const F = { active: ['En cours', p => ['draft', 'pending', 'approved'].includes(p.status)], pending: ['À approuver', p => p.status === 'pending'], refused: ['Refusés', p => p.status === 'refused'], closed: ['Clôturés', p => p.status === 'closed' || p.status === 'cancelled'] };
+  const F = { active: ['En cours', p => ['draft', 'pending', 'approved'].includes(p.status)], pending: ['À approuver', p => p.status === 'pending'], approved: ['Approuvés', p => p.status === 'approved'], refused: ['Refusés', p => p.status === 'refused'], closed: ['Clôturés', p => p.status === 'closed' || p.status === 'cancelled'] };
   const draw = () => {
-    const pool = all.filter(p => !permF.type || p.type === permF.type), list = pool.filter(F[permF.st][1]);
+    const pool = all.filter(p => (!permF.type || p.type === permF.type) && (!permF.mine || p.owner === cloud.uid())), list = pool.filter(F[permF.st][1]);
     $('#pbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-ps="${k}" class="${permF.st === k ? 'on' : ''}">${l}<b>${pool.filter(f).length}</b></button>`).join('')}</div>
       <div class="inc-cards">${list.map(p => permitCard(p, subs)).join('') || '<div class="empty">Aucun permis.</div>'}</div>
       <div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>N°</th><th>Type</th><th>Statut</th><th>Étape / chez</th><th>Entreprise</th><th>Zone</th><th>Début</th><th>Fin</th><th>Titulaire</th><th>Description</th></tr></thead><tbody>
@@ -3193,11 +3201,13 @@ async function vPermits() {
     view.querySelectorAll('.inc-table tr[data-href]').forEach(tr => { tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href; }; });
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="p-new">${ic('plus')} Demander un permis</button>
+    <div class="seg" id="p-mine" style="margin-bottom:10px"><button type="button" data-pm="" class="${!permF.mine ? 'on' : ''}">Tous les permis</button><button type="button" data-pm="1" class="${permF.mine ? 'on' : ''}">Mes permis</button></div>
     <select class="in" id="p-type" style="margin-bottom:10px"><option value="">Tous les types</option>${Object.entries(PERMIT_TYPES).map(([k, t]) => `<option value="${k}" ${permF.type === k ? 'selected' : ''}>${esc(t.l)}</option>`).join('')}</select>
     <div id="pbody"></div>`;
   draw();
   $('#p-new').onclick = () => newPermit();
   $('#p-type').onchange = e => { permF.type = e.target.value; draw(); };
+  $('#p-mine').onclick = e => { const b = e.target.closest('[data-pm]'); if (!b) return; permF.mine = !!b.dataset.pm; if (permF.mine && permF.st === 'active') permF.st = 'approved'; $('#p-mine').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
   view.addEventListener('click', e => { const b = e.target.closest('[data-ps]'); if (b) { permF.st = b.dataset.ps; draw(); } });
 }
 // ---------- RAMS (Method Statement + Risk Assessment) : registre, risques Kinney, approbation, signatures ----------
