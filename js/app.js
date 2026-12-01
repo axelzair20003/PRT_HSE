@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.20.0';
+export const APP_VERSION = '4.21.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4250,6 +4250,9 @@ async function vMap(q) {
   const active = subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name));
   const pctOf = i => overallScore(i.scores, i.bonus, i.penalty).pct;
   const VIEWS = [['all', 'Tout'], ['audits', 'Audits'], ['obs', 'Observations'], ['actions', 'Actions'], ['inc', 'Incidents'], ['perm', 'Permis'], ['equip', 'Équipements'], ['chem', 'Produits']];
+  // thèmes visibles selon les droits (le serveur applique les mêmes règles)
+  const VOK = { inc: 'incident', perm: 'permit', equip: 'registers', chem: 'registers' };
+  for (let n = VIEWS.length - 1; n >= 0; n--) if (VOK[VIEWS[n][0]] && !cloud.can(VOK[VIEWS[n][0]])) VIEWS.splice(n, 1);
   if (!VIEWS.some(v => v[0] === mapF.view)) mapF.view = 'all';
   if (mapF.view === 'zones') { mapF.view = 'audits'; mapF.scores = true; }
   const V = () => mapF.scores && ['all', 'audits'].includes(mapF.view) ? 'zones' : mapF.view;
