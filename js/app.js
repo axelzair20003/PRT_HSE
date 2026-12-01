@@ -5405,6 +5405,7 @@ async function pushCard() {
 const PW_RULE = '10 caractères minimum, avec majuscule, minuscule et chiffre.';
 const strongPw = p => p.length >= 10 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p);
 async function vSettings() {
+  setTimeout(pushCard, 200);
   setTop({ title: 'Réglages', back: '#/' });
   setTimeout(pushCard, 0);
   const st = await getSettings();
@@ -5412,7 +5413,7 @@ async function vSettings() {
   try { const e = await navigator.storage?.estimate?.(); if (e) est = `${(e.usage / 1048576).toFixed(1)} Mo utilisés`; } catch { /* ignore */ }
   const persisted = await navigator.storage?.persisted?.().catch(() => false);
   view.innerHTML = `
-    ${cloud.enabled && PUSH_READY ? '<div class="section-head"><span>Notifications</span></div><div class="card" id="push-card"></div>' : ''}
+    ${cloud.enabled && PUSH_READY ? '<div class="section-head"><span>Notifications</span></div><div class="card" id="push-card"><span class="muted small">Vérification…</span></div>' : ''}
     ${cloud.enabled ? `<div class="card row member">
       <span class="avatar">${esc((cloud.myName() || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase())}</span>
       <div class="grow"><b>${esc(cloud.myName())}</b> ${cloud.isAdmin() ? '<span class="chip role">Admin</span>' : '<span class="chip role insp">Inspecteur</span>'}

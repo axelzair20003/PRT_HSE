@@ -382,7 +382,9 @@ export function pushNeedsInstall() { return /iphone|ipad/i.test(navigator.userAg
 export async function pushState() {
   if (!pushSupported()) return 'unsupported';
   if (Notification.permission === 'denied') return 'denied';
-  const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+  const reg = await Promise.race([navigator.serviceWorker.ready, new Promise(ok => setTimeout(() => ok(null), 4000))]);
+  if (!reg) return 'off';
+  const sub = await reg.pushManager.getSubscription();
   return sub ? 'on' : 'off';
 }
 export async function pushEnable() {
