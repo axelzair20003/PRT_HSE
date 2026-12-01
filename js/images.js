@@ -1,3 +1,4 @@
+import { lib } from './libs.js';
 // Compression des photos et conversion des plans (image ou PDF) en image.
 
 function loadImg(src) {
@@ -23,7 +24,7 @@ const MAX_PIXELS = 15_000_000; // limite des canvas sur iOS Safari (~16,7 Mpx)
 /** Importe un plan : image → JPEG ≤ 4000 px ; PDF → rendu de la page choisie */
 export async function planFileToBlob(file, pageNumber = 1) {
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
-    const pdfjs = window.pdfjsLib;
+    const pdfjs = await lib('pdfjs');
     pdfjs.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
     const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
     const page = await pdf.getPage(Math.min(Math.max(1, pageNumber), pdf.numPages));
@@ -52,7 +53,7 @@ export async function planFileToBlob(file, pageNumber = 1) {
 }
 
 export async function pdfPageCount(file) {
-  const pdfjs = window.pdfjsLib;
+  const pdfjs = await lib('pdfjs');
   pdfjs.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
   const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
   return pdf.numPages;

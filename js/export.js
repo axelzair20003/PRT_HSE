@@ -1,3 +1,4 @@
+import { lib } from './libs.js';
 // Exports Excel (4 feuilles identiques au fichier d'origine), PDF, partage iOS.
 import { THEMES } from './prt-data.js';
 import { SCALE, RATINGS, NA, overallScore, themeScore, rating, criterionOfRef } from './calc.js';
@@ -44,7 +45,7 @@ async function buildXLSXFromTemplate(insp, ctx) {
 }
 
 export async function buildXLSX(inspections, opts = {}) {
-  const XLSX = window.XLSX;
+  const XLSX = await lib('xlsx');
   const ctx = await loadContext(inspections, opts);
   if (inspections.length === 1 && !opts.allActions) {
     try { return await buildXLSXFromTemplate(inspections[0], ctx); } catch (e) { console.warn('Export modèle PRT indisponible, export simple', e); }
@@ -147,7 +148,7 @@ export const REPORT_DEFAULTS = {
 };
 
 export async function buildPDF(insp) {
-  const { jsPDF } = window.jspdf;
+  const { jsPDF } = await lib('pdf');
   const ctx = await loadContext([insp]);
   const ids = subIdsOf(insp);
   const single = ids.length === 1 ? (ctx.subs[ids[0]] || {}) : null;

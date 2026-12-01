@@ -9,10 +9,11 @@ import { illus } from './illus.js';
 import * as cloud from './cloud.js';
 import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed } from './seed.js';
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
+import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.41.0';
+export const APP_VERSION = '4.42.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -247,8 +248,12 @@ async function loadProject() {
   return PROJECT;
 }
 /** Enregistrements du projet courant uniquement */
+const fixStep = x => { if (x && (x.step == null || isNaN(+x.step))) x.step = 0; else if (x) x.step = Math.min(3, Math.max(0, +x.step)); return x; };
 async function pAll(store) {
   const l = (await db.all(store)).filter(inProject);
+  if (store === 'permits' || store === 'rams') l.forEach(fixStep);
+  const pre = { incidents: 'INC', permits: 'PTW', rams: 'RAMS' }[store];
+  if (pre) l.forEach(x => { x.ref ||= `${pre}-${String(x.id).replace(/[^a-z0-9]/gi, '').slice(-6).toUpperCase()}`; }); // ancien dossier sans numéro : numéro stable tiré de l'identifiant
   // HSE : ses propres actions seulement (celles des autres, s'il a le droit, ne s'affichent que sur l'audit d'une entreprise)
   return store === 'actions' && cloud.enabled && !cloud.isAdmin() ? l.filter(a => isMine(a) || involved(a)) : l;
 }
@@ -1844,7 +1849,7 @@ function ltBind(key, draw, sheet) {
   bind();
 }
 async function exportPowerBI(opts = {}) {
-  const XLSX = window.XLSX; if (!XLSX) return toast('Excel pas encore chargé, réessayez');
+  const XLSX = await lib('xlsx');
   const admin = cloud.isAdmin();
   const projects = await db.all('projects'), plans = await db.all('plans'), subsL = await db.all('subs');
   const subs = Object.fromEntries(subsL.map(x => [x.id, x]));
@@ -2647,6 +2652,7 @@ const incTab = { id: null, tab: 'decl' };
 async function vIncident(id) {
   const i = await db.get('incidents', id);
   if (!i || i.deleted) return vNotFound();
+  i.ref ||= 'INC-' + String(i.id).replace(/[^a-z0-9]/gi, '').slice(-6).toUpperCase();
   await loadDir();
   const { subs, subList, plans, planList } = await maps();
   const admin = canValidateInc(), owner = isMine(i);
@@ -2945,9 +2951,8 @@ async function homeIncidents(subs) {
 
 /** Rapport PDF d'un incident (même habillage que le rapport d'audit) */
 async function incidentPDF(i) {
-  if (!window.jspdf) { toast('Le module PDF n’est pas encore chargé, réessayez'); return; }
   toast('Préparation du PDF…');
-  const { jsPDF } = window.jspdf;
+  const { jsPDF } = await lib('pdf');
   const { subs } = await maps();
   const acts = (await db.all('actions')).filter(a => a.incidentId === i.id && !a.deleted);
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
@@ -3060,10 +3065,10 @@ function permitStepper(p) {
   }).join('')}</ol>`;
 }
 async function vPermit(id) {
-  const p = await db.get('permits', id);
+  const p = fixStep(await db.get('permits', id)); if (p && !p.ref) p.ref = 'PTW-' + String(p.id).replace(/[^a-z0-9]/gi, '').slice(-6).toUpperCase();
   if (!p || p.deleted) return vNotFound();
   await loadDir();
-  const T = PERMIT_TYPES[p.type] || { l: p.type, f: [], c: '#607D8B' };
+  const T0 = PERMIT_TYPES[p.type] || { l: p.type, f: [], c: '#607D8B' }, T = { ...T0, l: T0.fr || T0.l };
   const { subs, subList, plans, planList } = await maps();
   const rams = (await pAll('rams')).filter(r => ramsState(r) === 'approved');
   const chems = (await pAll('chemicals')).filter(c => !c.deleted).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
@@ -3194,7 +3199,7 @@ async function permitGo(p, op) {
 }
 const permF = { st: 'active', type: '', sort: { k: 'start', d: -1 } };
 function permitCard(p, subs) {
-  const T = PERMIT_TYPES[p.type] || { l: p.type, c: '#607D8B' };
+  const T0 = PERMIT_TYPES[p.type] || { l: p.type, c: '#607D8B' }, T = { ...T0, l: T0.fr || T0.l };
   return `<a class="card link inc-card" href="#/permit/${p.id}" style="box-shadow:inset 4px 0 0 ${T.c}, var(--sh-1)">
     <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${T.c};--sf:#fff">${esc(T.l)}</span>${pStatusChip(p.status)}<span class="grow"></span><span class="muted small">${dateFR(p.startDate)}</span></div>
     <div class="act-title">${esc(p.description || T.fr)}</div>
@@ -3212,7 +3217,7 @@ async function vPermits() {
     $('#pbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-ps="${k}" class="${permF.st === k ? 'on' : ''}">${l}<b>${pool.filter(f).length}</b></button>`).join('')}</div>
       <div class="inc-cards">${list.map(p => permitCard(p, subs)).join('') || '<div class="empty">Aucun permis.</div>'}</div>
       <div class="card dg-wrap inc-table"><table class="dg"><thead><tr>${[['ref', 'N°'], ['type', 'Type'], ['st', 'Statut'], ['chez', 'Étape / chez'], ['by', 'Demandé par'], ['sub', 'Entreprise'], ['zone', 'Zone'], ['start', 'Début'], ['end', 'Fin'], ['holder', 'Titulaire'], ['desc', 'Description']].map(([k, l]) => `<th data-psort="${k}" class="${permF.sort.k === k ? 'on' : ''}">${l}${permF.sort.k === k ? (permF.sort.d > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead><tbody>
-      ${[...list].sort((x, y) => { const g = { ref: p => p.ref || '', type: p => PERMIT_TYPES[p.type]?.l || '', st: p => p.status, chez: p => p.status === 'pending' ? personFull(p.approver, '') : '', by: p => personFull(p.owner, p.holderName || ''), sub: p => subs[p.subId]?.name || p.company || '', zone: p => p.zone || '', start: p => (p.startDate || '') + (p.startTime || ''), end: p => p.endDate || '', holder: p => p.holderName || '', desc: p => p.description || '' }[permF.sort.k] || (p => p.startDate || ''); const a = g(x), b = g(y); return (a < b ? -1 : a > b ? 1 : 0) * permF.sort.d; }).map(p => `<tr data-href="#/permit/${p.id}" tabindex="0"><td><a href="#/permit/${p.id}">${esc(p.ref)}</a></td><td>${esc(PERMIT_TYPES[p.type]?.l || p.type)}</td><td>${pStatusChip(p.status)}</td><td>${p.status === 'pending' ? `${p.step + 1}/4 · ${esc(personFull(p.approver, '—'))}` : p.express ? 'Dernière minute' : '—'}</td><td>${esc(personFull(p.owner, p.holderName || '—'))}</td>
+      ${[...list].sort((x, y) => { const g = { ref: p => p.ref || '', type: p => PERMIT_TYPES[p.type]?.fr || '', st: p => p.status, chez: p => p.status === 'pending' ? personFull(p.approver, '') : '', by: p => personFull(p.owner, p.holderName || ''), sub: p => subs[p.subId]?.name || p.company || '', zone: p => p.zone || '', start: p => (p.startDate || '') + (p.startTime || ''), end: p => p.endDate || '', holder: p => p.holderName || '', desc: p => p.description || '' }[permF.sort.k] || (p => p.startDate || ''); const a = g(x), b = g(y); return (a < b ? -1 : a > b ? 1 : 0) * permF.sort.d; }).map(p => `<tr data-href="#/permit/${p.id}" tabindex="0"><td><a href="#/permit/${p.id}">${esc(p.ref)}</a></td><td>${esc(PERMIT_TYPES[p.type]?.fr || p.type)}</td><td>${pStatusChip(p.status)}</td><td>${p.status === 'pending' ? `${p.step + 1}/4 · ${esc(personFull(p.approver, '—'))}` : p.express ? 'Dernière minute' : '—'}</td><td>${esc(personFull(p.owner, p.holderName || '—'))}</td>
         <td>${subs[p.subId] ? subChip(subs[p.subId]) : esc(p.company || 'JDN-Besix')}</td><td>${esc(p.zone || '—')}</td><td class="it-due">${dateFR(p.startDate)}<br><span class="muted">${esc(p.startTime || '')}</span></td><td class="it-due">${dateFR(p.endDate)}<br><span class="muted">${esc(p.endTime || '')}</span></td><td>${esc(p.holderName || '—')}</td><td class="it-what"><b>${esc(p.description || '—')}</b></td></tr>`).join('') || '<tr><td colspan="11" class="empty">Aucun permis</td></tr>'}</tbody></table></div>`;
     view.querySelectorAll('.inc-table tr[data-href]').forEach(tr => { tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href; }; });
   };
@@ -3243,7 +3248,7 @@ const R_MEAS = [['mElim', 'Élimination'], ['mSubst', 'Substitution'], ['mTech',
 const measuresHTML = x => { const l = R_MEAS.filter(([k]) => x[k]).map(([k, n]) => `<li><b>${n} :</b> ${esc(x[k])}</li>`).join(''); return l || x.measures ? `<ul class="k-meas">${l}${x.measures ? `<li>${esc(x.measures)}</li>` : ''}</ul>` : ''; };
 const rCell = (p, e, s) => { const R = kinneyR(p, e, s), L = kinneyLevel(R); return `<span class="k-r" style="--kc:${L.c}" title="${esc(L.l)}">${R ? Math.round(R * 10) / 10 : '—'}</span>`; };
 async function vRams(id) {
-  const r = await db.get('rams', id);
+  const r = fixStep(await db.get('rams', id));
   if (!r || r.deleted) return vNotFound();
   await loadDir();
   const { subs, subList, plans, planList } = await maps();
@@ -3277,7 +3282,7 @@ async function vRams(id) {
       <p style="margin-top:0">${esc(r.description || '—')}</p>
       <div class="kv"><span>Entreprise</span><b>${esc(comp)}</b></div>
       <div class="kv"><span>Validité</span><b>${dateFR(r.startDate)} → ${dateFR(r.validUntil)}</b></div>
-      <div class="kv"><span>Permis requis</span><b>${esc((r.permits || []).map(k => PERMIT_TYPES[k]?.l || k).join(', ') || '—')}</b></div>
+      <div class="kv"><span>Permis requis</span><b>${esc((r.permits || []).map(k => PERMIT_TYPES[k]?.fr || k).join(', ') || '—')}</b></div>
       <div class="kv"><span>Activités à haut risque</span><b>${esc((r.hra || []).join(', ') || '—')}</b></div>
       <div class="kv"><span>EPI</span><b>${esc((r.ppe || []).join(', ') || '—')}</b></div>
       <div class="kv"><span>Formations</span><b>${esc(r.training || '—')}</b></div>
@@ -3402,7 +3407,7 @@ async function vRamsList() {
   const card = r => `<a class="card link inc-card" href="#/rams/${r.id}">
     <div class="row" style="gap:8px">${rStatusChip(r)}<span class="grow"></span><span class="muted small">${r.validUntil ? 'jusqu’au ' + dateFR(r.validUntil) : ''}</span></div>
     <div class="act-title">${esc(r.name || 'RAMS à compléter')}</div>
-    <div class="muted small act-meta"><span class="ellip">${esc([r.ref ? 'N° ' + r.ref : '', (r.permits || []).map(k => PERMIT_TYPES[k]?.l).filter(Boolean).join(', '), (r.signatures || []).length ? r.signatures.length + ' signature' + (r.signatures.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · '))}</span>${subs[r.subId] ? subChip(subs[r.subId]) : ''}</div></a>`;
+    <div class="muted small act-meta"><span class="ellip">${esc([r.ref ? 'N° ' + r.ref : '', (r.permits || []).map(k => PERMIT_TYPES[k]?.fr).filter(Boolean).join(', '), (r.signatures || []).length ? r.signatures.length + ' signature' + (r.signatures.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · '))}</span>${subs[r.subId] ? subChip(subs[r.subId]) : ''}</div></a>`;
   const draw = () => {
     const list = all.filter(F[ramsF.st][1]);
     $('#rbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-rs="${k}" class="${ramsF.st === k ? 'on' : ''}">${l}<b>${all.filter(f).length}</b></button>`).join('')}</div>${list.map(card).join('') || '<div class="empty">Aucune RAMS.</div>'}`;
@@ -3418,11 +3423,11 @@ async function homePermits(subs) {
   const u = cloud.uid(), admin = cloud.isAdmin();
   const perms = (await pAll('permits')).filter(p => !p.deleted), rams = (await pAll('rams')).filter(r => !r.deleted);
   const items = [
-    ...perms.filter(p => p.status === 'pending' && p.approver === u).map(p => ({ href: '#/permit/' + p.id, t: `${PERMIT_TYPES[p.type]?.l} · ${p.description || p.ref}`, s: `Permis à approuver · étape ${p.step + 1}/4 · ${dateFR(p.startDate)}`, c: '#F5B400', icon: 'permit' })),
+    ...perms.filter(p => p.status === 'pending' && p.approver === u).map(p => ({ href: '#/permit/' + p.id, t: `${PERMIT_TYPES[p.type]?.fr} · ${p.description || p.ref}`, s: `Permis à approuver · étape ${p.step + 1}/4 · ${dateFR(p.startDate)}`, c: '#F5B400', icon: 'permit' })),
     ...rams.filter(r => r.status === 'pending' && r.approver === u).map(r => ({ href: '#/rams/' + r.id, t: `RAMS ${r.ref} · ${r.name}`, s: `RAMS à approuver · étape ${(r.step || 0) + 1}/4`, c: '#F5B400', icon: 'rams' })),
     ...rams.filter(r => r.owner === u && r.status === 'refused' && (Date.now() - new Date(r.refusal?.at || 0)) < 7 * 864e5).map(r => ({ href: '#/rams/' + r.id, t: `RAMS ${r.ref} refusée`, s: r.refusal?.note || '', c: '#C62828', icon: 'x', bad: true })),
-    ...perms.filter(p => p.owner === u && p.status === 'refused' && (Date.now() - new Date(p.refusal?.at || 0)) < 7 * 864e5).map(p => ({ href: '#/permit/' + p.id, t: `${PERMIT_TYPES[p.type]?.l} refusé`, s: p.refusal?.note || '', c: '#C62828', icon: 'x', bad: true })),
-    ...perms.filter(p => p.owner === u && p.status === 'approved' && p.endDate >= todayISO()).map(p => ({ href: '#/permit/' + p.id, t: `${PERMIT_TYPES[p.type]?.l} approuvé`, s: `${p.description || p.ref} · ${dateFR(p.startDate)}`, c: '#2E7D32', icon: 'check' })),
+    ...perms.filter(p => p.owner === u && p.status === 'refused' && (Date.now() - new Date(p.refusal?.at || 0)) < 7 * 864e5).map(p => ({ href: '#/permit/' + p.id, t: `${PERMIT_TYPES[p.type]?.fr} refusé`, s: p.refusal?.note || '', c: '#C62828', icon: 'x', bad: true })),
+    ...perms.filter(p => p.owner === u && p.status === 'approved' && p.endDate >= todayISO()).map(p => ({ href: '#/permit/' + p.id, t: `${PERMIT_TYPES[p.type]?.fr} approuvé`, s: `${p.description || p.ref} · ${dateFR(p.startDate)}`, c: '#2E7D32', icon: 'check' })),
   ];
   if (!items.length) return '';
   return `<div class="section-head"><span>Permis et RAMS</span><a class="small" href="#/permits">Tout voir</a></div>
@@ -4090,7 +4095,7 @@ const eqReqs = e => (e.reqs || []).filter(r => EQ_REQ[r]);
 const eqNext = e => eqReqs(e).map(r => e.next?.[r]).filter(Boolean).sort()[0] || null;
 const eqLast = e => eqReqs(e).map(r => e.last?.[r]).filter(Boolean).sort().pop() || null;
 const eqState = e => { eqNorm(e); if (e.outOfService) return 'out'; const n = eqNext(e); if (!n) return 'registered'; if (n < todayISO()) return 'overdue'; return (new Date(n) - Date.now()) / 864e5 <= 30 ? 'due' : 'registered'; };
-const eqType = e => [EQ_CATS[e.cat]?.l, e.sub || e.subOther].filter(Boolean).join(' | ');
+const eqType = e => [EQ_CATS[e.cat]?.fr, EQ_FR[e.sub] || e.sub || e.subOther].filter(Boolean).join(' | ');
 const eqRef = e => 'QEP-' + String(e.id || '').replace(/[^a-z0-9]/gi, '').slice(-6).toUpperCase();
 async function newEquip(at = {}) {
   const e = await db.put('equipment', { owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, cat: 'emergency', sub: 'Fire extinguisher', subOther: '', name: '', manufacturer: '', model: '', supplier: '', serial: '',
@@ -4104,7 +4109,7 @@ async function vEquip(id) {
   eqNorm(e); await loadDir();
   const { subList, plans, planList } = await maps();
   const st = EQ_ST[eqState(e)], plan = plans[e.planId] || planList[0] || null;
-  setTop({ title: e.name || e.sub || 'Nouvel équipement', sub: 'Équipement QHSE · ' + eqRef(e), back: '#/equipment' });
+  setTop({ title: e.name || EQ_FR[e.sub] || e.sub || 'Nouvel équipement', sub: 'Équipement QHSE · ' + eqRef(e), back: '#/equipment' });
   const save = debounce(() => db.put('equipment', e), 300);
   onCleanup(() => save.flush());
   const C = EQ_CATS[e.cat] || EQ_CATS.other;
@@ -4113,14 +4118,14 @@ async function vEquip(id) {
   view.innerHTML = `
     <div class="card inc-head" style="box-shadow:inset 4px 0 0 ${st.c}, var(--sh-2)">
       <div class="row wrap" style="gap:8px"><span class="stage-chip" style="--sc:${st.c};--sf:${st.fg}">${st.fr}</span><span class="grow"></span><span class="muted small">${eqRef(e)}</span></div>
-      <div class="act-head-title">${esc(e.name || e.sub || 'Nouvel équipement')}</div>
+      <div class="act-head-title">${esc(e.name || EQ_FR[e.sub] || e.sub || 'Nouvel équipement')}</div>
       <div class="muted small">${esc(eqType(e))}</div>
       <div class="ev-stats"><span><b>${eqLast(e) ? dateFR(eqLast(e)).slice(0, 5) : '—'}</b><small>dernier contrôle</small></span><span><b>${eqNext(e) ? dateFR(eqNext(e)).slice(0, 5) : '—'}</b><small>prochain</small></span><span><b>${(e.checks || []).length}</b><small>contrôles</small></span></div>
       <div class="flow-btns"><div class="flow-2"><button class="btn ${e.outOfService ? 'primary' : 'danger'}" id="q-ko">${e.outOfService ? 'Remettre en service' : 'Hors service'}</button><button class="btn primary" id="q-check" ${eqReqs(e).length ? '' : 'disabled'}>${ic('check', 18)} Contrôler</button></div></div>
     </div>
     <div class="section-head"><span>Type d’équipement</span></div>
-    <div class="card"><div class="chips-wrap">${Object.entries(EQ_CATS).map(([k, c]) => `<button type="button" class="pchip ${e.cat === k ? 'on' : ''}" data-ecat="${k}">${esc(c.l)}</button>`).join('')}</div>
-      ${C.sub.length ? `<label class="f">Précision</label><select class="in" id="q-sub"><option value="">— Choisir —</option>${C.sub.map(s => `<option ${s === e.sub ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>`
+    <div class="card"><div class="chips-wrap">${Object.entries(EQ_CATS).map(([k, c]) => `<button type="button" class="pchip ${e.cat === k ? 'on' : ''}" data-ecat="${k}">${esc(c.fr || c.l)}</button>`).join('')}</div>
+      ${C.sub.length ? `<label class="f">Précision</label><select class="in" id="q-sub"><option value="">— Choisir —</option>${C.sub.map(s => `<option value="${esc(s)}" ${s === e.sub ? 'selected' : ''}>${esc(EQ_FR[s] || s)}</option>`).join('')}</select>`
         : `<label class="f">Précision</label><input class="in" id="q-subo" value="${esc(e.subOther || '')}" placeholder="ex. nacelle, groupe électrogène…" autocomplete="off">`}</div>
     <div class="section-head"><span>Fiche</span></div>
     <div class="card" id="q-f">${F.map(f => fieldHTML(f, e[f.k])).join('')}
@@ -4165,7 +4170,7 @@ async function vEquip(id) {
       save.flush();
       const reqs = eqReqs(e); let req = reqs.find(r => e.next?.[r] === eqNext(e)) || reqs[0], ok = true;
       const nextOf = (r, d) => addMonths(d, e.cat === 'plant' && r === 'ii' ? 3 : EQ_REQ[r][1]);
-      openSheet(`<h3>Contrôle · ${esc(e.name || e.sub || 'équipement')}</h3>
+      openSheet(`<h3>Contrôle · ${esc(e.name || EQ_FR[e.sub] || e.sub || 'équipement')}</h3>
         <label class="f" style="margin-top:0">Quel contrôle ?</label><div class="chips-wrap" id="qc-q">${reqs.map(r => `<button type="button" class="pchip ${r === req ? 'on' : ''}" data-r="${r}">${esc(EQ_REQ[r][0])}</button>`).join('')}</div>
         <label class="f">Date</label><input class="in" type="date" id="qc-d" value="${todayISO()}">
         <label class="f">Résultat</label><div class="seg yn" id="qc-r"><button type="button" data-v="1" class="on">Conforme</button><button type="button" data-v="0">Non conforme</button></div>
@@ -4200,7 +4205,7 @@ async function vEquipList() {
     view.querySelectorAll('[data-qst]').forEach(a => a.classList.toggle('sel', a.dataset.qst === eqF.st && !!eqF.st));
     $('#qbody').innerHTML = `<div class="inc-cards">${list.map(e => { const S = EQ_ST[eqState(e)]; return `<a class="card link inc-card" href="#/equip/${e.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
         <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${eqNext(e) ? 'avant le ' + dateFR(eqNext(e)) : ''}</span></div>
-        <div class="act-title">${esc(e.name || e.sub || e.subOther || EQ_CATS[e.cat]?.l)}</div>
+        <div class="act-title">${esc(e.name || EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr)}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([eqType(e), e.serial ? 'N° ' + e.serial : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '))}</span>${subs[e.subId] ? subChip(subs[e.subId]) : ''}</div></a>`; }).join('') || '<div class="empty">Aucun équipement pour ce filtre.</div>'}</div>
       ${list.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>ID</th><th>Statut</th><th>Type</th><th>N° de série</th><th>Lieu</th><th>Exigences</th><th>Dernier contrôle</th><th>Prochain avant</th><th>Arrivée</th><th>Responsable</th><th>Entreprise</th></tr></thead><tbody>
         ${list.map(e => { const S = EQ_ST[eqState(e)]; return `<tr data-href="#/equip/${e.id}"><td><a href="#/equip/${e.id}">${eqRef(e)}</a></td><td><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span></td><td>${esc(eqType(e))}</td><td>${esc(e.serial || '')}</td><td>${esc(e.zone || '')}</td>
@@ -4209,7 +4214,7 @@ async function vEquipList() {
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="q-new">${ic('plus')} Ajouter un équipement</button>${ltBar('equip')}
     <div class="glance ev-glance"><a data-qst="overdue" class="${n('overdue') ? 'is-late' : ''}"><b>${n('overdue')}</b><span>En retard</span></a><a data-qst="due"><b>${n('due')}</b><span>À faire bientôt</span></a><a data-qst="out"><b>${n('out')}</b><span>Hors service</span></a></div>
-    <div class="btns" style="margin:0 0 12px"><select class="in" id="q-fcat"><option value="">Tous les types</option>${Object.entries(EQ_CATS).map(([k, c]) => `<option value="${k}" ${eqF.cat === k ? 'selected' : ''}>${esc(c.l)}</option>`).join('')}</select>
+    <div class="btns" style="margin:0 0 12px"><select class="in" id="q-fcat"><option value="">Tous les types</option>${Object.entries(EQ_CATS).map(([k, c]) => `<option value="${k}" ${eqF.cat === k ? 'selected' : ''}>${esc(c.fr || c.l)}</option>`).join('')}</select>
       <select class="in" id="q-fsub"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${eqF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
     <div id="qbody"></div>`;
   draw(); ltBind('equip', draw, 'Equipements');
@@ -4239,9 +4244,9 @@ async function homeInbox(acts, subs, prof) {
     { k: 'assigned', t: 'Actions ouvertes que j’ai assignées', c: '#0B2D5B', icon: 'users', acts: L.assigned },
     { k: 'inc', t: 'Incidents en attente de moi', c: '#C62828', icon: 'siren', rows: [...incMine.map(i => R('#/incident/' + i.id, i.ref, i.title || i.ref, [incLbl(i), subs[i.subId]?.name].filter(Boolean).join(' · '), i.date, SEV[i.severity] ? { t: SEV[i.severity].fr, c: SEV[i.severity].c, fg: SEV[i.severity].fg } : null)),
       ...incGr.map(i => R('#/incident/' + i.id, i.ref, i.title || i.ref, 'Incident grave en cours', i.date, SEV[i.severity] ? { t: SEV[i.severity].fr, c: SEV[i.severity].c, fg: SEV[i.severity].fg } : null))] },
-    { k: 'appr', t: 'Permis et RAMS en attente de mon approbation', c: '#B45309', icon: 'permit', rows: [...perms.filter(p => p.status === 'pending' && p.approver === u).map(p => R('#/permit/' + p.id, p.ref, `${PERMIT_TYPES[p.type]?.l || 'Permis'} · ${p.description || ''}`, `Étape ${p.step + 1}/4 · ${subs[p.subId]?.name || ''}`, p.startDate, { t: 'À approuver', c: '#F5B400', fg: '#1A1A1A' })),
+    { k: 'appr', t: 'Permis et RAMS en attente de mon approbation', c: '#B45309', icon: 'permit', rows: [...perms.filter(p => p.status === 'pending' && p.approver === u).map(p => R('#/permit/' + p.id, p.ref, `${PERMIT_TYPES[p.type]?.fr || 'Permis'} · ${p.description || ''}`, `Étape ${p.step + 1}/4 · ${subs[p.subId]?.name || ''}`, p.startDate, { t: 'À approuver', c: '#F5B400', fg: '#1A1A1A' })),
       ...rams.filter(r => r.status === 'pending' && r.approver === u).map(r => R('#/rams/' + r.id, r.ref, `RAMS · ${r.name || ''}`, `Étape ${(r.step || 0) + 1}/4`, r.startDate, { t: 'À approuver', c: '#F5B400', fg: '#1A1A1A' }))] },
-    { k: 'req', t: 'Mes demandes de permis et RAMS', c: '#37474F', icon: 'rams', rows: [...perms.filter(p => p.owner === u && (p.status === 'pending' || (p.status === 'refused' && recent(p.refusal?.at)) || (p.status === 'approved' && p.endDate >= todayISO()))).map(p => R('#/permit/' + p.id, p.ref, `${PERMIT_TYPES[p.type]?.l || 'Permis'} · ${p.description || ''}`, p.status === 'refused' ? (p.refusal?.note || 'Refusé') : p.status === 'pending' ? `En attente · étape ${p.step + 1}/4` : 'Approuvé', p.startDate, PSTATUS[p.status] ? { t: PSTATUS[p.status].fr, c: PSTATUS[p.status].c, fg: PSTATUS[p.status].fg } : null, p.status === 'refused')),
+    { k: 'req', t: 'Mes demandes de permis et RAMS', c: '#37474F', icon: 'rams', rows: [...perms.filter(p => p.owner === u && (p.status === 'pending' || (p.status === 'refused' && recent(p.refusal?.at)) || (p.status === 'approved' && p.endDate >= todayISO()))).map(p => R('#/permit/' + p.id, p.ref, `${PERMIT_TYPES[p.type]?.fr || 'Permis'} · ${p.description || ''}`, p.status === 'refused' ? (p.refusal?.note || 'Refusé') : p.status === 'pending' ? `En attente · étape ${p.step + 1}/4` : 'Approuvé', p.startDate, PSTATUS[p.status] ? { t: PSTATUS[p.status].fr, c: PSTATUS[p.status].c, fg: PSTATUS[p.status].fg } : null, p.status === 'refused')),
       ...rams.filter(r => r.owner === u && (r.status === 'pending' || (r.status === 'refused' && recent(r.refusal?.at)))).map(r => R('#/rams/' + r.id, r.ref, `RAMS · ${r.name || ''}`, r.status === 'refused' ? (r.refusal?.note || 'Refusée') : `En attente · étape ${(r.step || 0) + 1}/4`, r.startDate, RSTATUS[r.status] ? { t: RSTATUS[r.status].fr, c: RSTATUS[r.status].c, fg: RSTATUS[r.status].fg } : null, r.status === 'refused'))] },
     { k: 'met', t: 'Metrics HSE à valider ou à corriger', c: '#0B7285', icon: 'chart', rows: [...mets.filter(canValidate).map(m => R('#/metric/' + m.id, metRef(m), `Metrics ${metLabel(m)}`, `${nf(metHours(m))} h · par ${personFull(m.owner, m.reporterName || '—')}`, null, { t: 'À valider', c: '#F5B400', fg: '#1A1A1A' })),
       ...mets.filter(m => m.owner === u && m.status === 'returned').map(m => R('#/metric/' + m.id, metRef(m), `Metrics ${metLabel(m)}`, m.returned?.note || 'Renvoyé', null, { t: 'Renvoyé', c: '#C62828' }, true))] },
@@ -4392,10 +4397,10 @@ async function vMap(q) {
       what: p => (PERMIT_TYPES[p.type]?.fr || 'Permis') + ' · ' + (PERM_ST_FR[p.status] || ''), text: p => p.description || p.ref, href: '#/permit/', date: p => p.startDate || '', one: 'permis',
       key: [[PST.ok, 'Approuvé'], [PST.watch, 'À approuver'], [PST.bad, 'Refusé'], [PST.off, 'Clôturé']],
       F: [['st', 'Statut', Object.entries(PERM_ST_FR).filter(([k]) => !['draft', 'cancelled'].includes(k)), p => p.status]] },
-    equip: { L: eqs, mod: 'registers', ok: () => true, el: e => { eqNorm(e); return EQ_FR[e.sub] || e.sub || EQ_CATS[e.cat]?.l || 'Autre'; }, icon: e => EQ_IC[eqNorm(e).sub] || 'shield',
+    equip: { L: eqs, mod: 'registers', ok: () => true, el: e => { eqNorm(e); return EQ_FR[e.sub] || e.sub || EQ_CATS[e.cat]?.fr || 'Autre'; }, icon: e => EQ_IC[eqNorm(e).sub] || 'shield',
       c: e => EQ_PST[eqState(e)], what: e => EQ_ST[eqState(e)].fr, text: e => e.name || eqType(e), href: '#/equip/', date: e => eqNext(e) || '', due: true, one: 'équipement',
       key: [[PST.ok, 'Contrôle à jour'], [PST.watch, 'Contrôle bientôt'], [PST.bad, 'Contrôle en retard'], [PST.off, 'Hors service']],
-      F: [['st', 'État du contrôle', Object.entries(EQ_ST).map(([k, v]) => [k, v.fr]), e => eqState(e)], ['cat', 'Catégorie', Object.entries(EQ_CATS).map(([k, v]) => [k, v.l]), e => eqNorm(e).cat], ['own', 'Propriétaire', Object.entries(EQ_OWN), e => e.ownership]] },
+      F: [['st', 'État du contrôle', Object.entries(EQ_ST).map(([k, v]) => [k, v.fr]), e => eqState(e)], ['cat', 'Catégorie', Object.entries(EQ_CATS).map(([k, v]) => [k, v.fr || v.l]), e => eqNorm(e).cat], ['own', 'Propriétaire', Object.entries(EQ_OWN), e => e.ownership]] },
     chem: { L: chems, mod: 'registers', ok: () => true, el: () => '', icon: () => 'flask', c: x => CH_ST_C[chStage(x)] || PST.watch,
       what: x => chStage(x), text: x => x.name, href: '#/chem/', date: () => '', one: 'produit',
       key: [[PST.ok, 'Validated'], [PST.watch, 'À valider (SDS / HSE)'], [PST.bad, 'Rejected For Use']], F: [['stage', 'Stage', CH_STAGES.map(v => [v, v]), x => chStage(x)], ['cls', 'Classification', CH_CLASS.map(v => [v, v]), x => (x.classes || [])[0] || '']] },
@@ -5461,7 +5466,7 @@ async function vTeam() {
   setTop({ title: 'Équipe et accès', sub: 'Qui peut utiliser l’application', back: '#/settings', actions: [{ icon: 'plus', aria: 'Inviter', onClick: () => location.hash = '#/invite' }] });
   view.innerHTML = '<div class="empty">Chargement…</div>';
   let t;
-  try { t = await cloud.team(); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}<br>Une connexion internet est nécessaire.</div>`; return; }
+  try { t = await cloud.team(); } catch (e) { console.error('team', e); view.innerHTML = `<div class="card empty-state">${ic('users', 32)}<b>Connexion nécessaire</b><span class="small">La gestion de l’équipe se fait en ligne. Vérifiez la connexion puis rouvrez cet écran.</span></div>`; return; }
   const [insps, projects] = await Promise.all([db.all('inspections'), db.all('projects')]);
   const pending = t.invites.filter(i => !t.profiles.some(p => p.email === i.email));
   const initials = n => esc((n || '?').split(/[\s.@]+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase());
@@ -5710,7 +5715,7 @@ async function vStats() {
       ${byHse.length > 5 ? `<button type="button" class="link-btn hse-more" id="hse-more">Voir les ${byHse.length - 5} autres</button>` : ''}</div>
 
     <div class="section-head"><span>Activité</span><span class="muted small">audits par semaine</span></div>
-    <div class="card week-chart">${weeks.map(w => `<div class="wcol"><span class="wn">${w.n || ''}</span><i style="height:${w.n / maxW * 100}%"></i><small>${w.start.slice(8, 10)}/${w.start.slice(5, 7)}</small></div>`).join('')}</div>
+    ${weeks.some(w => w.n) ? `<div class="card week-chart">${weeks.map(w => `<div class="wcol"><span class="wn">${w.n || ''}</span><i style="height:${w.n / maxW * 100}%"></i><small>${w.start.slice(8, 10)}/${w.start.slice(5, 7)}</small></div>`).join('')}</div>` : `<div class="card empty-state">${ic('chart', 32)}<b>Aucun audit sur les 8 dernières semaines</b><span class="small">Le graphique apparaîtra dès le premier audit.</span></div>`}
 
     <div class="section-head"><span>Entreprises</span><span class="muted small">score moyen sur la période</span></div>
     <div class="card stat-list">${bySub.map(x => `
@@ -5741,8 +5746,8 @@ async function vStats() {
   });
   $('#inf-sub')?.addEventListener('change', e => { statsF.infSub = e.target.value; e.target.classList.toggle('set', !!statsF.infSub); $('#inf-rows').innerHTML = infDash(); });
   $('#st-bi').onclick = () => exportPowerBI().catch(e => toast('Erreur export : ' + e.message, 4000));
-  $('#st-x').onclick = () => {
-    const XLSX = window.XLSX, wb = XLSX.utils.book_new();
+  $('#st-x').onclick = async () => {
+    const XLSX = await lib('xlsx'), wb = XLSX.utils.book_new();
     const period = statsF.period ? `${statsF.period} derniers jours` : 'toute la période';
     const head = [[BRAND.name + ' — Pilotage'], [`Périmètre : ${scopeName} · ${period} · édité le ${dateFR(todayISO())}`], []];
     const sh1 = XLSX.utils.aoa_to_sheet([...head, ['HSE', 'Audits', 'Score moyen', 'Actions ouvertes', 'Dernier audit'], ...byHse.map(x => [x.n, x.l.length, x.avg === null ? '' : Math.round(x.avg * 1000) / 10 + ' %', x.open, dateFR(x.last)])]);
@@ -6086,7 +6091,22 @@ async function startApp() {
   // (seul l'admin les envoie au serveur, voir cloud.push)
   try { await seed(); await migrateProjects(); } catch (e) { console.error('seed', e); }
   await loadProject();
-  cloud.onStatus(drawSync);
+  cloud.onStatus(drawSync); preloadLibs();
+  // v4.42 : action principale toujours à portée de pouce sur téléphone (reprend le bouton « Nouvelle … » de la liste quand il sort de l'écran)
+  (() => {
+    const fab = document.createElement('button'); fab.id = 'thumb-new'; fab.type = 'button'; fab.tabIndex = -1; document.body.append(fab);
+    let io, src;
+    const setup = () => {
+      io?.disconnect(); fab.classList.remove('on'); src = document.querySelector('#view .mod-new');
+      if (!src || matchMedia('(min-width: 1024px)').matches) return;
+      fab.innerHTML = src.innerHTML; fab.setAttribute('aria-label', src.textContent.trim());
+      io = new IntersectionObserver(([e]) => { const on = !e.isIntersecting && e.boundingClientRect.top < 0; fab.classList.toggle('on', on); fab.tabIndex = on ? 0 : -1; });
+      io.observe(src);
+    };
+    fab.onclick = () => src?.click();
+    let t; new MutationObserver(() => { if (src && src.isConnected) return; clearTimeout(t); t = setTimeout(setup, 50); }).observe(document.body, { childList: true, subtree: true });
+    setup();
+  })();
   cloud.syncSoon(0);
   render();
 }
@@ -6146,6 +6166,13 @@ function syncLabel(st) {
   return { cls: 'ok', txt: 'Synchronisé' };
 }
 function drawSync(st = cloud.status) {
+  // v4.42 : bandeau discret visible partout quand on est hors ligne ou que des saisies attendent l'envoi
+  let nb = document.getElementById('net-bar');
+  if (!nb) { nb = document.createElement('button'); nb.id = 'net-bar'; nb.type = 'button'; nb.setAttribute('aria-live', 'polite'); nb.onclick = () => cloud.sync(); document.body.append(nb); }
+  const off = st.state === 'offline', err = st.state === 'error', n = st.pending || 0;
+  const show = cloud.enabled && (off || err || (n > 0 && st.state !== 'syncing'));
+  nb.className = show ? (off ? 'on off' : err ? 'on err' : 'on run') : '';
+  nb.innerHTML = show ? `<i></i>${esc(off ? (n ? `Hors ligne · ${n} saisie${n > 1 ? 's' : ''} gardée${n > 1 ? 's' : ''} sur le téléphone` : 'Hors ligne · vos saisies restent sur le téléphone') : err ? (n ? `${n} en attente · toucher pour réessayer` : 'Envoi impossible · toucher pour réessayer') : `${n} en attente d’envoi`)}` : '';
   document.querySelectorAll('.sync-pill').forEach(el => {
     const l = syncLabel(st); if (!l) { el.hidden = true; return; }
     el.hidden = false; el.className = 'sync-pill ' + l.cls; el.innerHTML = `<i></i>${esc(l.txt)}`;

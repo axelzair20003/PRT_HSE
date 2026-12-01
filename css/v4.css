@@ -1023,3 +1023,50 @@ button.who-row:active { background: var(--surface-2); }
 .tb-ic { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: color-mix(in srgb, var(--c) 12%, #fff); color: var(--c); }
 .tb-row .grow { min-width: 0; } .tb-row b { display: block; font-size: 14.5px; font-weight: 700; } .tb-row small { display: block; font-size: 12px; color: var(--muted); }
 .tb-date { flex: none; font-size: 12.5px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; } .tb-date.late { color: #C62828; }
+
+/* ===== v4.42 : audit graphique ===== */
+/* Mode sombre : tuiles de l'accueil sombres, icônes illustrées gardées sur un médaillon clair */
+:root[data-theme="dark"] .reg-tile { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
+:root[data-theme="dark"] .reg-tile .reg-ic { background: #F4F7FC; border-radius: 14px; }
+:root[data-theme="dark"] .reg-tile .reg-l { color: var(--ink); }
+:root[data-theme="dark"] .reg-extra .reg-ic2 { color: var(--brand-2); }
+:root[data-theme="dark"] .home-kpi .hk b { color: var(--brand-2); }
+:root[data-theme="dark"] .home-kpi .hk.warn { background: rgba(255,138,128,.12); box-shadow: inset 0 0 0 1px rgba(255,138,128,.35); }
+:root[data-theme="dark"] .home-kpi .hk.warn b { color: var(--danger); }
+:root[data-theme="dark"] .tb-all, :root[data-theme="dark"] .section-head a { color: var(--brand-2); }
+:root[data-theme="dark"] .todo-banner .tb-head b { color: var(--ink); }
+
+/* Cibles tactiles ≥ 44 px (Apple) sur les filtres, exports et puces */
+.lt-x, .pchip, .inc-tabs button, .inc-types .pchip { min-height: 44px; }
+.lt-p, .lt-q, .lt-s, .lt-pw select { min-height: 44px; }
+.pchip:active, .inc-tabs button:active { transform: scale(.97); }
+.pchip, .inc-tabs button { transition: transform 160ms var(--ease-out, ease), background-color 160ms ease; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+/* Onglets qui débordent : léger fondu à droite pour montrer qu'on peut faire défiler */
+.inc-tabs { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); padding-right: 28px; }
+
+/* Bandeau hors ligne / en attente, visible sur tous les écrans */
+#net-bar { position: fixed; z-index: 25; left: 50%; top: calc(var(--safe-t) + 62px); transform: translate(-50%, -12px); opacity: 0; pointer-events: none;
+  display: inline-flex; align-items: center; gap: 8px; max-width: calc(100vw - 24px); min-height: 34px; padding: 6px 14px; border: 0; border-radius: 99px;
+  font: 600 13px/1.25 inherit; color: #fff; background: #37474F; box-shadow: 0 4px 14px rgba(16,24,40,.2);
+  transition: transform 220ms var(--ease-out, ease), opacity 220ms ease; }
+#net-bar.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#net-bar i { width: 8px; height: 8px; border-radius: 99px; background: #FFB86B; flex: none; }
+#net-bar.run i { background: #7FB0FF; } #net-bar.err { background: #B3261E; } #net-bar.err i { background: #fff; }
+@media (min-width: 1024px) { #net-bar { top: 14px; left: auto; right: 24px; transform: translateY(-12px); } #net-bar.on { transform: none; } }
+
+/* Action principale au pouce (téléphone) */
+#thumb-new { position: fixed; z-index: 19; right: 16px; bottom: calc(var(--safe-b) + 76px); display: inline-flex; align-items: center; gap: 8px;
+  min-height: 52px; padding: 0 20px 0 16px; border: 0; border-radius: 99px; background: var(--brand); color: #fff; font: 700 15px/1 inherit;
+  box-shadow: 0 2px 4px rgba(16,24,40,.12), 0 10px 24px rgba(11,45,91,.28); opacity: 0; transform: translateY(12px) scale(.96); pointer-events: none;
+  transition: transform 220ms var(--ease-out, ease), opacity 180ms ease; -webkit-tap-highlight-color: transparent; }
+#thumb-new.on { opacity: 1; transform: none; pointer-events: auto; }
+#thumb-new.on:active { transform: scale(.97); }
+#thumb-new svg { width: 20px; height: 20px; }
+:root[data-theme="dark"] #thumb-new { background: #2F6FD6; }
+@media (min-width: 1024px) { #thumb-new { display: none; } }
+@media (prefers-reduced-motion: reduce) { #net-bar, #thumb-new, .pchip, .inc-tabs button { transition: opacity 150ms ease; } }
+
+/* État vide clair */
+.empty-state { display: grid; place-items: center; gap: 8px; padding: 28px 16px; text-align: center; color: var(--muted); }
+.empty-state svg { width: 32px; height: 32px; opacity: .55; }
+.empty-state b { color: var(--ink); font-size: 15px; }

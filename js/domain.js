@@ -187,12 +187,12 @@ export const PERMIT_STEPS = [{ job: 'cm', l: 'Construction Manager' }, { job: 'h
 
 // ---------- Équipement QHSE (modèle Oasis : types et sous-types, exigences d'inspection / d'étalonnage, statuts) ----------
 export const EQ_CATS = {
-  emergency: { l: 'Emergency response', sub: ['Fire extinguisher', 'First aid material', 'Spill kit', 'AED', 'Eyewash station', 'Fire blanket', 'Fire hose reel', 'Stretcher and related lifting accessories', 'Spine board', 'Lifebuoy', 'Life Raft', 'Medical equipment', 'Oxygen cylinders', 'Rescue winch', 'Siren', 'Wheel chair'] },
-  monitoring: { l: 'Monitoring & measuring', sub: ['Collective gas monitoring device', 'Noise/sound level meter', 'Luxmeter', 'Anemometer', 'Temperature meter', 'Wet Bulb Globe Temperature meter', 'Water quality tester', 'Alcohol meter', 'In Vehicle Monitoring System'] },
-  ppe: { l: 'PPE', sub: ['Fall arrest harness', 'Respiratory system', 'Portable gas monitoring device', 'Personal floatation device'] },
-  plant: { l: 'Plant & equipment', sub: [] },
-  security: { l: 'Security', sub: [] },
-  other: { l: 'Other', sub: [] },
+  emergency: { l: 'Emergency response', fr: 'Urgence et secours', sub: ['Fire extinguisher', 'First aid material', 'Spill kit', 'AED', 'Eyewash station', 'Fire blanket', 'Fire hose reel', 'Stretcher and related lifting accessories', 'Spine board', 'Lifebuoy', 'Life Raft', 'Medical equipment', 'Oxygen cylinders', 'Rescue winch', 'Siren', 'Wheel chair'] },
+  monitoring: { l: 'Monitoring & measuring', fr: 'Mesure et surveillance', sub: ['Collective gas monitoring device', 'Noise/sound level meter', 'Luxmeter', 'Anemometer', 'Temperature meter', 'Wet Bulb Globe Temperature meter', 'Water quality tester', 'Alcohol meter', 'In Vehicle Monitoring System'] },
+  ppe: { l: 'PPE', fr: 'EPI', sub: ['Fall arrest harness', 'Respiratory system', 'Portable gas monitoring device', 'Personal floatation device'] },
+  plant: { l: 'Plant & equipment', fr: 'Engins et matériel', sub: [] },
+  security: { l: 'Security', fr: 'Sûreté', sub: [] },
+  other: { l: 'Other', fr: 'Autre', sub: [] },
 };
 
 export const EQ_ST = { registered: { fr: 'Enregistré', c: '#2E7D32', fg: '#fff' }, due: { fr: 'Contrôle à faire bientôt', c: '#F5B400', fg: '#1A1A1A' }, overdue: { fr: 'Contrôle en retard', c: '#C62828', fg: '#fff' }, out: { fr: 'Hors service', c: '#7A1010', fg: '#fff' } };
