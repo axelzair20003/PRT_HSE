@@ -48,6 +48,38 @@ for (const vp of [{ name: 'téléphone', width: 390, height: 844, isMobile: true
   }
   await page.close();
 }
+// ---------- parcours clés (PC) : modifier dans le tableau, sélection multiple, filtres, export ----------
+{
+  const page = await browser.newPage(); await page.setBypassServiceWorker(true); await page.setViewport({ width: 1440, height: 900 });
+  page.on('pageerror', e => fails.push(`parcours : ${e.message}`));
+  await page.goto(URL0, { waitUntil: 'networkidle0' });
+  const ids = await page.evaluate(async () => { const db = await import('/js/db.js'), d = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+    const a = await db.put('actions', { projectId: 'proj-sam2a', observation: 'Garde-corps manquant', priority: 'Low', status: 'Open', dueDate: d(-2) });
+    const b = await db.put('actions', { projectId: 'proj-sam2a', observation: 'Balisage incomplet', priority: 'Low', status: 'Open', dueDate: d(5) });
+    return [a.id, b.id]; });
+  const get = id => page.evaluate(async id => (await (await import('/js/db.js')).get('actions', id)), id);
+  const step = async (name, fn) => { try { await fn(); } catch (e) { fails.push(`parcours « ${name} » : ${e.message}`); } };
+  await page.goto(URL0 + '#/actions', { waitUntil: 'networkidle0' }); await new Promise(x => setTimeout(x, 600));
+  await step('priorité modifiée dans le tableau', async () => {
+    await page.select(`select[data-e="priority"][data-id="${ids[0]}"]`, 'High'); await new Promise(x => setTimeout(x, 600));
+    if ((await get(ids[0])).priority !== 'High') throw new Error('priorité non enregistrée');
+  });
+  await step('échéance de plusieurs actions d’un coup', async () => {
+    await page.click(`[data-pick-row="${ids[0]}"]`); await new Promise(x => setTimeout(x, 300)); await page.click(`[data-pick-row="${ids[1]}"]`); await new Promise(x => setTimeout(x, 300));
+    await page.click('[data-bulk="due"]'); await new Promise(x => setTimeout(x, 500));
+    await page.evaluate(() => { const i = document.querySelector('#bd'); i.value = '2030-01-15'; document.querySelector('#bd-ok').click(); }); await new Promise(x => setTimeout(x, 900));
+    for (const id of ids) if ((await get(id)).dueDate !== '2030-01-15') throw new Error('échéance non appliquée à toutes les actions');
+  });
+  await step('recherche dans la liste', async () => {
+    await page.type('[data-lt="act"] .lt-q', 'balisage'); await new Promise(x => setTimeout(x, 700));
+    const n = await page.$$eval('tr[data-row]', r => r.length); if (n !== 1) throw new Error(`${n} lignes au lieu de 1`);
+  });
+  await step('export Excel de la liste affichée', async () => {
+    await page.click('[data-lt="act"] .lt-x'); await new Promise(x => setTimeout(x, 2500));
+    const ok = await page.evaluate(() => /fichier|excel|prêt/i.test(document.body.innerText)); if (!ok) throw new Error('aucun fichier proposé');
+  });
+  await page.close();
+}
 await browser.close(); server.close();
 if (fails.length) { console.error('ÉCHEC\n' + fails.join('\n')); process.exit(1); }
-console.log('Test de fumée OK : 32 écrans × téléphone et PC, aucune erreur');
+console.log('Test de fumée OK : 32 écrans × téléphone et PC + 4 parcours clés, aucune erreur');

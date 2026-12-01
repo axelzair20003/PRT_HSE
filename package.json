@@ -4,7 +4,7 @@
  "private": true,
  "type": "module",
  "scripts": {
-  "test": "node test/calc.test.mjs",
+  "test": "node test/calc.test.mjs && node test/domain.test.mjs",
   "smoke": "node test/smoke.mjs"
  },
  "devDependencies": {
