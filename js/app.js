@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.30.0';
+export const APP_VERSION = '4.31.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -5384,7 +5384,7 @@ async function pushCard() {
       <button class="btn ${st === 'on' ? '' : 'primary'}" id="push-tg">${st === 'on' ? 'Désactiver' : 'Activer'}</button></div>`;
   $('#push-tg')?.addEventListener('click', async () => {
     try { st === 'on' ? await cloud.pushDisable() : await cloud.pushEnable(); toast(st === 'on' ? 'Notifications désactivées' : 'Notifications activées'); }
-    catch { toast('Impossible d’activer les notifications sur ce téléphone'); }
+    catch (err) { toast('Notifications : ' + (err?.message || err), 7000); }
     pushCard();
   });
 }
