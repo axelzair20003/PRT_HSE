@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.23.0';
+export const APP_VERSION = '4.24.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -2471,16 +2471,12 @@ async function vObs(id) {
 const INC_TYPES = ['Injury', 'Illness', 'Environmental', 'Property Damage', 'Security', 'Commuting', 'Social', 'Near Miss', 'Fire'];
 const INC_TYPE_FR = { Injury: 'Blessure', Illness: 'Maladie', Environmental: 'Environnement', 'Property Damage': 'Dégâts matériels', Security: 'Sûreté', Commuting: 'Trajet', Social: 'Social', 'Near Miss': 'Presque accident', Fire: 'Incendie' };
 // sous-types : listes standard proposées, à corriger par Ahmed (Oasis en a d'autres)
+// sous-types Oasis (relevés le 01/12/2026) ; pas de sous-type dans Oasis pour les autres types
 const INC_SUBTYPES = {
-  Injury: ['Fracture', 'Laceration / cut', 'Bruise / contusion', 'Sprain / strain', 'Burn', 'Eye injury', 'Crush injury', 'Amputation', 'Electric shock', 'Other injuries'],
-  Illness: ['Musculoskeletal disorder', 'Respiratory', 'Skin disease', 'Hearing loss', 'Heat / cold stress', 'Psychosocial', 'Other illness'],
-  Environmental: ['Release of pollutant / Spill', 'Air emission / dust', 'Noise / vibration', 'Waste mismanagement', 'Water discharge', 'Damage to fauna / flora', 'Other environmental'],
-  'Property Damage': ['Equipment / plant', 'Vehicle', 'Structure / building', 'Third-party property', 'Utilities (cables, pipes)', 'Other damage'],
-  Security: ['Theft', 'Intrusion', 'Vandalism', 'Aggression', 'Other security'],
-  Commuting: ['Road accident', 'Public transport', 'Other commuting'],
-  Social: ['Strike / protest', 'Complaint from neighbours', 'Other social'],
-  'Near Miss': ['Falling object', 'Fall from height', 'Vehicle / plant movement', 'Lifting operation', 'Electrical', 'Excavation / trench', 'Other near miss'],
-  Fire: ['Fire', 'Explosion', 'Smoke / overheating'],
+  Injury: ['Intracranial injuries', 'Fractures', 'Wounds, lacerations, amputations and internal organ damage', 'Burn', 'Injury to nerves and spinal cords', 'Traumatic joint/ligament and muscle/tendon injury', 'Other injuries'],
+  Environmental: ['Release of pollutant / Spill', 'Wastewater release', 'Fauna / Flora interaction', 'Waste Management', 'Noise (airborne) / Vibration', 'Underwater noise', 'Air emissions', 'Energy / Natural resource consumption', 'Cultural Heritage', 'Site lighting'],
+  Security: ['Armed Robbery', 'Burglary / Theft', 'Corruption attempt / Illegal activities / Fraud case', 'Cyber Crime', 'Intrusion / Unauthorized trespassing', 'Kidnap / Hostagetaking', 'Physical Attack', 'Socio political crisis /Strike /Demonstration /Riot', 'Terrorist attac /War /Curfew', 'Threat (Death, bomb)', 'Unexploded ordnance (UXO)'],
+  Social: ['Moral harassment', 'Physical harassment / agression', 'Sexual harasement', 'Discrimination', 'Deviation from fair labor practices', 'Unwanted H&S effect on local communities'],
 };
 const INC_ACTIVITIES = ['Site (de)mobilization', 'Site Logistics', 'Surveying', 'Site Supervision', 'Demolition works', 'Deep foundations', 'Earthworks & dewatering', 'Concrete works', 'Mounting of prefabricated elements (concrete, steel)', 'Masonry', 'Facade & exterior cladding', 'Interior finishing', 'Landscaping', 'Roofing', 'MEP (interior & exterior)', 'Road works', 'Technical installation', 'Cable installation', 'Handing over to client', 'Special activities', 'Marine works', 'Commuting', 'Office work', 'Walking/Driving on site', 'Scaffolding', 'Housekeeping', 'General labouring', 'Temporary electrical installation', 'Non-work related activity', 'Plant Operation', 'Preventive/Corrective Maintenance', 'System monitoring', 'Shutdown/Startup Activities', 'Commissioning & Testing'];
 const SEVERITIES = ['Major', 'Serious', 'Moderate', 'Minor'];
@@ -2776,7 +2772,7 @@ async function validateSheet(i) {
       <div class="seg type-seg" id="v-res"><button type="button" data-r="basic" class="${st.result === 'basic' ? 'on' : ''}">Enquête simple<small>formulaire d’enquête</small></button><button type="button" data-r="rca" class="${st.result === 'rca' ? 'on' : ''}">Analyse des causes<small>RCA complète</small></button></div>
       <label class="f">Gravité potentielle</label>
       <div class="sev-seg" id="v-pot">${SEVERITIES.map(s => `<button type="button" data-v="${s}" class="${st.potential === s ? 'on' : ''}" style="--sc:${SEV[s].c};--sf:${SEV[s].fg}">${SEV[s].fr}</button>`).join('')}</div>
-      ${(i.types || []).map(t => `<label class="f">Sous-type · ${esc(INC_TYPE_FR[t] || t)}</label><select class="in" data-st="${esc(t)}"><option value="">—</option>${(INC_SUBTYPES[t] || []).map(x => `<option ${st.subtypes[t] === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`).join('')}
+      ${(i.types || []).filter(t => INC_SUBTYPES[t] || i.subtypes?.[t]).map(t => `<label class="f">Sous-type · ${esc(INC_TYPE_FR[t] || t)}</label><select class="in" data-st="${esc(t)}"><option value="">—</option>${(INC_SUBTYPES[t] || []).map(x => `<option ${st.subtypes[t] === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`).join('')}
       ${teamOn() ? `<label class="f">Responsable d’enquête</label><div class="who-box" style="margin-top:0"><button type="button" class="who-row" id="v-lead"><span class="p-av ${st.leader ? '' : 'none'}">${st.leader ? initialsOf(personFull(st.leader)) : ic('user', 18)}</span><span class="grow"><b>${st.leader ? esc(personFull(st.leader)) : '<span class="muted">À choisir</span>'}</b><small>${st.leader ? esc(jobLabel(DIR[st.leader])) : 'Mène l’enquête et ajoute les actions'}</small></span><span class="who-edit">${st.leader ? 'Changer' : 'Choisir'}</span></button></div>` : ''}
       <label class="f">Commentaire</label><textarea class="in" id="v-note" rows="2">${esc(i.validation?.note || '')}</textarea>
       <div style="display:grid;gap:10px;margin-top:14px"><button class="btn primary block" id="v-ok">${ic('check')} Valider et lancer l’enquête</button><button class="btn block" data-close>Annuler</button></div>`;
