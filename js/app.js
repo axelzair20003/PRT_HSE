@@ -3173,7 +3173,7 @@ async function vPermit(id) {
     const hits = q.length < 1 ? [] : chems.filter(c => !(p.chems || []).includes(c.id) && ltNorm([c.name, c.manufacturer].join(' ')).includes(q)).slice(0, 6);
     $('#p-chr').innerHTML = hits.map(c => `<button type="button" class="lib-hit" data-cha="${c.id}"><b>${esc(c.name)}</b><small>${esc([c.manufacturer, chStage(c), (c.classes || []).join(', ')].filter(Boolean).join(' · '))}</small></button>`).join('');
   });
-  view.addEventListener('click', e => {
+  $('#p-chs')?.parentElement.addEventListener('click', e => {
     const a = e.target.closest('[data-cha]'), x = e.target.closest('[data-chx]');
     if (a) { p.chems = [...new Set([...(p.chems || []), a.dataset.cha])]; save.flush(); render(); }
     if (x) { p.chems = (p.chems || []).filter(id => id !== x.dataset.chx); save.flush(); render(); }
