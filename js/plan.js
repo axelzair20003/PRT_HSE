@@ -69,7 +69,7 @@ export function createPlanViewer(container, opts) {
       if (a.kind !== 'seclab') { // seclab = nom de secteur seul (pas de forme)
         const poly = document.createElementNS(NS, 'polygon');
         poly.setAttribute('points', a.pts.map(p => `${p.x * W},${p.y * H}`).join(' '));
-        poly.setAttribute('class', 'pv-area k-' + (a.kind || 'zone') + (a.dim ? ' pv-dim' : ''));
+        poly.setAttribute('class', 'pv-area k-' + (a.kind || 'zone') + (a.dim ? ' pv-dim' : '') + (a.on ? ' pv-on' : ''));
         poly.style.setProperty('--c', a.color || '#1A56A8');
         svg.appendChild(poly);
       }
@@ -144,7 +144,7 @@ export function createPlanViewer(container, opts) {
       el.style.left = p.x * W + 'px'; el.style.top = p.y * H + 'px';
       el.style.setProperty('--c', p.color || '#0B2D5B');
       el.dataset.pid = p.id;
-      el.innerHTML = `<span>${p.label ?? ''}</span>`;
+      el.innerHTML = p.icon && !p.cluster ? `<span class="pin-ic">${ic(p.icon, 17)}</span>` : `<span>${p.label ?? ''}</span>`;
       layer.appendChild(el);
     }
   };
