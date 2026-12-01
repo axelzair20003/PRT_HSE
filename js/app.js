@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.25.0';
+export const APP_VERSION = '4.26.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1789,14 +1789,57 @@ function exportSheet(insps, opts = {}) {
 }
 /** Export « données brutes » pour Power BI : des tableaux plats, une ligne = un enregistrement,
  *  1re ligne = en-têtes, dates en vraies dates, scores en nombres (0–1), identifiants pour relier les feuilles. */
-async function exportPowerBI() {
+// ---------- barre de liste commune : période (comme Oasis), recherche, export Excel de ce qui est affiché ----------
+const LT = { f: {}, last: {} };
+const LT_P = [['', 'Toutes les dates'], ['today', 'Aujourd’hui'], ['7', '7 derniers jours'], ['30', '30 derniers jours'], ['365', '12 derniers mois'], ['week', 'Cette semaine'], ['month', 'Ce mois-ci'], ['year', 'Cette année'], ['y', 'Par année…'], ['range', 'Du… au…']];
+function ltOK(key, d) {
+  const f = LT.f[key] || {}, p = f.p || ''; if (!p) return true; if (!d) return false; d = d.slice(0, 10);
+  const t = todayISO(), now = new Date();
+  if (p === 'today') return d === t;
+  if (/^\d+$/.test(p)) return d >= todayISO(-+p);
+  if (p === 'week') { const m = new Date(now); m.setDate(now.getDate() - ((now.getDay() + 6) % 7)); return d >= m.toISOString().slice(0, 10); }
+  if (p === 'month') return d.slice(0, 7) === t.slice(0, 7);
+  if (p === 'year') return d.slice(0, 4) === t.slice(0, 4);
+  if (p === 'y') return !f.y || d.slice(0, 4) === f.y;
+  if (p === 'range') return (!f.a || d >= f.a) && (!f.b || d <= f.b);
+  return true;
+}
+const ltNorm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/** filtre une liste par période et recherche, et la garde pour l'export */
+function lt(key, arr, dateOf, textOf) {
+  const q = ltNorm(LT.f[key]?.q).trim();
+  const out = arr.filter(x => ltOK(key, dateOf(x)) && (!q || ltNorm(textOf(x)).includes(q)));
+  LT.last[key] = out; return out;
+}
+function ltBar(key) {
+  const f = LT.f[key] ||= {}, y = new Date().getFullYear();
+  return `<div class="lt-wrap" data-lt="${key}"><div class="lt-bar"><select class="in lt-p" aria-label="Période">${LT_P.map(([v, l]) => `<option value="${v}" ${(f.p || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <input class="in lt-q" type="search" placeholder="Rechercher…" value="${esc(f.q || '')}" aria-label="Rechercher">
+    <button type="button" class="btn lt-x" title="Exporter la liste affichée (Excel)" aria-label="Exporter">${ic('download', 18)}</button></div>
+    ${f.p === 'y' ? `<div class="lt-more"><select class="in lt-y">${[0, 1, 2, 3, 4].map(k => `<option ${f.y === String(y - k) ? 'selected' : ''}>${y - k}</option>`).join('')}</select></div>` : ''}
+    ${f.p === 'range' ? `<div class="lt-more"><input class="in lt-a" type="date" value="${esc(f.a || '')}" aria-label="Début"><span class="muted">au</span><input class="in lt-b" type="date" value="${esc(f.b || '')}" aria-label="Fin"></div>` : ''}</div>`;
+}
+/** sheet = nom de la feuille de l'export (Incidents, Permis, …) */
+function ltBind(key, draw, sheet) {
+  const f = LT.f[key] ||= {};
+  const bind = () => {
+    const w = view.querySelector(`[data-lt="${key}"]`); if (!w) return;
+    w.querySelector('.lt-p').onchange = e => { f.p = e.target.value; if (f.p === 'y' && !f.y) f.y = String(new Date().getFullYear()); w.outerHTML = ltBar(key); bind(); draw(); };
+    w.querySelector('.lt-q').oninput = debounce(e => { f.q = e.target.value; draw(); }, 200);
+    w.querySelector('.lt-x').onclick = () => { const l = LT.last[key] || []; if (!l.length) return toast('Rien à exporter avec ces filtres'); exportPowerBI({ only: sheet, ids: new Set(l.map(x => x.id)) }); };
+    w.querySelectorAll('.lt-y, .lt-a, .lt-b').forEach(el => el.onchange = () => { if (el.classList.contains('lt-y')) f.y = el.value; if (el.classList.contains('lt-a')) f.a = el.value; if (el.classList.contains('lt-b')) f.b = el.value; draw(); });
+  };
+  bind();
+}
+async function exportPowerBI(opts = {}) {
   const XLSX = window.XLSX; if (!XLSX) return toast('Excel pas encore chargé, réessayez');
   const admin = cloud.isAdmin();
   const projects = await db.all('projects'), plans = await db.all('plans'), subsL = await db.all('subs');
   const subs = Object.fromEntries(subsL.map(x => [x.id, x]));
-  const insps = (admin ? await db.all('inspections') : await pAll('inspections')).filter(i => !i.deleted).sort((a, b) => a.date.localeCompare(b.date));
+  const sel = r => !opts.ids || opts.ids.has(r.id);
+  const insps = (admin ? await db.all('inspections') : await pAll('inspections')).filter(i => !i.deleted && (opts.only ? opts.only === 'Audits' && sel(i) : true)).sort((a, b) => a.date.localeCompare(b.date));
   const acts = (admin ? await db.all('actions') : await pAll('actions')).filter(a => !a.deleted);
-  if (!insps.length) return toast('Aucun audit à exporter');
+  if (!insps.length && !opts.only) return toast('Aucun audit à exporter');
   const D = iso => iso ? new Date(iso + 'T12:00:00') : null;
   const r3 = v => v === null || v === undefined ? null : Math.round(v * 1000) / 1000;
   const week = iso => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7); const y = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - y) / 864e5 - 3 + (y.getDay() + 6) % 7) / 7); };
@@ -1843,7 +1886,7 @@ async function exportPowerBI() {
     }
   }
   // 3) Actions : une ligne par action corrective
-  const actRows = acts.map(a => {
+  const actRows = acts.filter(sel).map(a => {
     const i = insps.find(x => x.id === a.inspectionId);
     const late = isLate(a), due = a.dueDate ? D(a.dueDate) : null;
     return { action_id: a.id, audit_id: a.inspectionId || '', date_audit: i ? D(i.date) : null, projet: i ? projName(i) : (projects.find(p => p.id === a.projectId)?.name || ''),
@@ -1855,7 +1898,7 @@ async function exportPowerBI() {
       jours_de_retard: late && due ? Math.max(0, Math.round((Date.now() - due) / 864e5)) : 0, photos_avant: (a.photos || []).length, photos_apres: (a.photosAfter || []).length };
   });
   // 4) Observations : une ligne par observation (séparées des audits)
-  const obsRows = (admin ? await db.all('observations') : await pAll('observations')).filter(o => !o.deleted).map(o => {
+  const obsRows = (admin ? await db.all('observations') : await pAll('observations')).filter(o => !o.deleted && sel(o)).map(o => {
     const th = o.themeRef && THEMES.find(t => t.ref === o.themeRef), sc = th && o.rate ? themeScore(th, o.scores || {}) : null;
     return { observation_id: o.id, date: D(o.date), projet: projects.find(p => p.id === o.projectId)?.name || '', type: OBS_TYPES[o.type]?.l || '', entreprise: subs[o.subId]?.name || '',
       zone: o.zone || '', theme: o.themeRef ? themeLabel(o.themeRef) : 'Observation générale', score_theme: sc && sc.pct !== null ? r3(sc.pct) : null,
@@ -1864,16 +1907,17 @@ async function exportPowerBI() {
   });
   const wb = XLSX.utils.book_new();
   const add = (rows, name, widths) => {
+    if (opts.only && name !== opts.only) return;
     const ws = XLSX.utils.json_to_sheet(rows, { cellDates: true, dateNF: 'dd/mm/yyyy' });
     const keys = Object.keys(rows[0] || {}); ws['!cols'] = keys.map(k => ({ wch: widths?.[k] || Math.min(40, Math.max(10, k.length + 2)) }));
     if (rows.length) ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: keys.length - 1 } }) };
     XLSX.utils.book_append_sheet(wb, ws, name);
   };
-  add(auditRows, 'Audits', { visite: 26, entreprise: 22, hse: 18, projet: 14, zone: 16, reference: 26 });
-  add(critRows, 'Criteres', { theme: 30, critere: 40, commentaire: 40, entreprise: 22 });
+  if (auditRows.length || !opts.only) add(auditRows, 'Audits', { visite: 26, entreprise: 22, hse: 18, projet: 14, zone: 16, reference: 26 });
+  if (!opts.only) add(critRows, 'Criteres', { theme: 30, critere: 40, commentaire: 40, entreprise: 22 });
   if (actRows.length) add(actRows, 'Actions', { constat: 40, action_corrective: 40, critere: 34, entreprise: 22 });
   if (obsRows.length) add(obsRows, 'Observations', { description: 40, mesure_immediate: 34, theme: 30, entreprise: 22 });
-  const incRows = (admin ? await db.all('incidents') : await pAll('incidents')).filter(x => !x.deleted && x.stage !== 'draft').map(x => ({
+  const incRows = (admin ? await db.all('incidents') : await pAll('incidents')).filter(x => !x.deleted && x.stage !== 'draft' && sel(x)).map(x => ({
     incident_id: x.ref || x.id, date: D(x.date), heure: x.time || '', projet: projects.find(p => p.id === x.projectId)?.name || '', etape: STAGES[x.stage]?.l || x.stage, etape_fr: STAGES[x.stage]?.fr || '',
     type: (x.types || []).join(', '), sous_type: Object.values(x.subtypes || {}).filter(Boolean).join(', '), activite: x.activity || '', gravite_reelle: x.severity || '', gravite_potentielle: x.potential || '',
     description: x.title || '', ce_qui_s_est_passe: x.what || '', mesure_immediate: x.immediate || '', zone: x.zone || '', entreprise: subs[x.subId]?.name || '',
@@ -1882,32 +1926,33 @@ async function exportPowerBI() {
     point_chaud: x.hotWork === true ? 'Oui' : x.hotWork === false ? 'Non' : '', temoins: (x.witnessList || []).length, enquete: x.validation?.result === 'rca' ? 'RCA' : x.validation?.at ? 'Simple' : '',
     lsr: x.investigation?.lsr || '', declare_par: personFull(x.owner, x.reporterName || ''), qhse: (x.qhse || []).map(p => personFull(p, '')).join(', '), responsable: personFull(x.manager, ''),
     actions_liees: acts.filter(a => a.incidentId === x.id).length, cloture_le: x.closedAt ? D(x.closedAt.slice(0, 10)) : null }));
-  const permRows = (admin ? await db.all('permits') : await pAll('permits')).filter(x => !x.deleted && x.status !== 'draft').map(x => ({
+  const permRows = (admin ? await db.all('permits') : await pAll('permits')).filter(x => !x.deleted && x.status !== 'draft' && sel(x)).map(x => ({
     permis: x.ref, type: PERMIT_TYPES[x.type]?.l || x.type, statut: PSTATUS[x.status]?.fr || x.status, etape: x.status === 'pending' ? x.step + 1 : null, en_attente_de: x.status === 'pending' ? personFull(x.approver, '') : '',
     entreprise: subs[x.subId]?.name || x.company || '', titulaire: x.holderName || '', zone: x.zone || '', debut: D(x.startDate), heure_debut: x.startTime || '', fin: D(x.endDate), heure_fin: x.endTime || '',
     description: x.description || '', rams: x.ramsId || '', refus: x.refusal?.note || '', refuse_par: x.refusal ? personFull(x.refusal.by, '') : '', approuve_le: x.approvedAt ? D(x.approvedAt.slice(0, 10)) : null }));
-  const evRows = (admin ? await db.all('events') : await pAll('events')).filter(x => !x.deleted).map(evNorm).map(x => ({ date: D(x.date), heure: x.time || '', statut: x.mode === 'plan' ? 'Planifié' : 'Enregistré', type: EVENT_TYPES[x.type]?.en || x.type, sujet: x.title || '',
+  const evRows = (admin ? await db.all('events') : await pAll('events')).filter(x => !x.deleted && sel(x)).map(evNorm).map(x => ({ date: D(x.date), heure: x.time || '', statut: x.mode === 'plan' ? 'Planifié' : 'Enregistré', type: EVENT_TYPES[x.type]?.en || x.type, sujet: x.title || '',
     anime_par: x.presenter || '', duree: x.durationH || '', participants: x.headcount || (x.attendees || []).length || 0, externes: x.externals ?? null, declare_par: x.reportedBy || '', signatures: (x.attendees || []).length, entreprises: (x.subIds || []).map(id => subs[id]?.name).filter(Boolean).join(', '), zone: x.zone || '' }));
   const meRows = (await pAll('metrics')).filter(x => !x.deleted).map(x => ({ metric_id: metRef(x), annee: +x.year || null, mois: +x.month || null, etape: MET_ST[x.status]?.fr || '', perimetre: x.scope === 'office' ? 'Bureau' : 'Chantier', bureau: x.office || '', pays: x.country || '',
     declare_par: x.reporterName || '', activites: x.active === false ? 'Non' : 'Oui', ...Object.fromEntries(MET_CATS.flatMap(([k]) => [[`heures_${k}`, x.hours?.[k]?.h ?? null], [`personnes_${k}`, x.hours?.[k]?.n ?? null]])), heures_total: metHours(x), revue_mensuelle: x.perfReview === true ? 'Oui' : x.perfReview === false ? 'Non' : '' }));
   if (meRows.length) add(meRows, 'Metrics HSE', { metric_id: 14 });
-  const eqRows = (await pAll('equipment')).filter(x => !x.deleted).map(eqNorm).map(x => ({ equipement_id: eqRef(x), statut: EQ_ST[eqState(x)].fr, type: EQ_CATS[x.cat]?.l || '', precision: x.sub || x.subOther || '', nom: x.name || '', fabricant: x.manufacturer || '', modele: x.model || '', numero_serie: x.serial || '',
+  const eqRows = (await pAll('equipment')).filter(x => !x.deleted && sel(x)).map(eqNorm).map(x => ({ equipement_id: eqRef(x), statut: EQ_ST[eqState(x)].fr, type: EQ_CATS[x.cat]?.l || '', precision: x.sub || x.subOther || '', nom: x.name || '', fabricant: x.manufacturer || '', modele: x.model || '', numero_serie: x.serial || '',
     proprietaire: EQ_OWN[x.ownership] || '', entreprise: subs[x.subId]?.name || '', zone: x.zone || '', exigences: eqReqs(x).map(r => EQ_REQ[r][0]).join(', '), dernier_controle: D(eqLast(x)), prochain_controle: D(eqNext(x)),
     ...Object.fromEntries(Object.keys(EQ_REQ).flatMap(r => [[`dernier_${r}`, D(x.last?.[r])], [`prochain_${r}`, D(x.next?.[r])]])), arrivee: D(x.arrival), responsable: x.responsible || '', utilise_par: x.usedBy || '' }));
   if (eqRows.length) add(eqRows, 'Equipements', { type: 24, precision: 28 });
-  const chRows = (await pAll('chemicals')).filter(x => !x.deleted).map(x => ({ produit: x.name || '', fournisseur: x.supplier || '', entreprise: subs[x.subId]?.name || '', pictogrammes: (x.ghs || []).map(g => `${g} ${GHS[g]}`).join(', '),
-    quantite: x.quantity ?? null, unite: x.unit || '', stockage: x.storage || '', zone: x.zone || '', approuve: x.approved === true ? 'Oui' : x.approved === false ? 'Non' : '' }));
-  if (chRows.length) add(chRows, 'Produits dangereux', { produit: 30, pictogrammes: 44, stockage: 24 });
+  const chRows = (await pAll('chemicals')).filter(x => !x.deleted && sel(x)).map(x => ({ produit: x.name || '', stage: chStage(x), fabricant: x.manufacturer || '', fournisseur: x.supplier || '', type: x.ptype || '',
+    classification: (x.classes || []).join(', '), phrases_h: x.hphr || '', phrases_p: x.pphr || '', phrases_euh: x.euh || '', cas: x.cas || '', ufi: x.ufi || '', isocyanates: x.iso === true ? 'Oui' : x.iso === false ? 'Non' : '',
+    hors_ue: x.nonEU === true ? 'Oui' : x.nonEU === false ? 'Non' : '', date_fds: D(x.sdsDate), region: x.region || '', entreprise: subs[x.subId]?.name || '', zone: x.zone || '' }))
+  if (chRows.length) add(chRows, 'Produits dangereux', { produit: 30, classification: 40, fabricant: 22 });
   if (evRows.length) add(evRows, 'Communication', { sujet: 40, entreprises: 30 });
   if (permRows.length) add(permRows, 'Permis', { description: 40, refus: 30, type: 24, entreprise: 20 });
-  const ramsRows = (admin ? await db.all('rams') : await pAll('rams')).filter(x => !x.deleted).map(x => ({
+  const ramsRows = (admin ? await db.all('rams') : await pAll('rams')).filter(x => !x.deleted && sel(x)).map(x => ({
     rams: x.ref || '', nom: x.name || '', statut: RSTATUS[ramsState(x)]?.fr || '', entreprise: subs[x.subId]?.name || 'JDN-Besix', type_document: x.docType || '', debut: D(x.startDate), valable_jusqu_au: D(x.validUntil),
     permis_requis: (x.permits || []).map(k => PERMIT_TYPES[k]?.l || k).join(', '), hra: (x.hra || []).join(', '), risques: (x.risks || []).length,
     risque_residuel_max: Math.max(0, ...(x.risks || []).map(k => kinneyR(k.p1, k.e1, k.s1))), signatures: (x.signatures || []).length }));
   if (ramsRows.length) add(ramsRows, 'RAMS', { nom: 34, permis_requis: 30, hra: 34 });
   if (incRows.length) add(incRows, 'Incidents', { description: 40, ce_qui_s_est_passe: 44, mesure_immediate: 34, type: 20, sous_type: 24, activite: 26 });
   const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', cellDates: true, compression: true });
-  readySheet(new File([out], `AuditHSE-donnees-${todayISO()}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  readySheet(new File([out], `AuditHSE-${opts.only ? opts.only.replace(/\s+/g, '-') : 'donnees'}-${todayISO()}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
 }
 function readySheet(file) {
   // Le partage iOS doit être déclenché par un tap : d'où cette 2e étape
@@ -2361,14 +2406,14 @@ async function vObservations() {
   const all = (await pAll('observations')).sort((a, b) => (b.date + (b.createdAt || '')).localeCompare(a.date + (a.createdAt || '')));
   const draw = () => {
     const pool = all.filter(o => !obsF.sub || o.subId === obsF.sub);
-    const list = pool.filter(o => !obsF.type || o.type === obsF.type);
+    const list = lt('obs', pool.filter(o => !obsF.type || o.type === obsF.type), o => o.date, o => [o.description, o.zone, o.ref].join(' '));
     $('#obody').innerHTML = `<div class="seg obs-filter">${[['', 'Toutes'], ...Object.entries(OBS_TYPES).map(([k, t]) => [k, t.l])].map(([k, l]) => `<button type="button" data-ot="${k}" class="${obsF.type === k ? 'on' : ''}" ${k ? `style="--oc:${OBS_TYPES[k].c}"` : ''}>${l}<b>${k ? pool.filter(o => o.type === k).length : pool.length}</b></button>`).join('')}</div>
       ${list.map(o => obsCard(o, subs)).join('') || `<div class="empty">${all.length ? 'Aucune observation pour ce filtre.' : 'Aucune observation pour l’instant.<br><span class="muted small">Touchez + pour en créer une, ou une zone sur le plan.</span>'}</div>`}`;
   };
-  view.innerHTML = `<button class="btn primary big mod-new" id="o-new">${ic('plus')} Nouvelle observation</button>
+  view.innerHTML = `<button class="btn primary big mod-new" id="o-new">${ic('plus')} Nouvelle observation</button>${ltBar('obs')}
     <select class="in" id="o-sub" style="margin:12px 0 10px"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${obsF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
     <div id="obody"></div>`;
-  draw();
+  draw(); ltBind('obs', draw, 'Observations');
   $('#o-new').onclick = () => newObservationSheet();
   $('#o-sub').onchange = e => { obsF.sub = e.target.value; draw(); };
   view.addEventListener('click', e => { const b = e.target.closest('[data-ot]'); if (b) { obsF.type = b.dataset.ot; draw(); } });
@@ -2827,7 +2872,7 @@ async function vIncidents() {
   const F = { open: ['En cours', i => incOpen(i) || i.stage === 'draft'], closed: ['Clôturés', i => i.stage === 'closed'], cancelled: ['Annulés', i => i.stage === 'cancelled'], all: ['Tous', () => true] };
   const subOf = i => Object.values(i.subtypes || {}).filter(Boolean).join(', ');
   const draw = () => {
-    const list = all.filter(F[incF.stage][1]);
+    const list = lt('inc', all.filter(F[incF.stage][1]), i => i.date, i => [i.ref, i.title, i.zone].join(' '));
     $('#ibody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-is="${k}" class="${incF.stage === k ? 'on' : ''}">${l}<b>${all.filter(f).length}</b></button>`).join('')}</div>
       <div class="inc-cards">${list.map(i => incCard(i, subs)).join('') || '<div class="empty">Aucun incident.</div>'}</div>
       <div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Incident ID</th><th>Date et heure</th><th>Étape</th><th>Type</th><th>Sous-type</th><th>Employé par</th><th>Classification</th><th>Jours perdus</th><th>Description</th><th>Gravité potentielle</th><th>Gravité réelle</th><th>Signalé par</th><th>Entreprise</th></tr></thead><tbody>
@@ -2836,8 +2881,8 @@ async function vIncidents() {
         <td class="it-what"><b>${esc(i.title || '—')}</b></td><td>${sevChip(i.potential)}</td><td>${sevChip(i.severity)}</td><td>${esc(personFull(i.owner, i.reporterName || '—'))}</td><td>${subs[i.subId] ? subChip(subs[i.subId]) : '<span class="muted">—</span>'}</td></tr>`).join('') || '<tr><td colspan="13" class="it-empty">Aucun incident</td></tr>'}</tbody></table></div>`;
     view.querySelectorAll('.inc-table tr[data-href]').forEach(tr => { tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href; }; });
   };
-  view.innerHTML = `<button class="btn primary big mod-new" id="i-new">${ic('siren')} Déclarer un incident</button><div id="ibody" style="margin-top:12px"></div>`;
-  draw();
+  view.innerHTML = `<button class="btn primary big mod-new" id="i-new">${ic('siren')} Déclarer un incident</button>${ltBar('inc')}<div id="ibody" style="margin-top:12px"></div>`;
+  draw(); ltBind('inc', draw, 'Incidents');
   $('#i-new').onclick = () => newIncident();
   view.addEventListener('click', e => { const b = e.target.closest('[data-is]'); if (b) { incF.stage = b.dataset.is; draw(); } });
 }
@@ -3192,7 +3237,7 @@ async function vPermits() {
   const all = (await pAll('permits')).filter(p => p.status !== 'draft' || isMine(p)).sort((a, b) => ((b.startDate || '') + (b.startTime || '')).localeCompare((a.startDate || '') + (a.startTime || '')));
   const F = { active: ['En cours', p => ['draft', 'pending', 'approved'].includes(p.status)], pending: ['À approuver', p => p.status === 'pending'], approved: ['Approuvés', p => p.status === 'approved'], refused: ['Refusés', p => p.status === 'refused'], closed: ['Clôturés', p => p.status === 'closed' || p.status === 'cancelled'] };
   const draw = () => {
-    const pool = all.filter(p => (!permF.type || p.type === permF.type) && (!permF.mine || p.owner === cloud.uid())), list = pool.filter(F[permF.st][1]);
+    const pool = all.filter(p => (!permF.type || p.type === permF.type) && (!permF.mine || p.owner === cloud.uid())), list = lt('perm', pool.filter(F[permF.st][1]), p => p.startDate, p => [p.ref, p.description, p.zone, p.holderName].join(' '));
     $('#pbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-ps="${k}" class="${permF.st === k ? 'on' : ''}">${l}<b>${pool.filter(f).length}</b></button>`).join('')}</div>
       <div class="inc-cards">${list.map(p => permitCard(p, subs)).join('') || '<div class="empty">Aucun permis.</div>'}</div>
       <div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>N°</th><th>Type</th><th>Statut</th><th>Étape / chez</th><th>Entreprise</th><th>Zone</th><th>Début</th><th>Fin</th><th>Titulaire</th><th>Description</th></tr></thead><tbody>
@@ -3200,11 +3245,11 @@ async function vPermits() {
         <td>${subs[p.subId] ? subChip(subs[p.subId]) : esc(p.company || 'JDN-Besix')}</td><td>${esc(p.zone || '—')}</td><td class="it-due">${dateFR(p.startDate)}<br><span class="muted">${esc(p.startTime || '')}</span></td><td class="it-due">${dateFR(p.endDate)}<br><span class="muted">${esc(p.endTime || '')}</span></td><td>${esc(p.holderName || '—')}</td><td class="it-what"><b>${esc(p.description || '—')}</b></td></tr>`).join('') || '<tr><td colspan="10" class="it-empty">Aucun permis</td></tr>'}</tbody></table></div>`;
     view.querySelectorAll('.inc-table tr[data-href]').forEach(tr => { tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href; }; });
   };
-  view.innerHTML = `<button class="btn primary big mod-new" id="p-new">${ic('plus')} Demander un permis</button>
+  view.innerHTML = `<button class="btn primary big mod-new" id="p-new">${ic('plus')} Demander un permis</button>${ltBar('perm')}
     <div class="seg" id="p-mine" style="margin-bottom:10px"><button type="button" data-pm="" class="${!permF.mine ? 'on' : ''}">Tous les permis</button><button type="button" data-pm="1" class="${permF.mine ? 'on' : ''}">Mes permis</button></div>
     <select class="in" id="p-type" style="margin-bottom:10px"><option value="">Tous les types</option>${Object.entries(PERMIT_TYPES).map(([k, t]) => `<option value="${k}" ${permF.type === k ? 'selected' : ''}>${esc(t.l)}</option>`).join('')}</select>
     <div id="pbody"></div>`;
-  draw();
+  draw(); ltBind('perm', draw, 'Permis');
   $('#p-new').onclick = () => newPermit();
   $('#p-type').onchange = e => { permF.type = e.target.value; draw(); };
   $('#p-mine').onclick = e => { const b = e.target.closest('[data-pm]'); if (!b) return; permF.mine = !!b.dataset.pm; if (permF.mine && permF.st === 'active') permF.st = 'approved'; $('#p-mine').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
@@ -3553,17 +3598,17 @@ async function vEvents() {
   const month = todayISO().slice(0, 7), thisMonth = all.filter(e => (e.date || '').startsWith(month));
   const people = list => list.reduce((s, e) => s + ((e.attendees || []).length || e.headcount || 0), 0);
   const draw = () => {
-    const list = all.filter(e => !evF.type || e.type === evF.type);
+    const list = lt('ev', all.filter(e => !evF.type || e.type === evF.type), e => e.date, e => [e.title, e.presenter, e.zone].join(' '));
     $('#ebody').innerHTML = `<div class="chips-wrap" style="margin-bottom:12px"><button type="button" class="pchip ${!evF.type ? 'on' : ''}" data-ef="">Toutes · ${all.length}</button>${Object.entries(EVENT_TYPES).filter(([k]) => all.some(e => e.type === k)).map(([k, t]) => `<button type="button" class="pchip ${evF.type === k ? 'on' : ''}" data-ef="${k}">${esc(t.l)} · ${all.filter(e => e.type === k).length}</button>`).join('')}</div>
       ${list.map(e => { const t = EVENT_TYPES[e.type] || EVENT_TYPES.comm, np = (e.attendees || []).length || e.headcount || 0; return `<a class="card link inc-card" href="#/event/${e.id}" style="box-shadow:inset 4px 0 0 ${t.c}, var(--sh-1)">
         <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${t.c};--sf:#fff">${esc(t.l)}</span><span class="grow"></span><span class="muted small">${dateFR(e.date)}</span></div>
         <div class="act-title">${esc(e.title || 'À compléter')}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([np ? np + ' participant' + (np > 1 ? 's' : '') : '', e.presenter ? 'par ' + e.presenter : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '))}</span>${(e.subIds || []).slice(0, 2).map(id => subs[id] ? subChip(subs[id]) : '').join('')}</div></a>`; }).join('') || '<div class="empty">Aucune communication pour l’instant.</div>'}`;
   };
-  view.innerHTML = `<button class="btn primary big mod-new" id="e-new">${ic('plus')} Nouvelle communication</button>
+  view.innerHTML = `<button class="btn primary big mod-new" id="e-new">${ic('plus')} Nouvelle communication</button>${ltBar('ev')}
     <div class="glance ev-glance"><a><b>${thisMonth.length}</b><span>Ce mois-ci</span></a><a><b>${people(thisMonth)}</b><span>Participants</span></a><a><b>${all.length}</b><span>Au total</span></a></div>
     <div id="ebody"></div>`;
-  draw();
+  draw(); ltBind('ev', draw, 'Communication');
   $('#e-new').onclick = () => newEvent();
   view.addEventListener('click', e => { const b = e.target.closest('[data-ef]'); if (b) { evF.type = b.dataset.ef; draw(); } });
 }
@@ -3617,6 +3662,7 @@ async function vRegList(kind) {
   const draw = () => {
     let list = all.filter(x => !f.sub || x.subId === f.sub);
     if (kind === 'equipment' && f.st) list = list.filter(e => f.st === 'todo' ? ['due', 'soon', 'new'].includes(equipState(e)) : equipState(e) === f.st);
+    if (kind === 'chemical') list = lt('chem', list, x => x.createdAt, x => [x.name, x.manufacturer, x.ptype, x.zone].join(' '));
     $('#gbody').innerHTML = list.map(x => kind === 'equipment' ? `<a class="card link inc-card" href="${R.item}${x.id}" style="box-shadow:inset 4px 0 0 ${EQUIP_ST[equipState(x)].c}, var(--sh-1)">
         <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${EQUIP_ST[equipState(x)].c};--sf:${EQUIP_ST[equipState(x)].fg}">${EQUIP_ST[equipState(x)].fr}</span><span class="grow"></span><span class="muted small">${x.nextCheck ? 'prochain contrôle ' + dateFR(x.nextCheck) : ''}</span></div>
         <div class="act-title">${esc(x.name || EQUIP_TYPES[x.type]?.[0] || 'Équipement')}</div>
@@ -3627,12 +3673,12 @@ async function vRegList(kind) {
         <div class="muted small act-meta"><span class="ellip">${esc([x.supplier, x.quantity ? x.quantity + ' ' + (x.unit || '') : '', x.storage ? 'Stockage : ' + x.storage : (x.zone ? 'Zone ' + x.zone : '')].filter(Boolean).join(' · '))}</span>${subs[x.subId] ? subChip(subs[x.subId]) : ''}</div></a>`).join('')
       || `<div class="empty">${all.length ? 'Rien pour ce filtre.' : `Aucun ${R.one} pour l’instant.`}</div>`;
   };
-  view.innerHTML = `<button class="btn primary big mod-new" id="g-new">${ic('plus')} Ajouter un ${R.one}</button>
+  view.innerHTML = `<button class="btn primary big mod-new" id="g-new">${ic('plus')} Ajouter un ${R.one}</button>${kind === 'chemical' ? ltBar('chem') : ''}
     ${kind === 'equipment' ? `<div class="glance ev-glance"><a data-gst="todo" class="${counts.due ? 'is-late' : ''}"><b>${counts.due + counts.soon + counts.new}</b><span>À contrôler</span></a><a data-gst="ko"><b>${counts.ko}</b><span>Hors service</span></a><a data-gst=""><b>${all.length}</b><span>Au total</span></a></div>`
       : `<div class="glance ev-glance"><a><b>${all.length}</b><span>Produits</span></a><a><b>${new Set(all.map(x => x.subId).filter(Boolean)).size}</b><span>Entreprises</span></a><a><b>${all.filter(x => chStage(x) !== 'Validated').length}</b><span>À valider</span></a><a style="display:none"><b></b><span>Très dangereux</span></a></div>`}
     <select class="in" id="g-sub" style="margin-bottom:12px"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${f.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
     <div id="gbody"></div>`;
-  draw();
+  draw(); if (kind === 'chemical') ltBind('chem', draw, 'Produits dangereux');
   $('#g-new').onclick = () => newRegItem(kind);
   if (kind === 'chemical' && (cloud.isAdmin() || !cloud.enabled)) {
     const lib = (await db.getMeta('catalog', null))?.items || [];
@@ -4207,7 +4253,7 @@ async function vEquipList() {
   const all = (await pAll('equipment')).map(eqNorm).sort((a, b) => (eqNext(a) || '9').localeCompare(eqNext(b) || '9'));
   const n = k => all.filter(e => eqState(e) === k).length;
   const draw = () => {
-    const list = all.filter(e => (!eqF.st || eqState(e) === eqF.st) && (!eqF.cat || e.cat === eqF.cat) && (!eqF.sub || e.subId === eqF.sub));
+    const list = lt('equip', all.filter(e => (!eqF.st || eqState(e) === eqF.st) && (!eqF.cat || e.cat === eqF.cat) && (!eqF.sub || e.subId === eqF.sub)), e => e.arrival || e.createdAt, e => [eqRef(e), e.name, eqType(e), e.serial, e.zone].join(' '));
     view.querySelectorAll('[data-qst]').forEach(a => a.classList.toggle('sel', a.dataset.qst === eqF.st && !!eqF.st));
     $('#qbody').innerHTML = `<div class="inc-cards">${list.map(e => { const S = EQ_ST[eqState(e)]; return `<a class="card link inc-card" href="#/equip/${e.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
         <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${eqNext(e) ? 'avant le ' + dateFR(eqNext(e)) : ''}</span></div>
@@ -4218,12 +4264,12 @@ async function vEquipList() {
           <td>${esc(eqReqs(e).map(r => EQ_REQ[r][0]).join(', ') || 'Nothing required')}</td><td>${eqLast(e) ? dateFR(eqLast(e)) : ''}</td><td>${eqNext(e) ? dateFR(eqNext(e)) : ''}</td><td>${e.arrival ? dateFR(e.arrival) : ''}</td><td>${esc(e.responsible || '')}</td><td>${esc(subs[e.subId]?.name || 'JDN-Besix')}</td></tr>`; }).join('')}</tbody></table></div>` : ''}`;
     view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = x => { if (!x.target.closest('a')) location.hash = r.dataset.href; });
   };
-  view.innerHTML = `<button class="btn primary big mod-new" id="q-new">${ic('plus')} Ajouter un équipement</button>
+  view.innerHTML = `<button class="btn primary big mod-new" id="q-new">${ic('plus')} Ajouter un équipement</button>${ltBar('equip')}
     <div class="glance ev-glance"><a data-qst="overdue" class="${n('overdue') ? 'is-late' : ''}"><b>${n('overdue')}</b><span>En retard</span></a><a data-qst="due"><b>${n('due')}</b><span>À faire bientôt</span></a><a data-qst="out"><b>${n('out')}</b><span>Hors service</span></a></div>
     <div class="btns" style="margin:0 0 12px"><select class="in" id="q-fcat"><option value="">Tous les types</option>${Object.entries(EQ_CATS).map(([k, c]) => `<option value="${k}" ${eqF.cat === k ? 'selected' : ''}>${esc(c.l)}</option>`).join('')}</select>
       <select class="in" id="q-fsub"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${eqF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
     <div id="qbody"></div>`;
-  draw();
+  draw(); ltBind('equip', draw, 'Equipements');
   $('#q-new').onclick = () => newEquip();
   $('#q-fcat').onchange = x => { eqF.cat = x.target.value; draw(); };
   $('#q-fsub').onchange = x => { eqF.sub = x.target.value; draw(); };

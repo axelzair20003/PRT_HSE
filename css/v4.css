@@ -918,3 +918,14 @@ button.who-row:active { background: var(--surface-2); }
 .lib-res { display: grid; gap: 6px; margin-top: 8px; }
 .lib-hit { text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font: inherit; }
 .lib-hit b { display: block; font-size: 14.5px; } .lib-hit small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+/* barre de liste : période, recherche, export */
+.lt-wrap { margin: 0 0 12px; display: grid; gap: 8px; }
+.lt-bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 44px; gap: 8px; align-items: center; }
+.lt-bar .in, .lt-more .in { min-height: 42px; margin: 0; }
+.lt-x { min-height: 42px; padding: 0; justify-content: center; }
+.lt-more { display: flex; gap: 8px; align-items: center; }
+.lt-more .in { flex: 1; }
+.lt-wrap, .lt-bar > *, .lt-more > .in { min-width: 0; width: 100%; box-sizing: border-box; }
+.lt-x { width: 44px; }
+.lt-more { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.lt-more .lt-y { grid-column: 1 / -1; }
