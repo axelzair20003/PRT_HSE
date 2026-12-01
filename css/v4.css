@@ -980,3 +980,7 @@ button.who-row:active { background: var(--surface-2); }
 .push-cta { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
 .push-cta small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
 .push-cta .help-ic { flex: none; }
+/* audit v4.38 : zones de toucher pleine taille dans la barre de liste */
+.lt-s input { align-self: stretch; min-height: 44px; }
+.lt-pw select { align-self: stretch; min-height: 38px; }
+.who-row small { font-size: 12px; }

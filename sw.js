@@ -1,6 +1,6 @@
 // Service worker : tout le code de l'app est mis en cache → fonctionnement 100 % hors ligne.
 // Pour publier une mise à jour : modifier CACHE (ex. v1.0.1), puis rouvrir l'app 2 fois.
-const CACHE = 'prt-hse-v4.37.0';
+const CACHE = 'prt-hse-v4.38.0';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/v4.css',
   'assets/fonts/plex-400.woff2', 'assets/fonts/plex-500.woff2', 'assets/fonts/plex-600.woff2', 'assets/fonts/plex-700.woff2',
@@ -24,8 +24,10 @@ self.addEventListener('fetch', e => {
   // page et code de l'app : réseau d'abord (toujours la dernière version), cache si hors ligne
   const u = new URL(e.request.url);
   if (e.request.mode === 'navigate' || /\.(js|css|html|webmanifest)$/.test(u.pathname) && !u.pathname.includes('/vendor/')) {
-    e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(res => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); } return res; })
-      .catch(() => caches.match(e.request, { ignoreSearch: true }).then(hit => hit || (e.request.mode === 'navigate' ? caches.match('index.html') : Response.error()))));
+    // réseau faible sur chantier : si le serveur ne répond pas en 3 s, on ouvre la version gardée sur le téléphone
+    const fromCache = () => caches.match(e.request, { ignoreSearch: true }).then(hit => hit || (e.request.mode === 'navigate' ? caches.match('index.html') : null));
+    const net = fetch(e.request, { cache: 'no-cache' }).then(res => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); } return res; });
+    e.respondWith(Promise.race([net, new Promise(ok => setTimeout(() => fromCache().then(h => h && ok(h)), 3000))]).catch(() => fromCache().then(h => h || Response.error())));
     return;
   }
   e.respondWith(
