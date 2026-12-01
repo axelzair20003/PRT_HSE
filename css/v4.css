@@ -1120,3 +1120,9 @@ button.who-row:active { background: var(--surface-2); }
 @keyframes micpulse { 50% { box-shadow: 0 0 0 6px rgba(198,40,40,.15); } }
 @media (prefers-reduced-motion: reduce) { .mic-btn.on { animation: none; } }
 .rank td { text-align: left; } .rank td:nth-child(n+3), .rank th:nth-child(n+3) { text-align: right; } .rank td.rk { text-align: left; }
+/* v4.43.1 : audit mode sombre — cartes de synthèse des registres et icônes du menu Suivi */
+:root[data-theme="dark"] .glance a { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
+:root[data-theme="dark"] .glance a b { color: var(--ink); } :root[data-theme="dark"] .glance a span { color: var(--muted); }
+:root[data-theme="dark"] .glance a.is-late { background: #B3261E; box-shadow: none; } :root[data-theme="dark"] .glance a.is-late b, :root[data-theme="dark"] .glance a.is-late span { color: #fff; }
+:root[data-theme="dark"] .help-ic { color: color-mix(in srgb, var(--mc) 50%, #fff); }
+:root[data-theme="dark"] .menu-row .ib-dot { color: color-mix(in srgb, var(--c) 45%, #fff); background: color-mix(in srgb, var(--c) 28%, var(--surface)); }

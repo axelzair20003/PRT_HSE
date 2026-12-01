@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.43.0';
+export const APP_VERSION = '4.43.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -6153,13 +6153,13 @@ async function startApp() {
   })();
   // v4.42 : action principale toujours à portée de pouce sur téléphone (reprend le bouton « Nouvelle … » de la liste quand il sort de l'écran)
   (() => {
-    const fab = document.createElement('button'); fab.id = 'thumb-new'; fab.type = 'button'; fab.tabIndex = -1; document.body.append(fab);
+    const fab = document.createElement('button'); fab.id = 'thumb-new'; fab.type = 'button'; fab.tabIndex = -1; fab.setAttribute('aria-label', 'Nouvel élément'); fab.setAttribute('aria-hidden', 'true'); document.body.append(fab);
     let io, src;
     const setup = () => {
       io?.disconnect(); fab.classList.remove('on'); src = document.querySelector('#view .mod-new');
       if (!src || matchMedia('(min-width: 1024px)').matches) return;
       fab.innerHTML = src.innerHTML; fab.setAttribute('aria-label', src.textContent.trim());
-      io = new IntersectionObserver(([e]) => { const on = !e.isIntersecting && e.boundingClientRect.top < 0; fab.classList.toggle('on', on); fab.tabIndex = on ? 0 : -1; });
+      io = new IntersectionObserver(([e]) => { const on = !e.isIntersecting && e.boundingClientRect.top < 0; fab.classList.toggle('on', on); fab.tabIndex = on ? 0 : -1; fab.setAttribute('aria-hidden', on ? 'false' : 'true'); });
       io.observe(src);
     };
     fab.onclick = () => src?.click();
@@ -6227,10 +6227,10 @@ function syncLabel(st) {
 function drawSync(st = cloud.status) {
   // v4.42 : bandeau discret visible partout quand on est hors ligne ou que des saisies attendent l'envoi
   let nb = document.getElementById('net-bar');
-  if (!nb) { nb = document.createElement('button'); nb.id = 'net-bar'; nb.type = 'button'; nb.setAttribute('aria-live', 'polite'); nb.onclick = () => cloud.sync(); document.body.append(nb); }
+  if (!nb) { nb = document.createElement('button'); nb.id = 'net-bar'; nb.type = 'button'; nb.setAttribute('aria-live', 'polite'); nb.setAttribute('aria-label', 'État de l’envoi'); nb.onclick = () => cloud.sync(); document.body.append(nb); }
   const off = st.state === 'offline', err = st.state === 'error', n = st.pending || 0;
   const show = cloud.enabled && (off || err || (n > 0 && st.state !== 'syncing'));
-  nb.className = show ? (off ? 'on off' : err ? 'on err' : 'on run') : '';
+  nb.className = show ? (off ? 'on off' : err ? 'on err' : 'on run') : ''; nb.setAttribute('aria-hidden', show ? 'false' : 'true'); nb.tabIndex = show ? 0 : -1;
   nb.innerHTML = show ? `<i></i>${esc(off ? (n ? `Hors ligne · ${n} saisie${n > 1 ? 's' : ''} gardée${n > 1 ? 's' : ''} sur le téléphone` : 'Hors ligne · vos saisies restent sur le téléphone') : err ? (n ? `${n} en attente · toucher pour réessayer` : 'Envoi impossible · toucher pour réessayer') : `${n} en attente d’envoi`)}` : '';
   document.querySelectorAll('.sync-pill').forEach(el => {
     const l = syncLabel(st); if (!l) { el.hidden = true; return; }
