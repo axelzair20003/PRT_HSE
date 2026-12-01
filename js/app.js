@@ -4406,6 +4406,10 @@ async function homeInbox(acts, subs, prof) {
   ].filter(b => team || ['todo'].includes(b.k) || (b.rows && b.rows.length));
   const n = b => (b.acts || b.rows).length;
   const any = B.some(n);
+  // aperçu de l'accueil : les premiers éléments à traiter (les plus urgents d'abord)
+  TODO_TOP = B.filter(b => !['assigned', 'req'].includes(b.k)).flatMap(b => b.acts ? b.acts.map(a => ({ href: '#/action/' + a.id, title: a.observation || a.corrective || 'Action', sub: [b.t, actionRef(a)].filter(Boolean).join(' · '), date: a.dueDate, late: isLate(a), c: b.c, icon: b.icon }))
+    : (b.rows || []).map(r => ({ ...r, sub: [b.t, r.ref].filter(Boolean).join(' · '), c: b.c, icon: b.icon })))
+    .sort((x, y) => (y.late ? 1 : 0) - (x.late ? 1 : 0) || String(x.date || '9').localeCompare(String(y.date || '9')));
   setTodoBadge(B.filter(b => !['assigned', 'req'].includes(b.k)).reduce((t, b) => t + n(b), 0));
   const head = b => `<div class="ib-h"><span class="ib-dot" style="--c:${b.c}">${ic(b.icon, 16)}</span><b>${esc(b.t)}</b><span class="ib-n">${n(b)}</span></div>`;
   const row = r => `<a class="ib-row ${r.late ? 'late' : ''}" href="${r.href}"><span class="grow"><b class="ellip">${esc(r.title)}</b><small class="ellip">${esc([r.ref, r.sub].filter(Boolean).join(' · '))}</small></span>${r.date ? `<span class="ib-date">${dateFR(r.date)}</span>` : ''}${r.badge ? `<span class="stage-chip" style="--sc:${r.badge.c};--sf:${r.badge.fg || '#fff'}">${esc(r.badge.t)}</span>` : ''}</a>`;
@@ -4417,11 +4421,17 @@ async function homeInbox(acts, subs, prof) {
 }
 
 // ---------- téléphone : onglets « À faire » et « Menu » ----------
-let lastTodoN = 0;
+let lastTodoN = 0, TODO_TOP = [];
 function setTodoBadge(n = lastTodoN) {
   lastTodoN = n;
   const tb = document.getElementById('todo-banner');
-  if (tb) { tb.hidden = !n; tb.innerHTML = `<span class="tb-n">${n}</span><span class="grow"><b>élément${n > 1 ? 's' : ''} à faire ou à approuver</b><small>Voir ma liste</small></span>${ic('chevron', 18)}`; }
+  if (tb) {
+    tb.hidden = !n;
+    const late = TODO_TOP.filter(r => r.late).length;
+    tb.innerHTML = `<div class="tb-head"><b>À traiter</b><span class="tb-count">${n}</span>${late ? `<span class="tb-late">${late} en retard</span>` : ''}<span class="grow"></span><span class="tb-all">Tout voir ${ic('chevron', 14)}</span></div>
+      ${TODO_TOP.slice(0, 3).map(r => `<span class="tb-row" data-go="${esc(r.href)}"><span class="tb-ic" style="--c:${r.c}">${ic(r.icon, 15)}</span><span class="grow"><b class="ellip">${esc(r.title || '—')}</b><small class="ellip">${esc(r.sub || '')}</small></span>${r.date ? `<span class="tb-date ${r.late ? 'late' : ''}">${dateFR(String(r.date).slice(0, 10)).slice(0, 5)}</span>` : ''}</span>`).join('')}`;
+    tb.onclick = e => { const g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); location.hash = g.dataset.go; } };
+  }
   document.querySelectorAll('#tabbar a[data-tab="todo"]').forEach(t => {
     let b = t.querySelector('.tab-badge');
     if (!n) { b?.remove(); t.removeAttribute('aria-label'); return; }
