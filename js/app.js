@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.31.0';
+export const APP_VERSION = '4.32.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -822,6 +822,7 @@ async function firstName() {
   return w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : '';
 }
 async function vHome() {
+  setTimeout(homePush, 300);
   setTop({ title: PROJECT?.name || 'Inspections HSE', sub: 'Inspections HSE · changer de projet', onTitle: projectSheet, actions: [{ icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }] });
   const [{ subs, subList }, insps, acts] = await Promise.all([maps(), pAll('inspections'), pAll('actions')]);
   const late = acts.filter(isLate).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
@@ -862,6 +863,7 @@ async function vHome() {
     ${resume}
     ${registerGrid()}
     ${await homeInbox(acts, subs, prof)}
+    <div id="home-push"></div>
     ${await kpiStrip(month, avgPct, late.length, openActs)}
     ${teamCard}
     ${cloud.can('audit') && !subList.some(s => !s.archived) ? noCompanyCard() : ''}`;
@@ -5372,6 +5374,18 @@ async function vCompanies() {
 
 // ---------- réglages ----------
 const PUSH_READY = true;
+/** Accueil : proposer d'activer les notifications tant qu'elles ne le sont pas sur ce téléphone */
+async function homePush() {
+  const box = $('#home-push'); if (!box || !cloud.enabled || !PUSH_READY) return;
+  if (cloud.pushNeedsInstall()) { box.innerHTML = `<div class="card push-cta"><span class="help-ic">${ic('bell', 20)}</span><span class="grow"><b>Recevoir les notifications</b><small>Ajoutez d’abord l’app à l’écran d’accueil : Partager → « Sur l’écran d’accueil », puis ouvrez-la depuis son icône.</small></span></div>`; return; }
+  const st = await cloud.pushState().catch(() => 'unsupported');
+  if (st === 'on' || st === 'unsupported') return;
+  box.innerHTML = `<div class="card push-cta"><span class="help-ic">${ic('bell', 20)}</span><span class="grow"><b>${st === 'denied' ? 'Notifications bloquées' : 'Activer les notifications'}</b><small>${st === 'denied' ? 'Autorisez-les : Réglages de l’iPhone → Notifications → Audit HSE.' : 'Incident à valider, permis à approuver, action assignée…'}</small></span>${st === 'denied' ? '' : '<button class="btn primary" id="hp-on">Activer</button>'}</div>`;
+  $('#hp-on')?.addEventListener('click', async () => {
+    try { await cloud.pushEnable(); toast('Notifications activées sur ce téléphone'); box.innerHTML = ''; }
+    catch (err) { toast('Notifications : ' + (err?.message || err), 7000); homePush(); }
+  });
+}
 /** Réglages : notifications sur ce téléphone (Web Push) */
 async function pushCard() {
   const box = $('#push-card'); if (!box) return;

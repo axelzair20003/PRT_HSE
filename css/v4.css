@@ -977,3 +977,6 @@ button.who-row:active { background: var(--surface-2); }
 .inc-table tbody tr[data-href] { cursor: pointer; }
 .inc-table tbody tr[data-href]:hover td { background: color-mix(in srgb, var(--brand) 4%, transparent); }
 .st-chip { display: inline-block; padding: 3px 9px; border-radius: 99px; font-size: 12px; font-weight: 700; color: #fff; background: var(--sc, #607D8B); white-space: nowrap; }
+.push-cta { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.push-cta small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.push-cta .help-ic { flex: none; }
