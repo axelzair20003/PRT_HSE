@@ -5399,7 +5399,7 @@ async function pushCard() {
   if (st === 'on') {
     const pr = await cloud.pushPrefs().catch(() => ({})) || {};
     const C = [['inc', 'Incidents majeurs et sérieux, enquêtes'], ['perm', 'Permis et RAMS : à approuver, approuvés, refusés'], ['act', 'Actions : assignées, à vérifier, refusées'], ['late', 'Rappel du matin : mes actions en retard'], ['met', 'Metrics HSE à valider ou renvoyées']];
-    box.insertAdjacentHTML('beforeend', `<div class="push-prefs"><p class="muted small" style="margin:14px 0 4px">Ce que je veux recevoir sur ce téléphone</p>${C.map(([k, l]) => `<label class="perm-row"><span class="grow">${l}</span><input type="checkbox" class="sw" data-pp="${k}" ${pr[k] === false ? '' : 'checked'}></label>`).join('')}</div>`);
+    box.insertAdjacentHTML('beforeend', `<div class="push-prefs"><p class="muted small" style="margin:14px 0 4px">Ce que je veux recevoir sur ce téléphone</p>${C.map(([k, l]) => `<label class="perm-row"><span class="grow">${l}</span><input type="checkbox" class="switch" data-pp="${k}" ${pr[k] === false ? '' : 'checked'}></label>`).join('')}</div>`);
     box.querySelectorAll('[data-pp]').forEach(c => c.onchange = async () => { pr[c.dataset.pp] = c.checked; try { await cloud.setPushPrefs(pr); toast('Choix enregistré'); } catch (err) { toast('Enregistrement impossible : ' + (err?.message || err)); } });
   }
   $('#push-tg')?.addEventListener('click', async () => {
