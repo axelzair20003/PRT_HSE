@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.22.0';
+export const APP_VERSION = '4.23.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -3616,20 +3616,47 @@ async function vRegList(kind) {
         <div class="act-title">${esc(x.name || EQUIP_TYPES[x.type]?.[0] || 'Équipement')}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([EQUIP_TYPES[x.type]?.[0], x.serial ? 'N° ' + x.serial : '', x.zone ? 'Zone ' + x.zone : ''].filter(Boolean).join(' · '))}</span>${subs[x.subId] ? subChip(subs[x.subId]) : ''}</div></a>`
       : `<a class="card link inc-card" href="${R.item}${x.id}" style="box-shadow:inset 4px 0 0 ${R.c}, var(--sh-1)">
-        <div class="row" style="gap:6px">${ghsBadges(x.ghs) || '<span class="muted small">Pictogrammes à renseigner</span>'}<span class="grow"></span>${x.approved === false ? '<span class="stage-chip" style="--sc:#C62828;--sf:#fff">Refusé</span>' : ''}</div>
+        <div class="row" style="gap:6px"><span class="stage-chip" style="--sc:${CH_ST_C[chStage(x)]};--sf:#fff">${esc(chStage(x))}</span><span class="muted small ellip">${esc((x.classes || []).join(' · '))}</span><span class="grow"></span>${x.approved === false ? '<span class="stage-chip" style="--sc:#C62828;--sf:#fff">Refusé</span>' : ''}</div>
         <div class="act-title">${esc(x.name || 'Produit à compléter')}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([x.supplier, x.quantity ? x.quantity + ' ' + (x.unit || '') : '', x.storage ? 'Stockage : ' + x.storage : (x.zone ? 'Zone ' + x.zone : '')].filter(Boolean).join(' · '))}</span>${subs[x.subId] ? subChip(subs[x.subId]) : ''}</div></a>`).join('')
       || `<div class="empty">${all.length ? 'Rien pour ce filtre.' : `Aucun ${R.one} pour l’instant.`}</div>`;
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="g-new">${ic('plus')} Ajouter un ${R.one}</button>
     ${kind === 'equipment' ? `<div class="glance ev-glance"><a data-gst="todo" class="${counts.due ? 'is-late' : ''}"><b>${counts.due + counts.soon + counts.new}</b><span>À contrôler</span></a><a data-gst="ko"><b>${counts.ko}</b><span>Hors service</span></a><a data-gst=""><b>${all.length}</b><span>Au total</span></a></div>`
-      : `<div class="glance ev-glance"><a><b>${all.length}</b><span>Produits</span></a><a><b>${new Set(all.map(x => x.subId).filter(Boolean)).size}</b><span>Entreprises</span></a><a><b>${all.filter(x => (x.ghs || []).some(g => ['GHS02', 'GHS05', 'GHS06', 'GHS08'].includes(g))).length}</b><span>Très dangereux</span></a></div>`}
+      : `<div class="glance ev-glance"><a><b>${all.length}</b><span>Produits</span></a><a><b>${new Set(all.map(x => x.subId).filter(Boolean)).size}</b><span>Entreprises</span></a><a><b>${all.filter(x => chStage(x) !== 'Validated').length}</b><span>À valider</span></a><a style="display:none"><b></b><span>Très dangereux</span></a></div>`}
     <select class="in" id="g-sub" style="margin-bottom:12px"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${f.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
     <div id="gbody"></div>`;
   draw();
   $('#g-new').onclick = () => newRegItem(kind);
+  if (kind === 'chemical' && (cloud.isAdmin() || !cloud.enabled)) {
+    const lib = (await db.getMeta('catalog', null))?.items || [];
+    view.insertAdjacentHTML('beforeend', `<label class="btn block" style="margin-top:16px">${ic('upload')} Bibliothèque BESIX : importer le CSV Oasis${lib.length ? ` (${lib.length} produits)` : ''}<input type="file" accept=".csv,text/csv" class="hidden-input" id="g-lib"></label>`);
+    $('#g-lib').onchange = async e => {
+      const rows = parseCSV(await e.target.files[0].text()); const h = rows.shift().map(t => t.trim());
+      const col = n => h.findIndex(t => t.toLowerCase().startsWith(n));
+      const c = ['commercial name', 'manufacturer', 'classification', 'type of product', 'contains isocyanates', 'stage', 'region', 'date sds', 'safety data sheet'].map(col);
+      if (c[0] < 0) return toast('Fichier non reconnu (colonne « Commercial name » manquante)');
+      const items = rows.filter(r => (r[c[0]] || '').trim()).map(r => c.map(k => k < 0 ? '' : String(r[k] || '').trim().replace(/\s+/g, ' ')))
+        .map(r => { const m = r[7].match(/^(\d{2})\/(\d{2})\/(\d{4})/); if (m) r[7] = `${m[3]}-${m[2]}-${m[1]}`; return r; });
+      const data = { items, importedAt: new Date().toISOString() };
+      await db.setMeta('catalog', data); if (cloud.enabled) await cloud.putCatalog(data).catch(err => toast('Envoi au serveur impossible : ' + err.message));
+      toast(`${items.length} produits importés`); render();
+    };
+  }
   $('#g-sub').onchange = e => { f.sub = e.target.value; draw(); };
   view.querySelectorAll('[data-gst]').forEach(a => a.onclick = () => { f.st = f.st === a.dataset.gst ? '' : a.dataset.gst; view.querySelectorAll('[data-gst]').forEach(x => x.classList.toggle('sel', x === a && !!f.st)); draw(); });
+}
+/** CSV (séparateur , ou ;) avec champs entre guillemets et retours à la ligne */
+function parseCSV(t) {
+  t = t.replace(/^\uFEFF/, ''); const sep = (t.split('\n')[0].match(/;/g) || []).length > (t.split('\n')[0].match(/,/g) || []).length ? ';' : ',';
+  const out = []; let row = [], f = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (q) { if (ch === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; }
+    else if (ch === '"') q = true; else if (ch === sep) { row.push(f); f = ''; } else if (ch === '\n') { row.push(f.replace(/\r$/, '')); out.push(row); row = []; f = ''; } else f += ch;
+  }
+  if (f || row.length) { row.push(f); out.push(row); }
+  return out;
 }
 async function vRegItem(kind, id) {
   const R = REG[kind];
@@ -3644,18 +3671,22 @@ async function vRegItem(kind, id) {
   const st = kind === 'equipment' ? EQUIP_ST[equipState(x)] : null;
   const F = kind === 'equipment'
     ? [{ k: 'name', l: 'Nom / repère', t: 'text', req: 1 }, { k: 'serial', l: 'N° de série / d’inventaire', t: 'text' }, { k: 'period', l: 'Périodicité du contrôle (mois)', t: 'num' }, { k: 'notes', l: 'Remarques', t: 'area' }]
-    : [{ k: 'name', l: 'Nom du produit', t: 'text', req: 1 }, { k: 'supplier', l: 'Fournisseur / fabricant', t: 'text' }, { k: 'quantity', l: 'Quantité sur chantier', t: 'num' }, { k: 'unit', l: 'Unité', t: 'sel', o: ['L', 'kg', 'unités', 'bouteilles', 'm³'] },
-      { k: 'container', l: 'Contenant', t: 'text' }, { k: 'storage', l: 'Lieu de stockage', t: 'text' }, { k: 'usage', l: 'Utilisation', t: 'area' }, { k: 'notes', l: 'Remarques', t: 'area' }];
+    : [{ k: 'region', l: 'Region', t: 'sel', o: ['EU', 'Outside of EU'] }, { k: 'name', l: 'Commercial name', t: 'text', req: 1 }, { k: 'synonyms', l: 'Product name synonyms', t: 'text' },
+      { k: 'manufacturer', l: 'Manufacturer', t: 'text', req: 1 }, { k: 'supplier', l: 'Supplier', t: 'text' }, { k: 'ptype', l: 'Type of product (paint, grease, oil…)', t: 'text', req: 1 },
+      { k: 'hphr', l: 'Hazard statements (H-phrases)', t: 'text' }, { k: 'pphr', l: 'Precautionary statements (P-phrases)', t: 'text' }, { k: 'euh', l: 'Hazard statements EU only (EUH-phrases)', t: 'text' },
+      { k: 'classes', l: 'Classification', t: 'multi', o: CH_CLASS, req: 1 }, { k: 'cas', l: 'CAS nr', t: 'text' }, { k: 'ufi', l: 'UFI code', t: 'text' },
+      { k: 'iso', l: 'Contains isocyanates?', t: 'yn', req: 1 }, { k: 'nonEU', l: 'Product manufactured and imported from outside EU and used in EU?', t: 'yn', req: 1 },
+      { k: 'sdsDate', l: 'Date SDS was issued', t: 'date', req: 1 }, { k: 'stage', l: 'Stage', t: 'sel', o: CH_STAGES }, { k: 'notes', l: 'Remarques', t: 'area' }];
+  if (kind === 'chemical') { x.stage = chStage(x); x.region ||= 'EU'; x.manufacturer ??= x.supplier && !x.manufacturer ? x.supplier : x.manufacturer; }
   view.innerHTML = `
     <div class="card inc-head" style="box-shadow:inset 4px 0 0 ${st ? st.c : R.c}, var(--sh-2)">
-      <div class="row wrap" style="gap:8px">${st ? `<span class="stage-chip" style="--sc:${st.c};--sf:${st.fg}">${st.fr}</span>` : ghsBadges(x.ghs)}<span class="grow"></span><span class="muted small">${x.addedBy ? 'ajouté par ' + esc(x.addedBy) : ''}</span></div>
+      <div class="row wrap" style="gap:8px">${st ? `<span class="stage-chip" style="--sc:${st.c};--sf:${st.fg}">${st.fr}</span>` : `<span class="stage-chip" style="--sc:${CH_ST_C[x.stage]};--sf:#fff">${esc(x.stage)}</span>${x.iso === true ? '<span class="stage-chip" style="--sc:#7A1010;--sf:#fff">Isocyanates</span>' : ''}`}<span class="grow"></span><span class="muted small">${x.addedBy ? 'ajouté par ' + esc(x.addedBy) : ''}</span></div>
       <div class="act-head-title">${esc(x.name || (kind === 'equipment' ? 'Nouvel équipement' : 'Nouveau produit'))}</div>
       ${kind === 'equipment' ? `<div class="ev-stats"><span><b>${x.lastCheck ? dateFR(x.lastCheck).slice(0, 5) : '—'}</b><small>dernier contrôle</small></span><span><b>${x.nextCheck ? dateFR(x.nextCheck).slice(0, 5) : '—'}</b><small>prochain</small></span><span><b>${(x.checks || []).length}</b><small>contrôles</small></span></div>
         <div class="flow-btns"><div class="flow-2"><button class="btn ${x.outOfService ? 'primary' : 'danger'}" id="q-ko">${x.outOfService ? 'Remettre en service' : 'Hors service'}</button><button class="btn primary" id="q-check">${ic('check', 18)} Contrôler</button></div></div>` : ''}
     </div>
     ${kind === 'equipment' ? `<div class="section-head"><span>Type</span></div><div class="card"><div class="chips-wrap">${Object.entries(EQUIP_TYPES).map(([k, [l]]) => `<button type="button" class="pchip ${x.type === k ? 'on' : ''}" data-qt="${k}">${esc(l)}</button>`).join('')}</div></div>`
-      : `<div class="section-head"><span>Pictogrammes de danger</span></div><div class="card"><div class="ghs-pick">${Object.entries(GHS).map(([g, l]) => `<button type="button" class="${(x.ghs || []).includes(g) ? 'on' : ''}" data-ghs="${g}"><span class="ghs"><i></i><b>${g.replace('GHS0', '')}</b></span><small>${esc(l)}</small></button>`).join('')}</div>
-        <div id="q-app"><label class="f">Produit approuvé pour le chantier ?</label><div class="seg yn" data-xyn="approved"><button type="button" data-v="1" class="${x.approved === true ? 'on' : ''}">Oui</button><button type="button" data-v="0" class="${x.approved === false ? 'on' : ''}">Non</button></div></div></div>`}
+      : `<div class="section-head"><span>Bibliothèque BESIX</span><span class="muted small" id="q-libn"></span></div><div class="card"><input class="in" id="q-lib" placeholder="Rechercher un produit (nom, fabricant)…" autocomplete="off"><div class="lib-res" id="q-libr"></div></div>`}
     <div class="section-head"><span>Fiche</span></div>
     <div class="card" id="q-f">${F.map(f => fieldHTML(f, x[f.k])).join('')}
       <label class="f">Entreprise</label><select class="in" id="q-sub"><option value="">JDN-Besix / général</option>${subList.filter(s => !s.archived || s.id === x.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === x.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
@@ -3667,7 +3698,21 @@ async function vRegItem(kind, id) {
       <div class="card">${(x.checks || []).length ? `<ol class="history">${[...x.checks].reverse().map(c => `<li class="${c.ok ? 'h-approve' : 'h-refuse'}"><span><b>${c.ok ? 'Conforme' : 'Non conforme'}</b> <span class="muted">par ${esc(personFull(c.by, c.byName || '—'))}</span>${c.note ? `<q>${esc(c.note)}</q>` : ''}</span><small>${dateFR(c.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de contrôle.</p>'}</div>` : ''}
     ${isMine(x) || cloud.isAdmin() ? `<button class="btn danger block" id="q-del" style="margin-top:16px">${ic('trash')} Supprimer</button>` : ''}`;
   bindFields($('#q-f'), x, fl => fl ? save.flush() : save());
-  if ($('#q-app')) bindFields($('#q-app'), x, () => save.flush()); // approuvé oui/non
+  if (kind === 'chemical') {
+    const lib = (await db.getMeta('catalog', null))?.items || [];
+    $('#q-libn').textContent = lib.length ? lib.length + ' produits' : 'pas encore importée';
+    const norm = t => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    $('#q-lib').oninput = e => {
+      const q = norm(e.target.value).trim();
+      const hits = q.length < 2 ? [] : lib.filter(r => norm(r[0] + ' ' + r[1]).includes(q)).slice(0, 8);
+      $('#q-libr').innerHTML = hits.map((r, n) => `<button type="button" class="lib-hit" data-lib="${lib.indexOf(r)}"><b>${esc(r[0])}</b><small>${esc([r[1], r[3], r[5]].filter(Boolean).join(' · '))}</small></button>`).join('') || (q.length >= 2 ? '<div class="muted small" style="padding:8px 2px">Aucun produit trouvé : remplir la fiche à la main.</div>' : '');
+    };
+    $('#q-libr').onclick = e => {
+      const b = e.target.closest('[data-lib]'); if (!b) return; const r = lib[+b.dataset.lib];
+      Object.assign(x, { name: r[0], manufacturer: r[1], classes: (r[2] || '').split(/\s*[,;]\s*/).filter(v => CH_CLASS.includes(v)), ptype: r[3], iso: r[4] === 'Yes' ? true : r[4] === 'No' ? false : null, stage: CH_STAGES.includes(r[5]) ? r[5] : 'SDS to be reviewed', region: r[6] || 'EU', sdsDate: r[7] || '', sdsRef: r[8] || '', catalog: true });
+      save.flush(); render(); toast('Fiche remplie depuis la bibliothèque');
+    };
+  }
   $('#q-thumbs').innerHTML = await thumbsHTML(x.photos);
   $('#q-sub').onchange = e => { x.subId = e.target.value || null; save.flush(); };
   $('#q-photo').onchange = async e => { toast('Compression…'); x.photos = [...(x.photos || []), ...photoBy(x, await addPhotos(e.target.files))]; save.flush(); $('#q-thumbs').innerHTML = await thumbsHTML(x.photos); e.target.value = ''; };
@@ -4273,6 +4318,11 @@ const INC_STAGE_FR = { validate: 'À valider', investigation: 'Enquête', closed
 const PERM_ST_FR = { pending: 'À approuver', approved: 'Approuvé', refused: 'Refusé', closed: 'Clôturé' };
 const EQ_PST = { registered: PST.ok, due: PST.watch, overdue: PST.bad, out: PST.off };
 const EQ_IC = { 'Fire extinguisher': 'extinguisher', 'First aid material': 'plus', AED: 'plus', 'Fire hose reel': 'extinguisher', 'Fire blanket': 'extinguisher', Lifebuoy: 'lifebuoy' };
+// Produits dangereux = « Hazardous Product » d'Oasis
+const CH_STAGES = ['SDS to be reviewed', 'Under HSE Assessment', 'Validated', 'Rejected For Use'];
+const CH_CLASS = ['Not classified', 'Harmful', 'Flammable', 'Health hazard (CRM)', 'Hazardous for aquatic environment', 'Corrosive', 'Recipient under pressure', 'Toxic', 'Explosive', 'Oxidising agent', 'PBT', 'vPvB', 'PMT', 'Endocrine disruptor (ED)'];
+const chStage = x => x.stage || (x.approved === true ? 'Validated' : x.approved === false ? 'Rejected For Use' : 'SDS to be reviewed');
+const CH_ST_C = { Validated: '#2E7D32', 'Under HSE Assessment': '#C98A00', 'SDS to be reviewed': '#C98A00', 'Rejected For Use': '#C62828' };
 const EQ_FR = { 'Fire extinguisher': 'Extincteurs', 'First aid material': 'Trousses de secours', AED: 'Défibrillateurs', 'Eyewash station': 'Rince-œil', 'Spill kit': 'Kits anti-pollution', 'Fire blanket': 'Couvertures anti-feu', 'Fire hose reel': 'RIA', 'Stretcher and related lifting accessories': 'Brancards', 'Collective gas monitoring device': 'Détecteurs de gaz', 'Fall arrest harness': 'Harnais' };
 const inPoly = (pt, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > pt.y) !== (b.y > pt.y) && pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
 async function vMap(q) {
@@ -4357,9 +4407,9 @@ async function vMap(q) {
       c: e => EQ_PST[eqState(e)], what: e => EQ_ST[eqState(e)].fr, text: e => e.name || eqType(e), href: '#/equip/', date: e => eqNext(e) || '', due: true, one: 'équipement',
       key: [[PST.ok, 'Contrôle à jour'], [PST.watch, 'Contrôle bientôt'], [PST.bad, 'Contrôle en retard'], [PST.off, 'Hors service']],
       F: [['st', 'État du contrôle', Object.entries(EQ_ST).map(([k, v]) => [k, v.fr]), e => eqState(e)], ['cat', 'Catégorie', Object.entries(EQ_CATS).map(([k, v]) => [k, v.l]), e => eqNorm(e).cat], ['own', 'Propriétaire', Object.entries(EQ_OWN), e => e.ownership]] },
-    chem: { L: chems, mod: 'registers', ok: () => true, el: () => '', icon: () => 'flask', c: x => x.approved === false ? PST.bad : x.approved ? PST.ok : PST.watch,
-      what: x => x.approved === false ? 'Refusé' : x.approved ? 'Approuvé' : 'À approuver', text: x => x.name, href: '#/chem/', date: () => '', one: 'produit',
-      key: [[PST.ok, 'Approuvé'], [PST.watch, 'À approuver'], [PST.bad, 'Refusé']], F: [] },
+    chem: { L: chems, mod: 'registers', ok: () => true, el: () => '', icon: () => 'flask', c: x => CH_ST_C[chStage(x)] || PST.watch,
+      what: x => chStage(x), text: x => x.name, href: '#/chem/', date: () => '', one: 'produit',
+      key: [[PST.ok, 'Validated'], [PST.watch, 'À valider (SDS / HSE)'], [PST.bad, 'Rejected For Use']], F: [['stage', 'Stage', CH_STAGES.map(v => [v, v]), x => chStage(x)], ['cls', 'Classification', CH_CLASS.map(v => [v, v]), x => (x.classes || [])[0] || '']] },
   };
   /** filtres propres au thème (en plus de l'entreprise et de la période) */
   const FILT = { ...Object.fromEntries(Object.entries(GEN).map(([k, g]) => [k, g.F])),

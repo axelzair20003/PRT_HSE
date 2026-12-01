@@ -247,6 +247,7 @@ async function pull() {
     if (error) throw error;
     const pendingSet = new Set((await db.outboxAll()).map(o => o.store + '|' + o.recordId));
     for (const row of data) {
+      if (row.kind === 'catalog') { await db.setMeta('catalog', row.data); since = row.updated_at; continue; }
       if (row.kind === 'summary') {
         if (!isAdmin() && row.owner !== uid()) { team[row.data.id] = { ...row.data, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at }; }
         since = row.updated_at; continue;
@@ -396,4 +397,10 @@ export async function pushEnable() {
 export async function pushDisable() {
   const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
   if (sub) { await sb.from('push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
+}
+
+/** Bibliothèque de produits (CSV Oasis) : un seul document, écrit par un admin, lu par tous */
+export async function putCatalog(data) {
+  const { error } = await sb.from('docs').upsert({ id: 'catalog-products', kind: 'catalog', owner: uid(), project: null, data, deleted: false });
+  if (error) throw error;
 }
