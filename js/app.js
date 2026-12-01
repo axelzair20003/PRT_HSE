@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.35.0';
+export const APP_VERSION = '4.36.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -5423,6 +5423,7 @@ async function vSettings() {
   const persisted = await navigator.storage?.persisted?.().catch(() => false);
   view.innerHTML = `
     ${cloud.enabled && PUSH_READY ? '<div class="section-head"><span>Notifications</span></div><div class="card" id="push-card"><span class="muted small">Vérification…</span></div>' : ''}
+    <a class="card link row" href="#/privacy" style="gap:10px;margin-top:12px">${ic('shield', 18)}<span class="grow"><b>Confidentialité</b><small class="muted" style="display:block">Vos données, qui les voit, vos droits (RGPD)</small></span>${ic('chevron', 16)}</a>
     ${cloud.enabled ? `<div class="card row member">
       <span class="avatar">${esc((cloud.myName() || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase())}</span>
       <div class="grow"><b>${esc(cloud.myName())}</b> ${cloud.isAdmin() ? '<span class="chip role">Admin</span>' : '<span class="chip role insp">Inspecteur</span>'}
@@ -5732,7 +5733,8 @@ async function vMember(id) {
     <div class="card">${accessForm(state, projects)}</div>
     <p class="muted small" style="text-align:center">Enregistrement automatique · effet à la prochaine ouverture de l’app</p>
     ${p.role === 'admin' ? '' : `<button class="btn block" id="m-pw" style="margin-bottom:10px">${ic('lock')} Mot de passe oublié → en créer un provisoire</button>`}
-    <button class="btn block ${p.active ? 'danger' : 'primary'}" id="m-act">${p.active ? 'Bloquer l’accès' : 'Réactiver l’accès'}</button>`}`;
+    <button class="btn block ${p.active ? 'danger' : 'primary'}" id="m-act">${p.active ? 'Bloquer l’accès' : 'Réactiver l’accès'}</button>
+    <button class="btn block link" id="m-del" style="margin-top:10px;color:#C62828">Supprimer définitivement le compte (RGPD)</button>`}`;
   const saveJob = debounce(async () => {
     try { await cloud.setAccess(id, { job: state.job, company: state.company, ...(p.role !== 'admin' && p.id !== cloud.uid() ? { perms: state.perms } : {}) }); await cloud.refreshDirectory().catch(() => {}); toast('Fonction et droits mis à jour'); } catch (e) { toast(e.message, 4000); }
   }, 700);
@@ -5761,6 +5763,10 @@ async function vMember(id) {
       el.querySelector('[data-s]')?.addEventListener('click', async () => { try { await navigator.share({ text }); close(); } catch { /* annulé */ } });
       el.querySelector('[data-c]').onclick = async () => { try { await navigator.clipboard.writeText(text); toast('Message copié'); } catch { toast('Copie impossible'); } };
     });
+  });
+  $('#m-del')?.addEventListener('click', async () => {
+    if (!await confirmBox('Supprimer définitivement ce compte ?', 'Le compte, son profil et ses abonnements aux notifications sont supprimés. Ses audits, incidents, permis et actions restent conservés (obligation légale) et vous sont rattachés. Action irréversible.', 'Supprimer')) return;
+    try { await cloud.deleteUser(id); toast('Compte supprimé'); location.hash = '#/team'; } catch (e) { toast('Suppression impossible : ' + e.message, 5000); }
   });
   $('#m-act').onclick = async () => {
     if (p.active && !await confirmBox('Bloquer cet accès ?', 'La personne ne pourra plus envoyer ni consulter de données. Ses audits restent visibles pour vous.', 'Bloquer')) return;
@@ -5985,12 +5991,25 @@ async function vReport(id) {
   };
 }
 
+/** Confidentialité (RGPD) : ce que l'app enregistre, pourquoi, qui le voit, combien de temps, vos droits */
+async function vPrivacy() {
+  setTop({ title: 'Confidentialité', sub: 'Vos données dans l’app', back: '#/settings' });
+  const to = await helpTo();
+  view.innerHTML = `<div class="card prose">
+    <h3 style="margin-top:0">Ce que l’app enregistre</h3><p>Votre nom, votre adresse email, votre fonction, votre entreprise et votre supérieur direct ; ce que vous saisissez (observations, audits, incidents, permis, actions…) avec les photos et signatures ; la date de chaque saisie. Si vous activez les notifications : l’adresse technique de votre téléphone pour vous les envoyer.</p>
+    <h3>Pourquoi</h3><p>Uniquement pour la gestion HSE du chantier : suivi de la sécurité, des actions et des approbations. Aucune publicité, aucune revente, aucun suivi de localisation.</p>
+    <h3>Qui les voit</h3><p>Selon vos droits : vos propres éléments, ceux qui vous sont assignés et les registres du projet. Les administrateurs du projet voient tout. Les données sont hébergées chez Supabase (serveur en Union européenne, Paris).</p>
+    <h3>Combien de temps</h3><p>Les enregistrements HSE (incidents, permis, audits, actions) sont conservés aussi longtemps que l’exigent les obligations légales et contractuelles du chantier. Un compte supprimé n’est plus conservé ; ses enregistrements HSE restent, rattachés à un administrateur.</p>
+    <h3>Vos droits</h3><p>Vous pouvez demander à consulter, corriger ou supprimer vos données personnelles, ou la suppression de votre compte${to ? ` : écrivez à <a href="mailto:${esc(to)}">${esc(to)}</a>` : ' auprès de l’administrateur de l’app'}.</p>
+    <p class="muted small">Vous pouvez couper les notifications à tout moment dans Réglages → Notifications.</p></div>`;
+}
 function vNotFound() { setTop({ title: 'Introuvable', back: '#/' }); view.innerHTML = '<div class="empty">Élément introuvable ou supprimé.</div>'; }
 
 // =====================================================================
 // ROUTEUR
 // =====================================================================
 const routes = [
+  [/^\/privacy$/, () => vPrivacy(), 'home'],
   [/^\/?$/, vHome, 'home'],
   [/^\/new$/, vNew, 'home'],
   [/^\/join$/, () => { location.replace('#/'); }, 'home'],

@@ -1,0 +1,2 @@
+-- v4.36 : RGPD (suppression de compte par l'admin, enregistrements HSE conservés) + sauvegarde hebdomadaire (dimanche 2h UTC, 8 semaines) dans app_private.backups
+-- voir migration v4_36_rgpd_sauvegarde appliquée sur Supabase

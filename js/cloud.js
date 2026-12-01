@@ -421,3 +421,6 @@ export async function setPushPrefs(prefs) {
   const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (!sub) return;
   const { error } = await sb.from('push_subs').update({ prefs }).eq('endpoint', sub.endpoint); if (error) throw error;
 }
+
+/** admin : supprime un compte (les enregistrements HSE sont conservés et rattachés à l'admin) */
+export async function deleteUser(id) { const { error } = await sb.rpc('admin_delete_user', { target: id }); if (error) throw error; }
