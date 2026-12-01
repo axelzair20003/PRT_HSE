@@ -23,7 +23,8 @@ async function rules(e: any): Promise<Msg[]> {
   const t = (n.title || n.description || n.name || n.corrective || n.observation || '').toString().slice(0, 90);
   if (e.kind === 'incident') {
     const grave = ['Major', 'Serious'].includes(n.severity);
-    if (n.stage === 'validate' && o.stage !== 'validate')
+    // choix du 01/12 : seuls les incidents majeurs et sérieux déclenchent une notification aux admins (les autres restent visibles dans l'app)
+    if (grave && n.stage === 'validate' && o.stage !== 'validate')
       out.push({ to: await admins(e.project), title: grave ? `Incident ${n.severity === 'Major' ? 'majeur' : 'sérieux'} à valider` : 'Incident à valider', body: t, url: `#/incident/${e.id}` });
     if (n.stage === 'investigation' && o.stage !== 'investigation')
       out.push({ to: [n.leader, ...(n.team || []), ...(n.qhse || [])].filter(Boolean), title: 'Enquête d’incident à mener', body: t, url: `#/incident/${e.id}` });
