@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.26.0';
+export const APP_VERSION = '4.27.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1809,13 +1809,13 @@ const ltNorm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0
 function lt(key, arr, dateOf, textOf) {
   const q = ltNorm(LT.f[key]?.q).trim();
   const out = arr.filter(x => ltOK(key, dateOf(x)) && (!q || ltNorm(textOf(x)).includes(q)));
-  LT.last[key] = out; return out;
+  LT.last[key] = out; const n = view.querySelector(`[data-lt="${key}"] .lt-n`); if (n) n.textContent = out.length; return out;
 }
 function ltBar(key) {
   const f = LT.f[key] ||= {}, y = new Date().getFullYear();
-  return `<div class="lt-wrap" data-lt="${key}"><div class="lt-bar"><select class="in lt-p" aria-label="Période">${LT_P.map(([v, l]) => `<option value="${v}" ${(f.p || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-    <input class="in lt-q" type="search" placeholder="Rechercher…" value="${esc(f.q || '')}" aria-label="Rechercher">
-    <button type="button" class="btn lt-x" title="Exporter la liste affichée (Excel)" aria-label="Exporter">${ic('download', 18)}</button></div>
+  return `<div class="lt-wrap" data-lt="${key}"><label class="lt-s">${ic('search', 18)}<input class="lt-q" type="search" placeholder="Rechercher" value="${esc(f.q || '')}" aria-label="Rechercher" enterkeyhint="search"></label>
+    <div class="lt-bar"><span class="lt-pw ${f.p ? 'set' : ''}">${ic('clock', 16)}<select class="lt-p" aria-label="Période">${LT_P.map(([v, l]) => `<option value="${v}" ${(f.p || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>${ic('chevron', 14)}</span>
+    <button type="button" class="lt-x" title="Exporter la liste affichée (Excel)">${ic('download', 16)}<span>Exporter</span><small class="lt-n"></small></button></div>
     ${f.p === 'y' ? `<div class="lt-more"><select class="in lt-y">${[0, 1, 2, 3, 4].map(k => `<option ${f.y === String(y - k) ? 'selected' : ''}>${y - k}</option>`).join('')}</select></div>` : ''}
     ${f.p === 'range' ? `<div class="lt-more"><input class="in lt-a" type="date" value="${esc(f.a || '')}" aria-label="Début"><span class="muted">au</span><input class="in lt-b" type="date" value="${esc(f.b || '')}" aria-label="Fin"></div>` : ''}</div>`;
 }
@@ -1826,7 +1826,10 @@ function ltBind(key, draw, sheet) {
     const w = view.querySelector(`[data-lt="${key}"]`); if (!w) return;
     w.querySelector('.lt-p').onchange = e => { f.p = e.target.value; if (f.p === 'y' && !f.y) f.y = String(new Date().getFullYear()); w.outerHTML = ltBar(key); bind(); draw(); };
     w.querySelector('.lt-q').oninput = debounce(e => { f.q = e.target.value; draw(); }, 200);
-    w.querySelector('.lt-x').onclick = () => { const l = LT.last[key] || []; if (!l.length) return toast('Rien à exporter avec ces filtres'); exportPowerBI({ only: sheet, ids: new Set(l.map(x => x.id)) }); };
+    w.querySelector('.lt-x').addEventListener('click', async () => {
+      const l = LT.last[key] || []; if (!l.length) return toast('Rien à exporter avec ces filtres');
+      try { toast('Préparation du fichier Excel…'); await exportPowerBI({ only: sheet, ids: new Set(l.map(x => x.id)) }); } catch (err) { toast('Export impossible : ' + (err?.message || err), 5000); }
+    });
     w.querySelectorAll('.lt-y, .lt-a, .lt-b').forEach(el => el.onchange = () => { if (el.classList.contains('lt-y')) f.y = el.value; if (el.classList.contains('lt-a')) f.a = el.value; if (el.classList.contains('lt-b')) f.b = el.value; draw(); });
   };
   bind();
