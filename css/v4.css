@@ -1003,3 +1003,11 @@ button.who-row:active { background: var(--surface-2); }
 #top-logo { border-radius: 10px; }
 .reg-extra { text-decoration: none; color: inherit; }
 @media (min-width: 1024px) { .reg-extra { display: none !important; } }
+/* v4.39 : on garde les icônes illustrées d'avant (bleu + rouge), en tuiles compactes */
+@media (max-width: 1023px) {
+  .reg-tile .reg-ic { display: grid; place-items: center; width: 48px; height: 48px; }
+  .reg-tile .reg-ic svg { width: 46px; height: 46px; }
+  .reg-tile:not(.reg-extra) .reg-ic2 { display: none; }
+  .reg-extra .reg-ic2 { background: none; color: #1A56A8; width: 48px; height: 48px; }
+  .reg-extra .reg-ic2 svg { width: 34px; height: 34px; stroke-width: 1.6; }
+}
