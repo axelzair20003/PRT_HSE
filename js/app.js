@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.34.0';
+export const APP_VERSION = '4.35.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -3771,7 +3771,10 @@ async function vRegList(kind) {
   draw(); if (kind === 'chemical') ltBind('chem', draw, 'Produits dangereux');
   $('#g-new').onclick = () => newRegItem(kind);
   if (kind === 'chemical' && (cloud.isAdmin() || !cloud.enabled)) {
-    const lib = (await db.getMeta('catalog', null))?.items || [];
+    const cat = await db.getMeta('catalog', null), lib = cat?.items || [];
+    // bibliothèque importée ici mais pas encore sur le serveur (ex. envoi refusé avant la v4.31) : on la renvoie toute seule
+    if (cloud.enabled && lib.length && (await db.getMeta('catalogSynced', '')) !== cat.importedAt)
+      cloud.putCatalog(cat).then(() => { db.setMeta('catalogSynced', cat.importedAt); toast(`Bibliothèque envoyée au serveur (${lib.length} produits)`); }).catch(err => toast('Bibliothèque : envoi au serveur impossible : ' + err.message, 6000));
     view.insertAdjacentHTML('beforeend', `<label class="btn block" style="margin-top:16px">${ic('upload')} Bibliothèque BESIX : importer le CSV Oasis${lib.length ? ` (${lib.length} produits)` : ''}<input type="file" accept=".csv,text/csv" class="hidden-input" id="g-lib"></label>`);
     $('#g-lib').onchange = async e => {
       const rows = parseCSV(await e.target.files[0].text()); const h = rows.shift().map(t => t.trim());
@@ -3781,7 +3784,7 @@ async function vRegList(kind) {
       const items = rows.filter(r => (r[c[0]] || '').trim()).map(r => c.map(k => k < 0 ? '' : String(r[k] || '').trim().replace(/\s+/g, ' ')))
         .map(r => { const m = r[7].match(/^(\d{2})\/(\d{2})\/(\d{4})/); if (m) r[7] = `${m[3]}-${m[2]}-${m[1]}`; return r; });
       const data = { items, importedAt: new Date().toISOString() };
-      await db.setMeta('catalog', data); if (cloud.enabled) await cloud.putCatalog(data).catch(err => toast('Envoi au serveur impossible : ' + err.message));
+      await db.setMeta('catalog', data); if (cloud.enabled) await cloud.putCatalog(data).then(() => db.setMeta('catalogSynced', data.importedAt)).catch(err => toast('Envoi au serveur impossible : ' + err.message, 6000));
       toast(`${items.length} produits importés`); render();
     };
   }

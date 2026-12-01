@@ -247,7 +247,7 @@ async function pull() {
     if (error) throw error;
     const pendingSet = new Set((await db.outboxAll()).map(o => o.store + '|' + o.recordId));
     for (const row of data) {
-      if (row.kind === 'catalog') { await db.setMeta('catalog', row.data); since = row.updated_at; continue; }
+      if (row.kind === 'catalog') { await db.setMeta('catalog', row.data); await db.setMeta('catalogSynced', row.data?.importedAt || ''); since = row.updated_at; continue; }
       if (row.kind === 'summary') {
         if (!isAdmin() && row.owner !== uid()) { team[row.data.id] = { ...row.data, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at }; }
         since = row.updated_at; continue;
