@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.27.0';
+export const APP_VERSION = '4.28.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1932,7 +1932,7 @@ async function exportPowerBI(opts = {}) {
   const permRows = (admin ? await db.all('permits') : await pAll('permits')).filter(x => !x.deleted && x.status !== 'draft' && sel(x)).map(x => ({
     permis: x.ref, type: PERMIT_TYPES[x.type]?.l || x.type, statut: PSTATUS[x.status]?.fr || x.status, etape: x.status === 'pending' ? x.step + 1 : null, en_attente_de: x.status === 'pending' ? personFull(x.approver, '') : '',
     entreprise: subs[x.subId]?.name || x.company || '', titulaire: x.holderName || '', zone: x.zone || '', debut: D(x.startDate), heure_debut: x.startTime || '', fin: D(x.endDate), heure_fin: x.endTime || '',
-    description: x.description || '', rams: x.ramsId || '', refus: x.refusal?.note || '', refuse_par: x.refusal ? personFull(x.refusal.by, '') : '', approuve_le: x.approvedAt ? D(x.approvedAt.slice(0, 10)) : null }));
+    description: x.description || '', coshh: (x.chems || []).length, rams: x.ramsId || '', refus: x.refusal?.note || '', refuse_par: x.refusal ? personFull(x.refusal.by, '') : '', approuve_le: x.approvedAt ? D(x.approvedAt.slice(0, 10)) : null }));
   const evRows = (admin ? await db.all('events') : await pAll('events')).filter(x => !x.deleted && sel(x)).map(evNorm).map(x => ({ date: D(x.date), heure: x.time || '', statut: x.mode === 'plan' ? 'Planifié' : 'Enregistré', type: EVENT_TYPES[x.type]?.en || x.type, sujet: x.title || '',
     anime_par: x.presenter || '', duree: x.durationH || '', participants: x.headcount || (x.attendees || []).length || 0, externes: x.externals ?? null, declare_par: x.reportedBy || '', signatures: (x.attendees || []).length, entreprises: (x.subIds || []).map(id => subs[id]?.name).filter(Boolean).join(', '), zone: x.zone || '' }));
   const meRows = (await pAll('metrics')).filter(x => !x.deleted).map(x => ({ metric_id: metRef(x), annee: +x.year || null, mois: +x.month || null, etape: MET_ST[x.status]?.fr || '', perimetre: x.scope === 'office' ? 'Bureau' : 'Chantier', bureau: x.office || '', pays: x.country || '',
@@ -3112,6 +3112,7 @@ async function vPermit(id) {
   const T = PERMIT_TYPES[p.type] || { l: p.type, f: [], c: '#607D8B' };
   const { subs, subList, plans, planList } = await maps();
   const rams = (await pAll('rams')).filter(r => ramsState(r) === 'approved');
+  const chems = (await pAll('chemicals')).filter(c => !c.deleted).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   const owner = isMine(p) && (!teamOn() || !p.owner || p.owner === cloud.uid()), admin = cloud.isAdmin() && cloud.enabled;
   const edit = (p.status === 'draft' && (owner || admin));
   const myTurn = p.status === 'pending' && (p.approver === cloud.uid() || admin);
@@ -3147,6 +3148,9 @@ async function vPermit(id) {
       <select class="in" id="p-rams" ${edit ? '' : 'disabled'}><option value="">— ${rams.length ? 'Choisir une RAMS approuvée' : 'Aucune RAMS approuvée dans le registre'} —</option>${rams.map(x => `<option value="${x.id}" ${x.id === p.ramsId ? 'selected' : ''}>${esc(x.ref)} · ${esc(x.name)}</option>`).join('')}</select>
       ${r ? `<a class="small" href="#/rams/${r.id}">Voir la RAMS ${esc(r.ref)}</a>` : ''}</div>${r?.permits?.length && !r.permits.includes(p.type) ? `<p class="obs-need">Cette RAMS ne prévoit pas de permis ${esc(T.l)}.</p>` : ''}
       ${common.map(f => fieldHTML(f, p[f.k], !edit)).join('')}
+      <label class="f">Produits dangereux utilisés (COSHH)</label>
+      ${edit ? `<input class="in" id="p-chq" placeholder="${chems.length ? 'Rechercher un produit du chantier…' : 'Aucun produit dans le registre Produits dangereux'}" autocomplete="off" ${chems.length ? '' : 'disabled'}><div class="lib-res" id="p-chr"></div>` : ''}
+      <div class="chips-wrap" id="p-chs" style="padding:8px 0 0">${(p.chems || []).map(id => chems.find(c => c.id === id)).filter(Boolean).map(c => `<span class="pchip on" style="display:inline-flex;align-items:center;gap:6px"><a href="#/chem/${c.id}" style="color:inherit">${esc(c.name || 'Produit')}</a>${edit ? `<button type="button" data-chx="${c.id}" aria-label="Retirer" style="border:0;background:none;color:inherit;padding:0">${ic('x', 14)}</button>` : ''}</span>`).join('') || (edit ? '' : '<span class="muted small">Aucun</span>')}</div>
     </div>
     <div class="section-head"><span>Questions · ${esc(T.l)}</span></div>
     <div class="card" id="p-type">${T.f.map(f => fieldHTML(f, p.x[f.k], !edit)).join('') || '<p class="muted">Pas de question propre à ce type.</p>'}</div>
@@ -3164,6 +3168,16 @@ async function vPermit(id) {
   bindFields($('#p-type'), p.x, flush => flush ? save.flush() : save());
   $('#p-sub').onchange = e => { p.subId = e.target.value || null; save.flush(); };
   $('#p-rams').onchange = e => { p.ramsId = e.target.value || null; save.flush(); render(); };
+  $('#p-chq')?.addEventListener('input', e => {
+    const q = ltNorm(e.target.value).trim();
+    const hits = q.length < 1 ? [] : chems.filter(c => !(p.chems || []).includes(c.id) && ltNorm([c.name, c.manufacturer].join(' ')).includes(q)).slice(0, 6);
+    $('#p-chr').innerHTML = hits.map(c => `<button type="button" class="lib-hit" data-cha="${c.id}"><b>${esc(c.name)}</b><small>${esc([c.manufacturer, chStage(c), (c.classes || []).join(', ')].filter(Boolean).join(' · '))}</small></button>`).join('');
+  });
+  view.addEventListener('click', e => {
+    const a = e.target.closest('[data-cha]'), x = e.target.closest('[data-chx]');
+    if (a) { p.chems = [...new Set([...(p.chems || []), a.dataset.cha])]; save.flush(); render(); }
+    if (x) { p.chems = (p.chems || []).filter(id => id !== x.dataset.chx); save.flush(); render(); }
+  });
   await bindPlace('p', p, plans[planId], { edit, color: T.c, label: 'P', onChange: fl => fl ? save.flush() : save() });
   $('#p-del')?.addEventListener('click', async () => { if (await confirmBox('Supprimer ce brouillon ?', '', 'Supprimer')) { await db.remove('permits', p.id); location.replace('#/permits'); } });
   view.querySelector('.flow-btns').addEventListener('click', e => { const b = e.target.closest('[data-pgo]'); if (b) { save.flush(); permitGo(p, b.dataset.pgo); } });
