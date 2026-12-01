@@ -1,1 +1,13 @@
-{ "name": "prt-hse", "version": "1.0.0", "private": true, "type": "module", "scripts": { "test": "node test/calc.test.mjs" } }
+{
+ "name": "prt-hse",
+ "version": "1.0.0",
+ "private": true,
+ "type": "module",
+ "scripts": {
+  "test": "node test/calc.test.mjs",
+  "smoke": "node test/smoke.mjs"
+ },
+ "devDependencies": {
+  "puppeteer-core": "^23.0.0"
+ }
+}
