@@ -255,7 +255,9 @@ async function pull() {
       const store = STORE[row.kind];
       if (!store) { since = row.updated_at; continue; }
       if (!pendingSet.has(store + '|' + row.id)) {
-        await db.putRaw(store, { ...row.data, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at });
+        // un document mal formé ne doit jamais bloquer toute la synchronisation : on le complète, et on passe s'il échoue encore
+        try { await db.putRaw(store, { ...row.data, id: row.data?.id || row.id, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at }); }
+        catch (e) { console.warn('doc ignoré', row.id, e); }
       }
       for (const id of photosOf(store, row.data).filter(Boolean)) paths[id] = blobPath(store, row.owner, id, row.data);
       since = row.updated_at;
