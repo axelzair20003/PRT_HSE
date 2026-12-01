@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.29.0';
+export const APP_VERSION = '4.30.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1789,6 +1789,17 @@ function exportSheet(insps, opts = {}) {
 }
 /** Export « données brutes » pour Power BI : des tableaux plats, une ligne = un enregistrement,
  *  1re ligne = en-têtes, dates en vraies dates, scores en nombres (0–1), identifiants pour relier les feuilles. */
+// ---------- tableaux PC : clic sur une ligne = ouvrir ; clic sur un titre = trier (tous les tableaux .inc-table) ----------
+document.addEventListener('click', e => {
+  const th = e.target.closest('.inc-table .items-table th'); if (th) {
+    const tb = th.closest('table'), body = tb.tBodies[0], idx = [...th.parentNode.children].indexOf(th), d = th.dataset.dir === '1' ? -1 : 1;
+    tb.querySelectorAll('th').forEach(x => { if (x !== th) { delete x.dataset.dir; x.classList.remove('on'); } }); th.dataset.dir = d; th.classList.add('on');
+    const key = tr => { const t = (tr.children[idx]?.innerText || '').trim(), m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? m[3] + m[2] + m[1] : t.toLowerCase(); };
+    [...body.rows].filter(r => r.children.length > 1).sort((a, b) => key(a).localeCompare(key(b), 'fr', { numeric: true }) * d).forEach(r => body.appendChild(r));
+    return;
+  }
+  const tr = e.target.closest('.inc-table tr[data-href]'); if (tr && !e.target.closest('a, button, select, input')) location.hash = tr.dataset.href;
+});
 // ---------- barre de liste commune : période (comme Oasis), recherche, export Excel de ce qui est affiché ----------
 const LT = { f: {}, last: {} };
 const LT_P = [['', 'Toutes les dates'], ['today', 'Aujourd’hui'], ['7', '7 derniers jours'], ['30', '30 derniers jours'], ['365', '12 derniers mois'], ['week', 'Cette semaine'], ['month', 'Ce mois-ci'], ['year', 'Cette année'], ['y', 'Par année…'], ['range', 'Du… au…']];
@@ -2467,7 +2478,10 @@ async function vObservations() {
     const pool = all.filter(o => !obsF.sub || o.subId === obsF.sub);
     const list = lt('obs', pool.filter(o => !obsF.type || o.type === obsF.type), o => o.date, o => [o.description, o.zone, o.ref].join(' '));
     $('#obody').innerHTML = `<div class="seg obs-filter">${[['', 'Toutes'], ...Object.entries(OBS_TYPES).map(([k, t]) => [k, t.l])].map(([k, l]) => `<button type="button" data-ot="${k}" class="${obsF.type === k ? 'on' : ''}" ${k ? `style="--oc:${OBS_TYPES[k].c}"` : ''}>${l}<b>${k ? pool.filter(o => o.type === k).length : pool.length}</b></button>`).join('')}</div>
-      ${list.map(o => obsCard(o, subs)).join('') || `<div class="empty">${all.length ? 'Aucune observation pour ce filtre.' : 'Aucune observation pour l’instant.<br><span class="muted small">Touchez + pour en créer une, ou une zone sur le plan.</span>'}</div>`}`;
+      ${list.length ? `<div class="inc-cards">${list.map(o => obsCard(o, subs)).join('')}</div>
+      <div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Date</th><th>Type</th><th>Entreprise</th><th>Zone</th><th>Description</th><th>Mesure immédiate</th><th>Par</th></tr></thead><tbody>
+      ${list.map(o => `<tr data-href="#/obs/${o.id}" tabindex="0"><td class="it-due">${dateFR(o.date)}</td><td><span class="st-chip" style="--sc:${OBS_TYPES[o.type]?.c || '#607D8B'}">${esc(OBS_TYPES[o.type]?.l || 'Observation')}</span></td><td>${subs[o.subId] ? subChip(subs[o.subId]) : '—'}</td><td>${esc(o.zone || '—')}</td><td class="it-what"><b>${esc(o.description || '—')}</b></td><td class="it-what">${esc(o.immediate || '—')}</td><td>${esc(personFull(o.owner, o.inspectors || '—'))}</td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="empty">${all.length ? 'Aucune observation pour ce filtre.' : 'Aucune observation pour l’instant.<br><span class="muted small">Touchez + pour en créer une, ou une zone sur le plan.</span>'}</div>`}`;
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="o-new">${ic('plus')} Nouvelle observation</button>${ltBar('obs')}
     <select class="in" id="o-sub" style="margin:12px 0 10px"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${obsF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
@@ -3745,6 +3759,7 @@ async function vRegList(kind) {
         <div class="act-title">${esc(x.name || 'Produit à compléter')}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([x.supplier, x.quantity ? x.quantity + ' ' + (x.unit || '') : '', x.storage ? 'Stockage : ' + x.storage : (x.zone ? 'Zone ' + x.zone : '')].filter(Boolean).join(' · '))}</span>${subs[x.subId] ? subChip(subs[x.subId]) : ''}</div></a>`).join('')
       || `<div class="empty">${all.length ? 'Rien pour ce filtre.' : `Aucun ${R.one} pour l’instant.`}</div>`;
+    if (kind === 'chemical' && list.length) $('#gbody').innerHTML = `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Produit</th><th>Stage</th><th>Fabricant</th><th>Type</th><th>Classification</th><th>Isocyanates</th><th>Date FDS</th><th>Entreprise</th><th>Zone</th></tr></thead><tbody>${list.map(x => `<tr data-href="#/chem/${x.id}" tabindex="0"><td class="it-what"><b>${esc(x.name || '—')}</b></td><td><span class="st-chip" style="--sc:${CH_ST_C[chStage(x)]}">${esc(chStage(x))}</span></td><td>${esc(x.manufacturer || '—')}</td><td>${esc(x.ptype || '—')}</td><td class="it-what">${esc((x.classes || []).join(', ') || '—')}</td><td>${x.iso === true ? 'Oui' : x.iso === false ? 'Non' : '—'}</td><td class="it-due">${x.sdsDate ? dateFR(x.sdsDate) : '—'}</td><td>${subs[x.subId] ? subChip(subs[x.subId]) : '—'}</td><td>${esc(x.zone || '—')}</td></tr>`).join('')}</tbody></table></div><div class="inc-cards">${$('#gbody').innerHTML}</div>`;
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="g-new">${ic('plus')} Ajouter un ${R.one}</button>${kind === 'chemical' ? ltBar('chem') : ''}
     ${kind === 'equipment' ? `<div class="glance ev-glance"><a data-gst="todo" class="${counts.due ? 'is-late' : ''}"><b>${counts.due + counts.soon + counts.new}</b><span>À contrôler</span></a><a data-gst="ko"><b>${counts.ko}</b><span>Hors service</span></a><a data-gst=""><b>${all.length}</b><span>Au total</span></a></div>`
