@@ -1,6 +1,6 @@
 // Service worker : tout le code de l'app est mis en cache → fonctionnement 100 % hors ligne.
 // Pour publier une mise à jour : modifier CACHE (ex. v1.0.1), puis rouvrir l'app 2 fois.
-const CACHE = 'prt-hse-v4.32.0';
+const CACHE = 'prt-hse-v4.33.0';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/v4.css',
   'assets/fonts/plex-400.woff2', 'assets/fonts/plex-500.woff2', 'assets/fonts/plex-600.woff2', 'assets/fonts/plex-700.woff2',
@@ -11,7 +11,8 @@ const FILES = [
 // Rien de confidentiel dans cette liste : le plan du chantier n'est jamais publié avec l'app.
 // ⚠️ Ne lister ici QUE des fichiers présents dans le dépôt : un fichier absent bloque l'installation des mises à jour.
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
+  // la nouvelle version s'installe et prend la main tout de suite (plus besoin de rouvrir l'app plusieurs fois)
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
 // la page demande l'activation quand l'utilisateur touche « Mettre à jour »
 self.addEventListener('message', e => { if (e.data === 'skipWaiting') self.skipWaiting(); });
@@ -20,6 +21,13 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  // page et code de l'app : réseau d'abord (toujours la dernière version), cache si hors ligne
+  const u = new URL(e.request.url);
+  if (e.request.mode === 'navigate' || /\.(js|css|html|webmanifest)$/.test(u.pathname) && !u.pathname.includes('/vendor/')) {
+    e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(res => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); } return res; })
+      .catch(() => caches.match(e.request, { ignoreSearch: true }).then(hit => hit || (e.request.mode === 'navigate' ? caches.match('index.html') : Response.error()))));
+    return;
+  }
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request).then(res => {
       if (res.ok && new URL(e.request.url).origin === location.origin) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }

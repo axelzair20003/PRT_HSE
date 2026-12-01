@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.32.0';
+export const APP_VERSION = '4.33.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -6192,7 +6192,10 @@ function watchUpdates() {
   };
   window.addEventListener('hashchange', () => setTimeout(tryApply, 400));
   document.addEventListener('visibilitychange', tryApply);
-  navigator.serviceWorker.register('sw.js').then(reg => {
+  // dès qu'une nouvelle version prend la main : recharger une fois
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
     got(reg.waiting, true);
     reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') got(w, false); }); });
     // vérifie s'il y a du neuf au retour dans l'app (au plus une fois par minute) et toutes les 30 minutes
