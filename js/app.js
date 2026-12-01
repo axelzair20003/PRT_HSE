@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.21.0';
+export const APP_VERSION = '4.22.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1886,8 +1886,8 @@ async function exportPowerBI() {
     permis: x.ref, type: PERMIT_TYPES[x.type]?.l || x.type, statut: PSTATUS[x.status]?.fr || x.status, etape: x.status === 'pending' ? x.step + 1 : null, en_attente_de: x.status === 'pending' ? personFull(x.approver, '') : '',
     entreprise: subs[x.subId]?.name || x.company || '', titulaire: x.holderName || '', zone: x.zone || '', debut: D(x.startDate), heure_debut: x.startTime || '', fin: D(x.endDate), heure_fin: x.endTime || '',
     description: x.description || '', rams: x.ramsId || '', refus: x.refusal?.note || '', refuse_par: x.refusal ? personFull(x.refusal.by, '') : '', approuve_le: x.approvedAt ? D(x.approvedAt.slice(0, 10)) : null }));
-  const evRows = (admin ? await db.all('events') : await pAll('events')).filter(x => !x.deleted).map(x => ({ date: D(x.date), heure: x.time || '', type: EVENT_TYPES[x.type]?.l || x.type, sujet: x.title || '',
-    anime_par: x.presenter || '', duree_min: x.duration ?? null, participants: (x.attendees || []).length || x.headcount || 0, signatures: (x.attendees || []).length, entreprises: (x.subIds || []).map(id => subs[id]?.name).filter(Boolean).join(', '), zone: x.zone || '' }));
+  const evRows = (admin ? await db.all('events') : await pAll('events')).filter(x => !x.deleted).map(evNorm).map(x => ({ date: D(x.date), heure: x.time || '', statut: x.mode === 'plan' ? 'Planifié' : 'Enregistré', type: EVENT_TYPES[x.type]?.en || x.type, sujet: x.title || '',
+    anime_par: x.presenter || '', duree: x.durationH || '', participants: x.headcount || (x.attendees || []).length || 0, externes: x.externals ?? null, declare_par: x.reportedBy || '', signatures: (x.attendees || []).length, entreprises: (x.subIds || []).map(id => subs[id]?.name).filter(Boolean).join(', '), zone: x.zone || '' }));
   const meRows = (await pAll('metrics')).filter(x => !x.deleted).map(x => ({ metric_id: metRef(x), annee: +x.year || null, mois: +x.month || null, etape: MET_ST[x.status]?.fr || '', perimetre: x.scope === 'office' ? 'Bureau' : 'Chantier', bureau: x.office || '', pays: x.country || '',
     declare_par: x.reporterName || '', activites: x.active === false ? 'Non' : 'Oui', ...Object.fromEntries(MET_CATS.flatMap(([k]) => [[`heures_${k}`, x.hours?.[k]?.h ?? null], [`personnes_${k}`, x.hours?.[k]?.n ?? null]])), heures_total: metHours(x), revue_mensuelle: x.perfReview === true ? 'Oui' : x.perfReview === false ? 'Non' : '' }));
   if (meRows.length) add(meRows, 'Metrics HSE', { metric_id: 14 });
@@ -3408,10 +3408,15 @@ async function homePermits(subs) {
 }
 
 // ---------- Communication (C&T events) : toolbox, briefing, formation, campagne… ----------
+// Communication = « C&T Event » d'Oasis : 4 types ; anciens types repris automatiquement
 const EVENT_TYPES = {
-  toolbox: { l: 'Toolbox talk', c: '#1565C0' }, briefing: { l: 'Safety briefing', c: '#0B7285' }, training: { l: 'Training', c: '#6A1B9A' },
-  standdown: { l: 'Safety stand-down', c: '#C62828' }, campaign: { l: 'Campaign / awareness', c: '#E8590C' }, kickoff: { l: 'Kick-off / induction', c: '#2E7D32' }, other: { l: 'Other', c: '#607D8B' },
+  training: { l: 'Formation', en: 'Training', c: '#1565C0' }, meeting: { l: 'Réunion', en: 'Meeting', c: '#0B7285' },
+  comm: { l: 'Communication & participation', en: 'Communication & Participation', c: '#6A1B9A' }, award: { l: 'Récompense', en: 'Award/incentive', c: '#B7791F' },
 };
+const EV_OLD = { toolbox: 'comm', briefing: 'comm', standdown: 'comm', campaign: 'comm', other: 'comm', kickoff: 'training' };
+const evNorm = e => { if (EV_OLD[e.type]) e.type = EV_OLD[e.type]; e.mode ||= 'register'; return e; };
+const EV_DUR = ['1/4 h', '1/2 h', '3/4 h', ...Array.from({ length: 40 }, (_, k) => `${k + 1} h`)];
+const EV_REC = ['BESIX/JV', 'Subcontractor', 'External', 'Upload List'];
 /** Signature d'une personne sur le téléphone (nom, n° de badge, signature au doigt) — sans compte */
 function personSignSheet({ title, intro, withCompany = false, onSave }) {
   openSheet(`<h3>${esc(title)}</h3><p class="muted small" style="margin-top:-6px">${intro}</p>
@@ -3441,51 +3446,85 @@ function personSignSheet({ title, intro, withCompany = false, onSave }) {
   });
 }
 async function newEvent() {
-  openSheet(`<h3>Nouvelle communication</h3><p class="muted">Quel type ?</p>
-    <div class="theme-pick">${Object.entries(EVENT_TYPES).map(([k, t]) => `<button type="button" data-et="${k}"><span class="tp-n" style="background:${t.c};color:#fff">${ic('megaphone', 16)}</span><span class="grow">${esc(t.l)}</span>${ic('chevron', 16)}</button>`).join('')}</div>
-    <button class="btn block" data-close style="margin-top:10px">Annuler</button>`,
-  (el, close) => el.addEventListener('click', async e => {
-    const b = e.target.closest('[data-et]'); if (!b) return; close();
+  const me = cloud.enabled ? cloud.myName() : (await getSettings()).inspector || '';
+  const prev = (await pAll('events')).map(evNorm).sort((a, b) => ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || ''))).slice(0, 30);
+  const create = async (base) => {
     const now = new Date();
-    const ev = await db.put('events', { owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, type: b.dataset.et, title: '', date: todayISO(), time: now.toTimeString().slice(0, 5), duration: 15,
-      zone: '', subIds: [], presenter: cloud.enabled ? cloud.myName() : (await getSettings()).inspector || '', topics: '', link: '', attendees: [], headcount: null, photos: [] });
+    const ev = await db.put('events', { owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, title: '', zone: '', planId: null, pin: null, subIds: [], subsInvolved: null, topics: '', link: '',
+      attendees: [], headcount: null, externals: null, rec: [], durationH: '', askSign: false, photos: [], presenter: me, reportedBy: me, ...base,
+      date: todayISO(), time: now.toTimeString().slice(0, 5) });
     location.hash = '#/event/' + ev.id;
-  }));
+  };
+  openSheet(`<h3>Nouvelle communication</h3><p class="muted">Planifier, enregistrer ou copier un événement précédent ?</p>
+    <div class="seg type-seg" id="ne-m"><button type="button" data-m="plan">Planifier<small>à venir</small></button><button type="button" data-m="register" class="on">Enregistrer<small>a eu lieu</small></button><button type="button" data-m="copy">Copier<small>un précédent</small></button></div>
+    <div id="ne-b" style="margin-top:12px"></div>
+    <button class="btn block" data-close style="margin-top:10px">Annuler</button>`,
+  (el, close) => {
+    let mode = 'register';
+    const draw = () => {
+      el.querySelectorAll('#ne-m [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === mode));
+      el.querySelector('#ne-b').innerHTML = mode === 'copy'
+        ? (prev.length ? `<div class="theme-pick">${prev.map(e => `<button type="button" data-cp="${e.id}"><span class="grow"><b>${esc(e.title || 'Sans sujet')}</b><small class="muted" style="display:block">${esc((EVENT_TYPES[e.type] || EVENT_TYPES.comm).l)} · ${dateFR(e.date)}</small></span>${ic('chevron', 16)}</button>`).join('')}</div>` : '<div class="empty small">Aucune communication à copier.</div>')
+        : `<p class="muted small" style="margin:0 0 6px">Type d’événement</p><div class="theme-pick">${Object.entries(EVENT_TYPES).map(([k, t]) => `<button type="button" data-et="${k}"><span class="tp-n" style="background:${t.c};color:#fff">${ic('megaphone', 16)}</span><span class="grow"><b>${esc(t.l)}</b><small class="muted" style="display:block">${esc(t.en)}</small></span>${ic('chevron', 16)}</button>`).join('')}</div>`;
+    };
+    draw();
+    el.addEventListener('click', async e => {
+      const m = e.target.closest('#ne-m [data-m]'); if (m) { mode = m.dataset.m; draw(); return; }
+      const t = e.target.closest('[data-et]'); if (t) { close(); return create({ type: t.dataset.et, mode }); }
+      const c = e.target.closest('[data-cp]'); if (c) {
+        const o = prev.find(x => x.id === c.dataset.cp); close();
+        const keep = ['type', 'title', 'zone', 'planId', 'pin', 'presenter', 'subIds', 'subsInvolved', 'topics', 'link', 'rec', 'durationH', 'askSign'];
+        return create({ ...Object.fromEntries(keep.filter(k => o[k] !== undefined).map(k => [k, structuredClone(o[k])])), mode: 'register' });
+      }
+    });
+  });
 }
 async function vEvent(id) {
   const ev = await db.get('events', id);
   if (!ev || ev.deleted) return vNotFound();
   await loadDir();
   const { subs, subList, plans, planList } = await maps();
-  const T = EVENT_TYPES[ev.type] || EVENT_TYPES.other, edit = isMine(ev);
+  evNorm(ev);
+  const T = EVENT_TYPES[ev.type] || EVENT_TYPES.comm, edit = isMine(ev);
   const evPlan = plans[ev.planId] || planList[0] || null;
   setTop({ title: T.l, sub: ev.title || 'Communication', back: '#/events' });
   const save = debounce(() => db.put('events', ev), 300);
   onCleanup(() => save.flush());
-  const F = [{ k: 'title', l: 'Sujet', t: 'text', req: 1 }, { k: 'date', l: 'Date', t: 'date', req: 1 }, { k: 'time', l: 'Heure', t: 'time' }, { k: 'duration', l: 'Durée (minutes)', t: 'num' },
-    { k: 'presenter', l: 'Animé par', t: 'text', req: 1 }, { k: 'topics', l: 'Points abordés', t: 'area' }, { k: 'link', l: 'Support (lien SharePoint)', t: 'text' }];
+  if (ev.durationH === undefined && ev.duration) ev.durationH = ev.duration <= 15 ? '1/4 h' : ev.duration <= 30 ? '1/2 h' : ev.duration <= 45 ? '3/4 h' : Math.min(40, Math.round(ev.duration / 60)) + ' h';
+  const F = [{ k: 'date', l: 'Date', t: 'date', req: 1 }, { k: 'time', l: 'Heure', t: 'time' }, { k: 'title', l: 'Sujet', t: 'text', req: 1 },
+    { k: 'presenter', l: 'Animateur / formateur', t: 'text', req: 1 }, { k: 'headcount', l: 'Nombre total de participants (BESIX/JV, sous-traitants et externes)', t: 'num' },
+    { k: 'externals', l: 'Dont participants externes (sous-traitants et autres, hors BESIX/JV)', t: 'num' },
+    { k: 'rec', l: 'Enregistrer les participants', t: 'multi', o: EV_REC }, { k: 'subsInvolved', l: 'Sous-traitant(s) concerné(s) ?', t: 'yn' }];
+  const F2 = [{ k: 'durationH', l: 'Durée', t: 'sel', o: EV_DUR, req: 1 }, { k: 'reportedBy', l: 'Déclaré par', t: 'text', req: 1 },
+    { k: 'topics', l: 'Points abordés', t: 'area' }, { k: 'link', l: 'Support (lien SharePoint)', t: 'text' }, { k: 'askSign', l: 'Demander la signature des participants ?', t: 'yn' }];
   const n = (ev.attendees || []).length;
   view.innerHTML = `
     <div class="card inc-head" style="box-shadow:inset 4px 0 0 ${T.c}, var(--sh-2)">
-      <div class="row wrap" style="gap:8px"><span class="stage-chip" style="--sc:${T.c};--sf:#fff">${esc(T.l)}</span><span class="grow"></span><span class="muted small">${dateFR(ev.date)}${ev.time ? ' · ' + esc(ev.time) : ''}</span></div>
+      <div class="row wrap" style="gap:8px"><span class="stage-chip" style="--sc:${T.c};--sf:#fff">${esc(T.l)}</span><span class="stage-chip" style="--sc:${ev.mode === 'plan' ? '#F5B400' : '#2E7D32'};--sf:${ev.mode === 'plan' ? '#1A1A1A' : '#fff'}">${ev.mode === 'plan' ? 'Planifié' : 'Enregistré'}</span><span class="grow"></span><span class="muted small">${dateFR(ev.date)}${ev.time ? ' · ' + esc(ev.time) : ''}</span></div>
       <div class="act-head-title">${esc(ev.title || 'Communication à compléter')}</div>
-      <div class="ev-stats"><span><b>${n || ev.headcount || 0}</b><small>participant${(n || ev.headcount) > 1 ? 's' : ''}</small></span><span><b>${(ev.subIds || []).length || '—'}</b><small>entreprise${(ev.subIds || []).length > 1 ? 's' : ''}</small></span><span><b>${ev.duration || '—'}</b><small>minutes</small></span></div>
+      <div class="ev-stats"><span><b>${n || ev.headcount || 0}</b><small>participant${(n || ev.headcount) > 1 ? 's' : ''}</small></span><span><b>${(ev.subIds || []).length || '—'}</b><small>entreprise${(ev.subIds || []).length > 1 ? 's' : ''}</small></span><span><b>${esc(ev.durationH || '—')}</b><small>durée</small></span></div>
     </div>
     <div class="section-head"><span>Détails</span></div>
+    <div class="card">${edit ? `<label class="f" style="margin-top:0">Statut</label><div class="seg" id="e-mode"><button type="button" data-m="plan" class="${ev.mode === 'plan' ? 'on' : ''}">Planifié</button><button type="button" data-m="register" class="${ev.mode !== 'plan' ? 'on' : ''}">Enregistré (a eu lieu)</button></div>
+      <label class="f">Type d’événement</label><div class="chips-wrap" style="padding:0">${Object.entries(EVENT_TYPES).map(([k, t]) => `<button type="button" class="pchip ${ev.type === k ? 'on' : ''}" data-ety="${k}">${esc(t.l)}</button>`).join('')}</div>` : ''}</div>
     <div class="card" id="e-f">${F.map(f => fieldHTML(f, ev[f.k], !edit)).join('')}
       ${ev.link && /^https:\/\//.test(ev.link) && !edit ? `<a class="btn block" href="${esc(ev.link)}" target="_blank" rel="noopener" style="margin-top:10px">${ic('file')} Ouvrir le support</a>` : ''}
-      <label class="f">Entreprises concernées</label>
-      <div class="chips-wrap">${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<button type="button" class="pchip ${(ev.subIds || []).includes(s.id) ? 'on' : ''}" data-es="${s.id}" ${edit ? '' : 'disabled'}>${esc(s.name)}</button>`).join('') || '<span class="muted small">Aucune entreprise sur ce projet.</span>'}</div>
-      <label class="f">Photos</label>${edit ? `<label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="e-photo" multiple></label>` : ''}<div class="thumbs" id="e-thumbs"></div>
+      <div id="e-subs" ${ev.subsInvolved === true ? '' : 'hidden'}><label class="f">Lesquels ?</label>
+      <div class="chips-wrap">${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<button type="button" class="pchip ${(ev.subIds || []).includes(s.id) ? 'on' : ''}" data-es="${s.id}" ${edit ? '' : 'disabled'}>${esc(s.name)}</button>`).join('') || '<span class="muted small">Aucune entreprise sur ce projet.</span>'}</div></div>
+      <div id="e-f2">${F2.filter(f => f.k !== 'durationH' || ev.mode !== 'plan').map(f => fieldHTML(f, ev[f.k], !edit)).join('')}</div>
+      <label class="f">Photos et documents</label>${edit ? `<label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="e-photo" multiple></label>` : ''}<div class="thumbs" id="e-thumbs"></div>
     </div>
     <div class="section-head"><span>Lieu</span><span class="muted small">${evPlan ? esc(evPlan.name || '') : ''}</span></div>
     <div class="card">${placeHTML('e', ev, evPlan, { edit, ph: 'ex. base vie, zone B2', h: 28 })}</div>
-    <div class="section-head"><span>Présence</span><span class="muted small">${n ? n + ' signature' + (n > 1 ? 's' : '') : ''}</span></div>
+    <div id="e-sec-sign" ${ev.askSign === true || (ev.attendees || []).length ? '' : 'hidden'}><div class="section-head"><span>Signatures des participants</span><span class="muted small">${n ? n + ' signature' + (n > 1 ? 's' : '') : ''}</span></div>
     ${(ev.attendees || []).map(a => `<div class="card wit-card"><div class="row" style="gap:12px"><span class="p-av">${initialsOf(a.name)}</span><span class="grow"><b>${esc(a.name)}</b><small class="muted">${esc([a.company, a.badge ? 'Badge ' + a.badge : ''].filter(Boolean).join(' · '))}</small></span><img class="sig-mini" data-sig="${esc(a.blobId)}" alt="Signature de ${esc(a.name)}"></div></div>`).join('')}
     ${edit ? `<button class="btn primary block" id="e-sign">${ic('edit')} Faire signer un participant</button>
-      <div class="card"><label class="f" style="margin-top:0">Ou nombre de participants (sans signatures)</label><input class="in" type="number" min="0" inputmode="numeric" id="e-head" value="${esc(ev.headcount ?? '')}"></div>
+      </div>
       <button class="btn danger block" id="e-del" style="margin-top:16px">${ic('trash')} Supprimer</button>` : ''}`;
-  bindFields($('#e-f'), ev, fl => fl ? save.flush() : save());
+  const onF = fl => { $('#e-subs').hidden = ev.subsInvolved !== true; $('#e-sec-sign') && ($('#e-sec-sign').hidden = ev.askSign !== true && !(ev.attendees || []).length); fl ? save.flush() : save(); };
+  bindFields($('#e-f'), ev, onF); bindFields($('#e-f2'), ev, onF);
+  $('#e-mode')?.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; ev.mode = b.dataset.m; save.flush(); render(); });
+  view.querySelectorAll('[data-ety]').forEach(b => b.onclick = () => { ev.type = b.dataset.ety; save.flush(); render(); });
   $('#e-thumbs').innerHTML = await thumbsHTML(ev.photos);
   for (const im of view.querySelectorAll('[data-sig]')) im.src = await db.blobURL(im.dataset.sig).catch(() => '');
   await bindPlace('e', ev, evPlan, { edit, color: T.c, label: 'C', onChange: fl => fl ? save.flush() : save() });
@@ -3504,13 +3543,13 @@ const evF = { type: '' };
 async function vEvents() {
   setTop({ title: 'Communication', sub: PROJECT?.name || '' });
   const { subs } = await maps();
-  const all = (await pAll('events')).sort((a, b) => ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || '')));
+  const all = (await pAll('events')).map(evNorm).sort((a, b) => ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || '')));
   const month = todayISO().slice(0, 7), thisMonth = all.filter(e => (e.date || '').startsWith(month));
   const people = list => list.reduce((s, e) => s + ((e.attendees || []).length || e.headcount || 0), 0);
   const draw = () => {
     const list = all.filter(e => !evF.type || e.type === evF.type);
     $('#ebody').innerHTML = `<div class="chips-wrap" style="margin-bottom:12px"><button type="button" class="pchip ${!evF.type ? 'on' : ''}" data-ef="">Toutes · ${all.length}</button>${Object.entries(EVENT_TYPES).filter(([k]) => all.some(e => e.type === k)).map(([k, t]) => `<button type="button" class="pchip ${evF.type === k ? 'on' : ''}" data-ef="${k}">${esc(t.l)} · ${all.filter(e => e.type === k).length}</button>`).join('')}</div>
-      ${list.map(e => { const t = EVENT_TYPES[e.type] || EVENT_TYPES.other, np = (e.attendees || []).length || e.headcount || 0; return `<a class="card link inc-card" href="#/event/${e.id}" style="box-shadow:inset 4px 0 0 ${t.c}, var(--sh-1)">
+      ${list.map(e => { const t = EVENT_TYPES[e.type] || EVENT_TYPES.comm, np = (e.attendees || []).length || e.headcount || 0; return `<a class="card link inc-card" href="#/event/${e.id}" style="box-shadow:inset 4px 0 0 ${t.c}, var(--sh-1)">
         <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${t.c};--sf:#fff">${esc(t.l)}</span><span class="grow"></span><span class="muted small">${dateFR(e.date)}</span></div>
         <div class="act-title">${esc(e.title || 'À compléter')}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([np ? np + ' participant' + (np > 1 ? 's' : '') : '', e.presenter ? 'par ' + e.presenter : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '))}</span>${(e.subIds || []).slice(0, 2).map(id => subs[id] ? subChip(subs[id]) : '').join('')}</div></a>`; }).join('') || '<div class="empty">Aucune communication pour l’instant.</div>'}`;
