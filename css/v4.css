@@ -984,3 +984,22 @@ button.who-row:active { background: var(--surface-2); }
 .lt-s input { align-self: stretch; min-height: 44px; }
 .lt-pw select { align-self: stretch; min-height: 38px; }
 .who-row small { font-size: 12px; }
+/* accueil v4.39 : chiffres du chantier + tuiles compactes (téléphone) */
+.home-kpi { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 14px; }
+.home-kpi .hk { display: flex; flex-direction: column; gap: 2px; padding: 12px 12px 10px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: inherit; text-decoration: none; min-height: 72px; }
+.home-kpi .hk b { font-size: 26px; line-height: 1; font-weight: 800; color: var(--brand); font-variant-numeric: tabular-nums; }
+.home-kpi .hk span { font-size: 12px; line-height: 1.25; color: var(--muted); font-weight: 600; }
+.home-kpi .hk.warn { background: #FDECEC; box-shadow: inset 0 0 0 1px #F5C2C2; } .home-kpi .hk.warn b { color: #C62828; }
+.home-kpi .hk:active { transform: scale(.97); }
+.reg-ic2 { display: none; }
+@media (max-width: 1023px) {
+  .reg-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .reg-tile { flex-direction: column; justify-content: center; align-items: center; gap: 8px; min-height: 92px; padding: 12px 6px 10px; text-align: center; }
+  .reg-tile .reg-ic { display: none; }
+  .reg-tile .reg-ic2 { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: color-mix(in srgb, var(--brand) 9%, #fff); color: var(--brand); }
+  .reg-tile .reg-ic2 svg { width: 22px; height: 22px; }
+  .reg-tile .reg-l { font-size: 13px; line-height: 1.2; font-weight: 700; color: var(--ink, #14213D); }
+}
+#top-logo { border-radius: 10px; }
+.reg-extra { text-decoration: none; color: inherit; }
+@media (min-width: 1024px) { .reg-extra { display: none !important; } }

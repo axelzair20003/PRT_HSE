@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.38.0';
+export const APP_VERSION = '4.39.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -228,12 +228,12 @@ new MutationObserver(() => document.querySelectorAll('.pick-grid:not([data-srch]
   .observe(document.body, { childList: true, subtree: true });
 
 /** Nom et logo de l'app (réglables par l'administrateur dans Réglages → Apparence) */
-const BRAND = { name: 'Audit HSE', logo: 'icons/icon-192.png' };
+const BRAND = { name: 'Audit HSE', logo: 'icons/logo-hse.svg' };
 async function applyBrand() {
   const cache = await db.getMeta('brand', null);
   const name = (PROJECT?.appName || cache?.name || '').trim() || 'Audit HSE';
   const logoId = PROJECT ? PROJECT.appLogoId : cache?.logoId;
-  let logo = 'icons/icon-192.png';
+  let logo = 'icons/logo-hse.svg';
   if (logoId && logoId === BRAND.logoId) logo = BRAND.logo; // déjà lu
   else if (logoId) { const b = await db.getBlob(logoId).catch(() => null); if (b) logo = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); }); }
   if (name === BRAND.name && (logoId || null) === (BRAND.logoId || null) && BRAND.applied) return;
@@ -621,10 +621,13 @@ const MODULES = [
   { k: 'hazard', label: 'Produits dangereux', icon: 'flask', c: '#E65100', href: '#/chemicals' , perm: 'registers' },
 ];
 const modReady = m => !!(m.href || m.run) && (!m.perm || cloud.can(m.perm));
+const MOD_IC = { observation: 'eye', inspection: 'clipboard', incident: 'alert', action: 'action', communication: 'megaphone', subs: 'users', permit: 'permit', rams: 'rams', equipment: 'extinguisher', hazard: 'flask' };
 function registerGrid() {
   return `<div class="section-head"><span>Que voulez-vous enregistrer ?</span></div>
     <div class="reg-grid">${MODULES.map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
-      <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-txt"><span class="reg-l">${esc(m.label)}</span></span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}</div>
+      <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-ic2">${ic(MOD_IC[m.k] || 'file', 22)}</span><span class="reg-txt"><span class="reg-l">${esc(m.label)}</span></span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}
+      <a class="reg-tile reg-extra" href="#/metrics"><span class="reg-ic2">${ic('chart', 22)}</span><span class="reg-txt"><span class="reg-l">Metrics HSE</span></span></a>
+      <a class="reg-tile reg-extra" href="#/kb"><span class="reg-ic2">${ic('file', 22)}</span><span class="reg-txt"><span class="reg-l">Knowledge base</span></span></a></div>
     <div class="reg-links pc-block"><a href="#/kb">${ic('file', 20)}<span>Knowledge base</span>${ic('chevron', 16)}</a><a href="#/metrics">${ic('chart', 20)}<span>Metrics HSE</span>${ic('chevron', 16)}</a></div>`;
 }
 function bindRegisterGrid() {
@@ -823,8 +826,8 @@ async function firstName() {
 }
 async function vHome() {
   setTimeout(homePush, 300);
-  setTop({ title: PROJECT?.name || 'Inspections HSE', sub: 'Inspections HSE · changer de projet', onTitle: projectSheet, actions: [{ icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }] });
-  const [{ subs, subList }, insps, acts] = await Promise.all([maps(), pAll('inspections'), pAll('actions')]);
+  setTop({ title: PROJECT?.name || 'Audit HSE', sub: PROJECT?.site || 'Changer de projet', onTitle: projectSheet, actions: [{ icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }] });
+  const [{ subs, subList }, insps, acts, incsH, permsH] = await Promise.all([maps(), pAll('inspections'), pAll('actions'), pAll('incidents'), pAll('permits')]);
   const late = acts.filter(isLate).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const today = new Date().toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' });
   // bandeau de tête (écran large) : projet, photo du chantier, chiffres clés
@@ -845,6 +848,9 @@ async function vHome() {
   view.innerHTML = `
     ${cloud.enabled ? '<button class="sync-pill" id="sync-now" hidden></button>' : ''}
     <div class="greet-row"><section class="greet"><small>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</small><h1>${hello}${fn ? ' ' + esc(fn) : ''}</h1></section></div>
+    ${(() => { const incO = incsH.filter(i => !i.deleted && !['closed', 'cancelled', 'draft'].includes(i.stage)), grave = incO.filter(i => ['Major', 'Serious'].includes(i.severity)).length, permP = permsH.filter(p => !p.deleted && p.status === 'pending').length;
+      const k = (href, n, l, warn) => `<a class="hk ${warn && n ? 'warn' : ''}" href="${href}"><b>${n}</b><span>${l}</span></a>`;
+      return `<nav class="home-kpi" aria-label="Chantier en bref">${k('#/incidents', incO.length, grave ? `incidents · ${grave} grave${grave > 1 ? 's' : ''}` : 'incidents ouverts', grave)}${k('#/actions', late.length, 'actions en retard', true)}${k('#/permits', permP, 'permis à approuver', false)}</nav>`; })()}
     <a class="todo-banner" id="todo-banner" href="#/todo" hidden></a>
     ${notices}
     <section class="home-hero">
