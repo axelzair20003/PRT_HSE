@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.33.0';
+export const APP_VERSION = '4.34.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -5396,6 +5396,12 @@ async function pushCard() {
     : st === 'denied' ? '<p style="margin:0">Notifications bloquées. Autorisez-les dans les réglages du téléphone (Notifications → Audit HSE).</p>'
     : `<div class="row" style="gap:12px"><span class="grow"><b>${st === 'on' ? 'Activées sur ce téléphone' : 'Recevoir les notifications'}</b><small class="muted" style="display:block">Incident à valider, permis à approuver, action assignée, refus…</small></span>
       <button class="btn ${st === 'on' ? '' : 'primary'}" id="push-tg">${st === 'on' ? 'Désactiver' : 'Activer'}</button></div>`;
+  if (st === 'on') {
+    const pr = await cloud.pushPrefs().catch(() => ({})) || {};
+    const C = [['inc', 'Incidents majeurs et sérieux, enquêtes'], ['perm', 'Permis et RAMS : à approuver, approuvés, refusés'], ['act', 'Actions : assignées, à vérifier, refusées'], ['late', 'Rappel du matin : mes actions en retard'], ['met', 'Metrics HSE à valider ou renvoyées']];
+    box.insertAdjacentHTML('beforeend', `<div class="push-prefs"><p class="muted small" style="margin:14px 0 4px">Ce que je veux recevoir sur ce téléphone</p>${C.map(([k, l]) => `<label class="perm-row"><span class="grow">${l}</span><input type="checkbox" class="sw" data-pp="${k}" ${pr[k] === false ? '' : 'checked'}></label>`).join('')}</div>`);
+    box.querySelectorAll('[data-pp]').forEach(c => c.onchange = async () => { pr[c.dataset.pp] = c.checked; try { await cloud.setPushPrefs(pr); toast('Choix enregistré'); } catch (err) { toast('Enregistrement impossible : ' + (err?.message || err)); } });
+  }
   $('#push-tg')?.addEventListener('click', async () => {
     try { st === 'on' ? await cloud.pushDisable() : await cloud.pushEnable(); toast(st === 'on' ? 'Notifications désactivées' : 'Notifications activées'); }
     catch (err) { toast('Notifications : ' + (err?.message || err), 7000); }

@@ -410,3 +410,14 @@ export async function putCatalog(data) {
   const { error } = await sb.from('docs').upsert({ id: 'catalog-products', kind: 'catalog', owner: uid(), project: null, data, deleted: false });
   if (error) throw error;
 }
+
+/** choix des notifications de CE téléphone : { inc, perm, act, met, late } (false = coupé) */
+export async function pushPrefs() {
+  const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (!sub) return null;
+  const { data } = await sb.from('push_subs').select('prefs').eq('endpoint', sub.endpoint).maybeSingle();
+  return data?.prefs || {};
+}
+export async function setPushPrefs(prefs) {
+  const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (!sub) return;
+  const { error } = await sb.from('push_subs').update({ prefs }).eq('endpoint', sub.endpoint); if (error) throw error;
+}

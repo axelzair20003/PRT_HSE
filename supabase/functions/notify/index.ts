@@ -11,7 +11,8 @@ async function cfg() {
   return CFG!;
 }
 
-type Msg = { to: string[]; title: string; body: string; url: string };
+// cat = catégorie que chacun peut couper dans Réglages → Notifications (inc, perm, act, met, late)
+type Msg = { to: string[]; title: string; body: string; url: string; cat: string };
 
 async function admins(project: string): Promise<string[]> {
   const { data } = await sb.from('profiles').select('id, role, active, projects').eq('active', true).eq('role', 'admin');
@@ -25,28 +26,41 @@ async function rules(e: any): Promise<Msg[]> {
     const grave = ['Major', 'Serious'].includes(n.severity);
     // choix du 01/12 : seuls les incidents majeurs et sérieux déclenchent une notification aux admins (les autres restent visibles dans l'app)
     if (grave && n.stage === 'validate' && o.stage !== 'validate')
-      out.push({ to: await admins(e.project), title: grave ? `Incident ${n.severity === 'Major' ? 'majeur' : 'sérieux'} à valider` : 'Incident à valider', body: t, url: `#/incident/${e.id}` });
+      out.push({ to: await admins(e.project), title: grave ? `Incident ${n.severity === 'Major' ? 'majeur' : 'sérieux'} à valider` : 'Incident à valider', body: t, url: `#/incident/${e.id}`, cat: 'inc' });
     if (n.stage === 'investigation' && o.stage !== 'investigation')
-      out.push({ to: [n.leader, ...(n.team || []), ...(n.qhse || [])].filter(Boolean), title: 'Enquête d’incident à mener', body: t, url: `#/incident/${e.id}` });
+      out.push({ to: [n.leader, ...(n.team || []), ...(n.qhse || [])].filter(Boolean), title: 'Enquête d’incident à mener', body: t, url: `#/incident/${e.id}`, cat: 'inc' });
   }
   if (e.kind === 'permit' || e.kind === 'rams') {
     const what = e.kind === 'permit' ? 'Permis' : 'RAMS';
     if (n.status === 'pending' && n.approver && n.approver !== o.approver)
-      out.push({ to: [n.approver], title: `${what} à approuver`, body: t, url: `#/${e.kind === 'permit' ? 'permit' : 'rams'}/${e.id}` });
+      out.push({ to: [n.approver], title: `${what} à approuver`, body: t, url: `#/${e.kind === 'permit' ? 'permit' : 'rams'}/${e.id}`, cat: 'perm' });
     if (['approved', 'refused'].includes(n.status) && n.status !== o.status)
-      out.push({ to: [e.owner], title: `${what} ${n.status === 'approved' ? (e.kind === 'permit' ? 'approuvé' : 'approuvée') : (e.kind === 'permit' ? 'refusé' : 'refusée')}`, body: n.status === 'refused' ? (n.refusal?.note || t) : t, url: `#/${e.kind === 'permit' ? 'permit' : 'rams'}/${e.id}` });
+      out.push({ to: [e.owner], title: `${what} ${n.status === 'approved' ? (e.kind === 'permit' ? 'approuvé' : 'approuvée') : (e.kind === 'permit' ? 'refusé' : 'refusée')}`, body: n.status === 'refused' ? (n.refusal?.note || t) : t, url: `#/${e.kind === 'permit' ? 'permit' : 'rams'}/${e.id}`, cat: 'perm' });
   }
   if (e.kind === 'action') {
-    if (n.assignee && n.assignee !== o.assignee) out.push({ to: [n.assignee], title: 'Nouvelle action assignée', body: t, url: `#/action/${e.id}` });
-    if (n.status === 'To verify' && o.status !== 'To verify') out.push({ to: n.verifier ? [n.verifier] : await admins(e.project), title: 'Action à vérifier', body: t, url: `#/action/${e.id}` });
-    if (o.status === 'To verify' && n.status === 'In progress' && n.assignee) out.push({ to: [n.assignee], title: 'Action refusée à reprendre', body: t, url: `#/action/${e.id}` });
+    if (n.assignee && n.assignee !== o.assignee) out.push({ to: [n.assignee], title: 'Nouvelle action assignée', body: t, url: `#/action/${e.id}`, cat: 'act' });
+    if (n.status === 'To verify' && o.status !== 'To verify') out.push({ to: n.verifier ? [n.verifier] : await admins(e.project), title: 'Action à vérifier', body: t, url: `#/action/${e.id}`, cat: 'act' });
+    if (o.status === 'To verify' && n.status === 'In progress' && n.assignee) out.push({ to: [n.assignee], title: 'Action refusée à reprendre', body: t, url: `#/action/${e.id}`, cat: 'act' });
   }
   if (e.kind === 'metric') {
-    if (n.status === 'submitted' && o.status !== 'submitted') out.push({ to: n.validator ? [n.validator] : await admins(e.project), title: 'Metrics HSE à valider', body: `${n.month}/${n.year}`, url: `#/metric/${e.id}` });
-    if (n.status === 'returned' && o.status !== 'returned') out.push({ to: [e.owner], title: 'Metrics HSE renvoyées', body: n.returned?.note || '', url: `#/metric/${e.id}` });
+    if (n.status === 'submitted' && o.status !== 'submitted') out.push({ to: n.validator ? [n.validator] : await admins(e.project), title: 'Metrics HSE à valider', body: `${n.month}/${n.year}`, url: `#/metric/${e.id}`, cat: 'met' });
+    if (n.status === 'returned' && o.status !== 'returned') out.push({ to: [e.owner], title: 'Metrics HSE renvoyées', body: n.returned?.note || '', url: `#/metric/${e.id}`, cat: 'met' });
   }
   // on ne se notifie jamais soi-même
   return out.map(m => ({ ...m, to: [...new Set(m.to.filter((u: string) => u && u !== e.by))] })).filter(m => m.to.length);
+}
+
+/** rappel du matin : à chaque personne, le nombre de ses actions en retard */
+async function daily(): Promise<Msg[]> {
+  const today = new Date().toISOString().slice(0, 10);
+  const { data } = await sb.from('docs').select('owner, data').eq('kind', 'action').eq('deleted', false);
+  const per: Record<string, number> = {};
+  for (const d of data || []) {
+    const a: any = d.data || {};
+    if (a.status === 'Closed' || !a.dueDate || a.dueDate >= today) continue;
+    const who = a.assignee || d.owner; if (who) per[who] = (per[who] || 0) + 1;
+  }
+  return Object.entries(per).map(([u, n]) => ({ to: [u], title: n > 1 ? `${n} actions en retard` : '1 action en retard', body: 'Touchez pour voir vos actions en retard', url: '#/actions', cat: 'late' }));
 }
 
 Deno.serve(async req => {
@@ -54,11 +68,12 @@ Deno.serve(async req => {
   if (!c.notify_secret || req.headers.get('x-notify-secret') !== c.notify_secret) return new Response('forbidden', { status: 403 });
   const e = await req.json();
   let sent = 0;
-  for (const m of await rules(e)) {
-    const { data: subs } = await sb.from('push_subs').select('id, endpoint, p256dh, auth').in('user_id', m.to);
-    for (const s of subs || []) {
+  for (const m of e.op === 'daily' ? await daily() : await rules(e)) {
+    const { data: all } = await sb.from('push_subs').select('id, endpoint, p256dh, auth, prefs').in('user_id', m.to);
+    const subs = (all || []).filter((s: any) => s.prefs?.[m.cat] !== false); // catégorie coupée par la personne sur ce téléphone
+    for (const s of subs) {
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: m.title, body: m.body, url: m.url, tag: `${e.kind}-${e.id}` }), { TTL: 86400 });
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: m.title, body: m.body, url: m.url, tag: e.op === 'daily' ? 'retard' : `${e.kind}-${e.id}` }), { TTL: 86400 });
         sent++;
       } catch (err: any) { if ([404, 410].includes(err?.statusCode)) await sb.from('push_subs').delete().eq('id', s.id); }
     }
