@@ -11,7 +11,7 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 
-export const APP_VERSION = '4.28.0';
+export const APP_VERSION = '4.29.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1970,12 +1970,13 @@ function readySheet(file) {
 }
 
 // ---------- actions ----------
-const actionFilters = { sub: '', view: 'todo', insp: '', mode: innerWidth < 760 ? 'list' : 'board' }; // téléphone : liste à onglets ; PC : tableau
+const actionFilters = { sub: '', view: 'todo', insp: '', mode: innerWidth < 1024 ? 'list' : 'grid', sort: { k: 'due', d: 1 }, sel: new Set() }; // téléphone : liste à onglets ; PC : tableau façon Smartsheet
+const isPC = () => matchMedia('(min-width: 1024px)').matches;
 async function vActions(q) {
   const editable = cloud.can('actions') || teamOn();
   const mine = q.get('mine') || ''; // depuis l'accueil : « à approuver » ou « assignés par moi »
   const setHeader = () => setTop({ title: 'Actions', sub: PROJECT?.name || '', back: q.get('insp') ? '#/insp/' + q.get('insp') : null,
-    actions: [{ icon: actionFilters.mode === 'board' ? 'list' : 'board', aria: actionFilters.mode === 'board' ? 'Vue liste' : 'Vue tableau', onClick: () => { actionFilters.mode = actionFilters.mode === 'board' ? 'list' : 'board'; draw(); setHeader(); } }] });
+    actions: [{ icon: actionFilters.mode === 'board' ? 'list' : 'board', aria: actionFilters.mode === 'board' ? (isPC() ? 'Vue tableau' : 'Vue liste') : 'Vue colonnes', onClick: () => { if (isPC()) { actionFilters.mode = actionFilters.mode === 'board' ? 'grid' : 'board'; setHeader(); draw(); return; } actionFilters.mode = actionFilters.mode === 'board' ? 'list' : 'board'; draw(); setHeader(); } }] });
   setHeader();
   if (q.has('late')) { actionFilters.view = 'late'; actionFilters.mode = 'list'; setHeader(); }
   actionFilters.insp = q.get('insp') || '';
@@ -2001,7 +2002,7 @@ async function vActions(q) {
 
   const draw = () => {
     const f = actionFilters;
-    const pool = all.filter(a => !a.deleted && match(a));
+    const pool = lt('act', all.filter(a => !a.deleted && match(a)), a => a.dueDate || a.createdAt, a => [actionRef(a), a.observation, a.corrective, a.zone, subs[a.subId]?.name, personName(a.assignee)].join(' '));
     if (f.mode === 'board') {
       $('#abody').innerHTML = `
         ${editable ? `<p class="muted small board-hint">${matchMedia('(pointer: fine)').matches ? 'Glissez une carte vers une autre colonne pour changer son statut' : 'Appui long sur une carte puis glisser vers une autre colonne'} — ou bouton en bas de carte.</p>` : ''}
@@ -2011,6 +2012,32 @@ async function vActions(q) {
             <div class="kbody">${items.map(kcard).join('') || '<div class="kempty">Aucune action</div>'}</div></section>`;
         }).join('')}</div>`;
       if (editable) enableBoardDrag($('#kanban'), moveAction);
+    } else if (f.mode === 'grid' && isPC()) {
+      const tabs = [['todo', 'À faire'], ['late', 'En retard'], ['done', 'Clôturées'], ['all', 'Toutes']];
+      const vf = f.view === 'all' ? () => true : views[f.view] || views.todo;
+      const S = { ref: a => actionRef(a) || '', obs: a => a.observation || '', sub: a => subs[a.subId]?.name || '', zone: a => a.zone || '', prio: a => PRIOS.indexOf(a.priority), due: a => a.dueDate || '9999',
+        who: a => personName(a.assignee), ver: a => personName(a.verifier), st: a => STATUSES.indexOf(a.status || 'Open') };
+      const list = pool.filter(vf)
+        .sort((x, y) => { const g = S[f.sort.k] || S.due, a = g(x), b = g(y); return (a < b ? -1 : a > b ? 1 : 0) * f.sort.d || sorter(x, y); });
+      f.sel = new Set([...f.sel].filter(id => list.some(a => a.id === id)));
+      const team = teamOn(), th = (k, l) => `<th data-sort="${k}" class="${f.sort.k === k ? 'on' : ''}">${l}${f.sort.k === k ? (f.sort.d > 0 ? ' ↑' : ' ↓') : ''}</th>`;
+      const canW = a => editable && canWork(a) && a.status !== 'Closed', canV = a => (roleOn(a).owner || roleOn(a).admin) && canWork(a) && !['Closed', 'To verify'].includes(a.status);
+      $('#abody').innerHTML = `
+        <div class="tabs3 dg-tabs">${tabs.map(([k, l]) => `<button data-view="${k}" class="${f.view === k ? 'on' : ''}">${l} <em>${pool.filter(k === 'all' ? () => true : views[k]).length}</em></button>`).join('')}</div>
+        <div class="dg-bulk" ${f.sel.size ? '' : 'hidden'}><b>${f.sel.size} sélectionnée${f.sel.size > 1 ? 's' : ''}</b>${team ? '<button type="button" class="btn" data-bulk="assignee">Assigner à…</button>' : ''}<button type="button" class="btn" data-bulk="due">Échéance…</button><button type="button" class="btn" data-bulk="prio">Priorité…</button><button type="button" class="link" data-bulk="none">Désélectionner</button></div>
+        <div class="card dg-wrap"><table class="dg"><thead><tr><th class="dg-c"><input type="checkbox" data-all ${list.length && list.every(a => f.sel.has(a.id)) ? 'checked' : ''} aria-label="Tout sélectionner"></th>
+          ${th('ref', 'N°')}${th('obs', 'Constat')}${th('sub', 'Entreprise')}${th('zone', 'Zone')}${th('prio', 'Priorité')}${th('due', 'Échéance')}${team ? th('who', 'Assignée à') + th('ver', 'Vérificateur') : ''}${th('st', 'Statut')}</tr></thead>
+        <tbody>${list.map(a => `<tr class="${f.sel.has(a.id) ? 'sel' : ''} ${isLate(a) ? 'late' : ''}" data-row="${a.id}">
+          <td class="dg-c"><input type="checkbox" data-pick-row="${a.id}" ${f.sel.has(a.id) ? 'checked' : ''} aria-label="Sélectionner"></td>
+          <td class="mono-s"><a href="#/action/${a.id}">${esc(actionRef(a) || '—')}</a></td>
+          <td class="dg-txt"><a href="#/action/${a.id}">${esc(a.observation || 'À compléter')}</a></td>
+          <td>${subs[a.subId] ? subChip(subs[a.subId]) : '<span class="muted">—</span>'}</td><td>${esc(a.zone || '—')}</td>
+          <td>${canW(a) ? `<select class="dg-in p-${a.priority}" data-e="priority" data-id="${a.id}">${PRIOS.map(p => `<option value="${p}" ${a.priority === p ? 'selected' : ''}>${PRIO_FR[p]}</option>`).join('')}</select>` : `<span class="prio-txt p-${a.priority}">${PRIO_FR[a.priority] || '—'}</span>`}</td>
+          <td>${canW(a) ? `<input type="date" class="dg-in ${isLate(a) ? 'late' : ''}" data-e="dueDate" data-id="${a.id}" value="${esc(a.dueDate || '')}">` : `<span class="${isLate(a) ? 'late' : ''}">${a.dueDate ? dateFR(a.dueDate) : '—'}</span>`}</td>
+          ${team ? `<td>${canW(a) && a.status !== 'To verify' ? `<button type="button" class="dg-who" data-who-g="assignee" data-id="${a.id}">${a.assignee ? esc(personName(a.assignee)) : '<span class="muted">Choisir</span>'}</button>` : esc(personName(a.assignee) || '—')}</td>
+            <td>${canV(a) ? `<button type="button" class="dg-who" data-who-g="verifier" data-id="${a.id}">${a.verifier ? esc(personName(a.verifier)) : '<span class="muted">Choisir</span>'}</button>` : esc(personName(a.verifier) || '—')}</td>` : ''}
+          <td>${editable && canWork(a) || canVerify(a) ? `<select class="dg-in st-${(a.status || 'Open').replace(' ', '')}" data-e="status" data-id="${a.id}">${STATUSES.filter(st => team || st !== 'To verify').map(st => `<option value="${st}" ${a.status === st ? 'selected' : ''}>${STATUS_FR[st]}</option>`).join('')}</select>` : `<span class="st-chip st-${(a.status || 'Open').replace(' ', '')}">${STATUS_FR[a.status || 'Open']}</span>`}</td></tr>`).join('')
+          || `<tr><td colspan="10" class="empty">Aucune action avec ces filtres.</td></tr>`}</tbody></table></div>`;
     } else {
       const list = pool.filter(views[f.view]).sort(sorter);
       $('#abody').innerHTML = `
@@ -2029,13 +2056,42 @@ async function vActions(q) {
     if ((a.status === 'Closed' || a.status === 'To verify') && was !== 'To verify' && !(a.photosAfter || []).length) afterPhotoSheet(async files => { a.photosAfter = photoBy(a, await addPhotos(files)); await db.put('actions', a); toast('Photo après correction ajoutée'); });
     toast(a.status === 'To verify' ? `Envoyée à ${personFull(a.verifier)} pour vérification` : `Action : ${STATUS_FR[a.status]}`); draw();
   };
+  if (actionFilters.mode === 'list' && isPC() && !mine) actionFilters.mode = 'grid';
+  if (actionFilters.mode === 'grid' && !isPC()) actionFilters.mode = 'list';
   view.innerHTML = `
-    ${cloud.can('actions') ? `<button class="btn primary big mod-new" id="a-new">${ic('plus')} Nouvelle action</button>` : ''}
+    ${cloud.can('actions') ? `<button class="btn primary big mod-new" id="a-new">${ic('plus')} Nouvelle action</button>` : ''}${ltBar('act')}
     <select class="in" id="f-sub" style="margin-bottom:10px"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${actionFilters.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
     ${actionFilters.insp ? `<div class="card small row">Actions d’un audit<span class="grow"></span><a href="#/actions">Tout afficher</a></div>` : ''}
     <div id="abody"></div>`;
-  draw();
+  draw(); ltBind('act', draw, 'Actions');
+  const A = id => all.find(x => x.id === id), f = actionFilters;
+  const bulk = async (fn) => { let n = 0; for (const id of f.sel) { const a = A(id); if (a && canWork(a) && a.status !== 'Closed') { await fn(a); n++; } } toast(`${n} action${n > 1 ? 's' : ''} mise${n > 1 ? 's' : ''} à jour`); draw(); };
+  view.addEventListener('change', async e => {
+    const t = e.target;
+    if (t.matches('[data-all]')) { [...view.querySelectorAll('[data-pick-row]')].map(c => ({ id: c.dataset.pickRow })).forEach(a => t.checked ? f.sel.add(a.id) : f.sel.delete(a.id)); draw(); return; }
+    if (t.matches('[data-pick-row]')) { t.checked ? f.sel.add(t.dataset.pickRow) : f.sel.delete(t.dataset.pickRow); draw(); return; }
+    if (t.matches('[data-e]')) {
+      const a = A(t.dataset.id); if (!a) return;
+      if (t.dataset.e === 'status') return moveAction(a.id, t.value);
+      a[t.dataset.e] = t.value || null; await db.put('actions', a); toast(t.dataset.e === 'dueDate' ? 'Échéance enregistrée' : 'Priorité enregistrée'); draw();
+    }
+  });
   view.addEventListener('click', e => {
+    const so = e.target.closest('th[data-sort]'); if (so) { f.sort = { k: so.dataset.sort, d: f.sort.k === so.dataset.sort ? -f.sort.d : 1 }; draw(); return; }
+    const wg = e.target.closest('[data-who-g]');
+    if (wg) { const a = A(wg.dataset.id), k = wg.dataset.whoG; return personSheet(k === 'assignee'
+      ? { title: 'Assigner l’action à…', current: a.assignee, noneLabel: 'Ne plus assigner', onPick: async id => { await actGo(a, 'assign', { to: id }); toast(id ? `Assignée à ${personFull(id)}` : 'Assignation retirée'); draw(); } }
+      : { title: 'Qui vérifie l’action ?', current: a.verifier, above: a.assignee || a.owner || cloud.uid(), onPick: async id => { if (!id) return; await actGo(a, 'verifier', { to: id }); toast(`Vérificateur : ${personFull(id)}`); draw(); } }); }
+    const bk = e.target.closest('[data-bulk]');
+    if (bk) {
+      const k = bk.dataset.bulk;
+      if (k === 'none') { f.sel.clear(); draw(); return; }
+      if (k === 'assignee') return personSheet({ title: `Assigner ${f.sel.size} action${f.sel.size > 1 ? 's' : ''} à…`, onPick: id => id && bulk(a => actGo(a, 'assign', { to: id })) });
+      if (k === 'prio') return openSheet(`<h3>Priorité de ${f.sel.size} action${f.sel.size > 1 ? 's' : ''}</h3><div class="seg">${PRIOS.map(p => `<button type="button" data-bp="${p}">${PRIO_FR[p]}</button>`).join('')}</div><button class="btn block" data-close style="margin-top:12px">Annuler</button>`,
+        (el, close) => el.addEventListener('click', ev => { const b = ev.target.closest('[data-bp]'); if (b) { close(); bulk(async a => { a.priority = b.dataset.bp; await db.put('actions', a); }); } }));
+      if (k === 'due') return openSheet(`<h3>Échéance de ${f.sel.size} action${f.sel.size > 1 ? 's' : ''}</h3><input class="in" type="date" id="bd" value="${todayISO(7)}"><div class="btns"><button class="btn primary" id="bd-ok">Appliquer</button><button class="btn" data-close>Annuler</button></div>`,
+        (el, close) => { el.querySelector('#bd-ok').onclick = () => { const v = el.querySelector('#bd').value; if (!v) return; close(); bulk(async a => { a.dueDate = v; await db.put('actions', a); }); }; });
+    }
     const v = e.target.closest('[data-view]'); if (v) { actionFilters.view = v.dataset.view; draw(); return; }
     const n = e.target.closest('[data-next]');
     if (n) { const a = all.find(x => x.id === n.dataset.next); const nx = nextStep(a); if (nx) moveAction(a.id, nx.st); }
@@ -3238,7 +3294,7 @@ async function permitGo(p, op) {
     toast('Nouvelle demande créée à partir du permis refusé'); location.hash = '#/permit/' + n.id;
   }
 }
-const permF = { st: 'active', type: '' };
+const permF = { st: 'active', type: '', sort: { k: 'start', d: -1 } };
 function permitCard(p, subs) {
   const T = PERMIT_TYPES[p.type] || { l: p.type, c: '#607D8B' };
   return `<a class="card link inc-card" href="#/permit/${p.id}" style="box-shadow:inset 4px 0 0 ${T.c}, var(--sh-1)">
@@ -3257,9 +3313,9 @@ async function vPermits() {
     const pool = all.filter(p => (!permF.type || p.type === permF.type) && (!permF.mine || p.owner === cloud.uid())), list = lt('perm', pool.filter(F[permF.st][1]), p => p.startDate, p => [p.ref, p.description, p.zone, p.holderName].join(' '));
     $('#pbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-ps="${k}" class="${permF.st === k ? 'on' : ''}">${l}<b>${pool.filter(f).length}</b></button>`).join('')}</div>
       <div class="inc-cards">${list.map(p => permitCard(p, subs)).join('') || '<div class="empty">Aucun permis.</div>'}</div>
-      <div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>N°</th><th>Type</th><th>Statut</th><th>Étape / chez</th><th>Entreprise</th><th>Zone</th><th>Début</th><th>Fin</th><th>Titulaire</th><th>Description</th></tr></thead><tbody>
-      ${list.map(p => `<tr data-href="#/permit/${p.id}" tabindex="0"><td><a href="#/permit/${p.id}">${esc(p.ref)}</a></td><td>${esc(PERMIT_TYPES[p.type]?.l || p.type)}</td><td>${pStatusChip(p.status)}</td><td>${p.status === 'pending' ? `${p.step + 1}/4 · ${esc(personFull(p.approver, '—'))}` : '—'}</td>
-        <td>${subs[p.subId] ? subChip(subs[p.subId]) : esc(p.company || 'JDN-Besix')}</td><td>${esc(p.zone || '—')}</td><td class="it-due">${dateFR(p.startDate)}<br><span class="muted">${esc(p.startTime || '')}</span></td><td class="it-due">${dateFR(p.endDate)}<br><span class="muted">${esc(p.endTime || '')}</span></td><td>${esc(p.holderName || '—')}</td><td class="it-what"><b>${esc(p.description || '—')}</b></td></tr>`).join('') || '<tr><td colspan="10" class="it-empty">Aucun permis</td></tr>'}</tbody></table></div>`;
+      <div class="card dg-wrap inc-table"><table class="dg"><thead><tr>${[['ref', 'N°'], ['type', 'Type'], ['st', 'Statut'], ['chez', 'Étape / chez'], ['by', 'Demandé par'], ['sub', 'Entreprise'], ['zone', 'Zone'], ['start', 'Début'], ['end', 'Fin'], ['holder', 'Titulaire'], ['desc', 'Description']].map(([k, l]) => `<th data-psort="${k}" class="${permF.sort.k === k ? 'on' : ''}">${l}${permF.sort.k === k ? (permF.sort.d > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead><tbody>
+      ${[...list].sort((x, y) => { const g = { ref: p => p.ref || '', type: p => PERMIT_TYPES[p.type]?.l || '', st: p => p.status, chez: p => p.status === 'pending' ? personFull(p.approver, '') : '', by: p => personFull(p.owner, p.holderName || ''), sub: p => subs[p.subId]?.name || p.company || '', zone: p => p.zone || '', start: p => (p.startDate || '') + (p.startTime || ''), end: p => p.endDate || '', holder: p => p.holderName || '', desc: p => p.description || '' }[permF.sort.k] || (p => p.startDate || ''); const a = g(x), b = g(y); return (a < b ? -1 : a > b ? 1 : 0) * permF.sort.d; }).map(p => `<tr data-href="#/permit/${p.id}" tabindex="0"><td><a href="#/permit/${p.id}">${esc(p.ref)}</a></td><td>${esc(PERMIT_TYPES[p.type]?.l || p.type)}</td><td>${pStatusChip(p.status)}</td><td>${p.status === 'pending' ? `${p.step + 1}/4 · ${esc(personFull(p.approver, '—'))}` : p.express ? 'Dernière minute' : '—'}</td><td>${esc(personFull(p.owner, p.holderName || '—'))}</td>
+        <td>${subs[p.subId] ? subChip(subs[p.subId]) : esc(p.company || 'JDN-Besix')}</td><td>${esc(p.zone || '—')}</td><td class="it-due">${dateFR(p.startDate)}<br><span class="muted">${esc(p.startTime || '')}</span></td><td class="it-due">${dateFR(p.endDate)}<br><span class="muted">${esc(p.endTime || '')}</span></td><td>${esc(p.holderName || '—')}</td><td class="it-what"><b>${esc(p.description || '—')}</b></td></tr>`).join('') || '<tr><td colspan="11" class="empty">Aucun permis</td></tr>'}</tbody></table></div>`;
     view.querySelectorAll('.inc-table tr[data-href]').forEach(tr => { tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href; }; });
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="p-new">${ic('plus')} Demander un permis</button>${ltBar('perm')}
@@ -3270,7 +3326,7 @@ async function vPermits() {
   $('#p-new').onclick = () => newPermit();
   $('#p-type').onchange = e => { permF.type = e.target.value; draw(); };
   $('#p-mine').onclick = e => { const b = e.target.closest('[data-pm]'); if (!b) return; permF.mine = !!b.dataset.pm; if (permF.mine && permF.st === 'active') permF.st = 'approved'; $('#p-mine').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
-  view.addEventListener('click', e => { const b = e.target.closest('[data-ps]'); if (b) { permF.st = b.dataset.ps; draw(); } });
+  view.addEventListener('click', e => { const so = e.target.closest('[data-psort]'); if (so) { permF.sort = { k: so.dataset.psort, d: permF.sort.k === so.dataset.psort ? -permF.sort.d : 1 }; draw(); return; } const b = e.target.closest('[data-ps]'); if (b) { permF.st = b.dataset.ps; draw(); } });
 }
 // ---------- RAMS (Method Statement + Risk Assessment) : registre, risques Kinney, approbation, signatures ----------
 async function newRams() {
