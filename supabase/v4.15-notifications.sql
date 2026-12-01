@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Audit HSE v4.15 — notifications sur le téléphone (Web Push, iPhone avec l'app installée sur l'écran d'accueil)
--- À appliquer APRÈS le déploiement de la fonction « notify » et de ses secrets (VAPID_PUBLIC, VAPID_PRIVATE, NOTIFY_SECRET).
+-- Réglages (adresse de la fonction, clés VAPID, secret) dans app_private.settings, lus par le déclencheur et par la fonction « notify ».
 --   • push_subs : un abonnement par téléphone, chacun ne voit et ne gère que les siens
 --   • un déclencheur sur docs envoie à la fonction « notify » les changements utiles
 --     (incident déclaré / grave, permis-RAMS à approuver ou décidés, action assignée / à vérifier / refusée, metrics)
@@ -49,6 +49,17 @@ $$;
 drop trigger if exists docs_notify on public.docs;
 create trigger docs_notify after insert or update on public.docs for each row execute function app_private.notify_docs();
 
+-- lecture des réglages par la fonction « notify » (rôle service uniquement)
+create or replace function public.notify_config() returns jsonb language sql security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(key, value), '{}'::jsonb) from app_private.settings where key in ('vapid_public', 'vapid_private', 'notify_secret');
+$$;
+revoke all on function public.notify_config() from public, anon, authenticated;
+grant execute on function public.notify_config() to service_role;
+
+-- index des supérieurs directs (conseil Supabase)
+create index if not exists profiles_manager_idx on public.profiles (manager);
+create index if not exists invites_manager_idx on public.invites (manager);
+
 -- à remplir une fois (remplacer les valeurs) :
--- insert into app_private.settings values ('notify_url', 'https://<ref>.supabase.co/functions/v1/notify'), ('notify_secret', '<NOTIFY_SECRET>')
+-- insert into app_private.settings values ('notify_url', 'https://<ref>.supabase.co/functions/v1/notify'), ('notify_secret', '<secret>'), ('vapid_public', '<clé publique>'), ('vapid_private', '<clé privée>')
 --   on conflict (key) do update set value = excluded.value;

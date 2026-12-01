@@ -1,10 +1,15 @@
 // Audit HSE — fonction « notify » : reçoit les changements de docs (déclencheur SQL) et envoie les notifications Web Push.
-// Secrets : VAPID_PUBLIC, VAPID_PRIVATE, NOTIFY_SECRET (+ SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY fournis par Supabase).
+// Réglages lus dans app_private.settings via notify_config() (service uniquement) ; SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY fournis par Supabase.
 import webpush from 'npm:web-push@3.6.7';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-webpush.setVapidDetails('mailto:noreply@audit-hse.app', Deno.env.get('VAPID_PUBLIC')!, Deno.env.get('VAPID_PRIVATE')!);
+// clés VAPID et secret lus dans la base (schéma privé, réservé au service) : aucun secret dans le code
+let CFG: Record<string, string> | null = null;
+async function cfg() {
+  if (!CFG) { const { data, error } = await sb.rpc('notify_config'); if (error) throw error; CFG = data; webpush.setVapidDetails('mailto:noreply@audit-hse.app', CFG!.vapid_public, CFG!.vapid_private); }
+  return CFG!;
+}
 const APP = 'https://axelzair20003.github.io/prt_hse/';
 
 type Msg = { to: string[]; title: string; body: string; url: string };
@@ -45,7 +50,8 @@ async function rules(e: any): Promise<Msg[]> {
 }
 
 Deno.serve(async req => {
-  if (req.headers.get('x-notify-secret') !== Deno.env.get('NOTIFY_SECRET')) return new Response('forbidden', { status: 403 });
+  const c = await cfg();
+  if (!c.notify_secret || req.headers.get('x-notify-secret') !== c.notify_secret) return new Response('forbidden', { status: 403 });
   const e = await req.json();
   let sent = 0;
   for (const m of await rules(e)) {

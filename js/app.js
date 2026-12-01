@@ -5054,6 +5054,8 @@ async function pushCard() {
     pushCard();
   });
 }
+const PW_RULE = '10 caractères minimum, avec majuscule, minuscule et chiffre.';
+const strongPw = p => p.length >= 10 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p);
 async function vSettings() {
   setTop({ title: 'Réglages', back: '#/' });
   setTimeout(pushCard, 0);
@@ -5190,14 +5192,14 @@ async function shareInvite(email, name, code) {
 }
 function passwordSheet() {
   openSheet(`<h3>Changer mon mot de passe</h3>
-    <form id="pwf"><label class="f" for="pw1">Nouveau mot de passe</label><input class="in" id="pw1" type="password" autocomplete="new-password" minlength="8" required>
-    <label class="f" for="pw2">Confirmer</label><input class="in" id="pw2" type="password" autocomplete="new-password" minlength="8" required>
+    <form id="pwf"><label class="f" for="pw1">Nouveau mot de passe</label><input class="in" id="pw1" type="password" autocomplete="new-password" minlength="10" required>
+    <label class="f" for="pw2">Confirmer</label><input class="in" id="pw2" type="password" autocomplete="new-password" minlength="10" required>
     <p class="login-err" id="pwe"></p>
     <div style="display:grid;gap:10px"><button class="btn primary block">Enregistrer</button><button type="button" class="btn block" data-close>Annuler</button></div></form>`, (el, close) => {
     el.querySelector('#pwf').onsubmit = async e => {
       e.preventDefault();
       const a = el.querySelector('#pw1').value, b = el.querySelector('#pw2').value, err = el.querySelector('#pwe');
-      if (a.length < 8) { err.textContent = '8 caractères minimum.'; return; }
+      if (!strongPw(a)) { err.textContent = PW_RULE; return; }
       if (a !== b) { err.textContent = 'Les deux mots de passe sont différents.'; return; }
       if (!navigator.onLine) { err.textContent = 'Connexion internet nécessaire.'; return; }
       try { await cloud.changePassword(a); close(); toast('Mot de passe changé'); } catch (x) { err.textContent = x.message; }
@@ -5883,7 +5885,7 @@ function showLogin() {
           ${mode === 'up' ? `<div id="l-inv"${invited ? '' : ' hidden'}><label class="f" for="l-name">Nom et prénom</label><input class="in" id="l-name" autocomplete="name">
           <label class="f" for="l-code">Code d’invitation <span class="muted small">(dans le message reçu)</span></label><input class="in" id="l-code" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>` : ''}
           <label class="f">Email professionnel</label><input class="in" id="l-mail" type="email" inputmode="email" autocomplete="username" required>
-          <label class="f">${mode === 'up' ? 'Choisissez un mot de passe' : 'Mot de passe'}</label><input class="in" id="l-pass" type="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}" minlength="8" required>
+          <label class="f">${mode === 'up' ? 'Choisissez un mot de passe' : 'Mot de passe'}</label><input class="in" id="l-pass" type="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}" minlength="${mode === 'up' ? 10 : 6}" required>${mode === 'up' ? '<small class="muted">' + PW_RULE + '</small>' : ''}
           <p class="login-err" id="l-err"></p>
           <button class="btn primary big" id="l-go">${label()}</button>
         </form>
@@ -5898,6 +5900,7 @@ function showLogin() {
       e.preventDefault();
       const btn = $('#l-go'); btn.disabled = true; btn.textContent = 'Connexion…'; $('#l-err').textContent = '';
       try {
+        if (mode === 'up' && !strongPw($('#l-pass').value)) throw new Error(PW_RULE);
         if (mode === 'up') await cloud.signUp($('#l-mail').value, $('#l-pass').value, $('#l-name').value, $('#l-code').value);
         else await cloud.signIn($('#l-mail').value, $('#l-pass').value);
         history.replaceState(null, '', '#/'); await startApp();
