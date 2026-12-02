@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.51.0';
+export const APP_VERSION = '4.52.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4974,7 +4974,7 @@ async function vSubEdit(id) {
     <div class="row wrap">${PALETTE.map(c => `<button type="button" data-col="${c}" style="width:48px;height:48px;border-radius:12px;border:3px solid ${c === s.color ? 'var(--ink)' : 'transparent'};background:${c}"></button>`).join('')}
       <input type="color" data-k="color" value="${esc(s.color)}" style="width:56px;height:48px;border:0;background:none"></div>
     <label class="f">Logo (facultatif)</label>
-    <div class="row"><img class="logo" id="logo" style="width:64px;height:64px;${s.logoId ? '' : 'display:none'}">
+    <div class="row"><img class="logo" id="logo" alt="Logo de l’entreprise" style="width:64px;height:64px;${s.logoId ? '' : 'display:none'}">
       <label class="btn grow">Choisir une image<input type="file" accept="image/*" class="hidden-input" id="logo-in"></label>
       ${s.logoId ? `<button class="btn danger" id="logo-del" aria-label="Retirer">${ic('x')}</button>` : ''}</div>
     <button class="btn block ${s.archived ? 'primary' : ''}" id="arch" style="margin-top:20px">${s.archived ? 'Désarchiver' : 'Archiver'}</button>
@@ -5041,7 +5041,7 @@ async function vSub(id) {
   const canDocs = cloud.isAdmin() || (cloud.enabled && s.owner === cloud.uid());
   view.innerHTML = `
     <div class="card sub-head" style="--c:${esc(s.color)}">
-      ${s.logoId ? `<img class="logo" id="lg" style="width:56px;height:56px">` : `<span class="mono big">${esc(abbr(s.name))}</span>`}
+      ${s.logoId ? `<img class="logo" id="lg" alt="Logo de l’entreprise" style="width:56px;height:56px">` : `<span class="mono big">${esc(abbr(s.name))}</span>`}
       <div class="grow"><b>${esc(s.name)}</b>
         <div class="muted small">${insps.length} audit${insps.length > 1 ? 's' : ''}${s.contact ? ' · ' + esc(s.contact) : ''}${s.phone ? ` · <a href="tel:${esc(s.phone.replace(/\s/g, ''))}">${esc(s.phone)}</a>` : ''}</div></div>
       ${last ? badge(last.pct) : ''}
@@ -5293,7 +5293,7 @@ async function vProject(id) {
     </div>
     ${isNew ? `<button class="btn primary big" id="create">Créer le projet</button>` : `
     <div class="section-head"><span>Plans</span><span class="muted small">${plans.length}</span></div>
-    ${plans.map(x => `<div class="card row plan-row" data-plan="${x.id}"><img class="plan-thumb" data-img="${x.blobId}">
+    ${plans.map(x => `<div class="card row plan-row" data-plan="${x.id}"><img class="plan-thumb" alt="Aperçu du plan" data-img="${x.blobId}">
       <input class="in grow" data-pn="${x.id}" value="${esc(x.name)}"><a class="btn small-btn" href="#/plan/${x.id}/zones">${ic('map', 18)} Zones${(x.zones || []).length ? ` (${x.zones.length})` : ''}</a>
       <label class="btn small-btn" title="Nouvelle image du même plan (épingles et zones conservées)" aria-label="Mettre à jour l’image">${ic('upload', 18)}<input type="file" accept="image/*,application/pdf,.pdf" class="hidden-input" data-prep="${x.id}"></label>
       <button class="btn danger small-btn" data-pdel="${x.id}" aria-label="Supprimer">${ic('trash', 18)}</button></div>`).join('')}
@@ -5447,7 +5447,7 @@ async function vSettings() {
   const persisted = await navigator.storage?.persisted?.().catch(() => false);
   view.innerHTML = `
     ${cloud.enabled && PUSH_READY ? '<div class="section-head"><span>Notifications</span></div><div class="card" id="push-card"><span class="muted small">Vérification…</span></div>' : ''}
-    <div class="menu-list set-list" style="margin-top:12px"><a href="#/privacy">${ic('shield')}<span class="grow"><b>Confidentialité</b><small>Vos données, qui les voit, vos droits (RGPD)</small></span>${ic('chevron')}</a></div>
+    <div class="menu-list set-list" style="margin-top:12px"><a href="#/privacy">${ic('shield')}<span class="grow"><b>Confidentialité et mentions légales</b><small>Vos données, vos droits, conditions d’utilisation</small></span>${ic('chevron')}</a></div>
     ${cloud.enabled ? `<div class="card row member">
       <span class="avatar">${esc((cloud.myName() || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase())}</span>
       <div class="grow"><b>${esc(cloud.myName())}</b> ${cloud.isAdmin() ? '<span class="chip role">Admin</span>' : '<span class="chip role insp">Inspecteur</span>'}
@@ -6130,7 +6130,7 @@ async function vReport(id) {
 
 /** Confidentialité (RGPD) : ce que l'app enregistre, pourquoi, qui le voit, combien de temps, vos droits */
 async function vPrivacy() {
-  setTop({ title: 'Confidentialité', sub: 'Vos données dans l’app', back: '#/settings' });
+  setTop({ title: 'Confidentialité', sub: 'Vos données · mentions légales', back: '#/settings' });
   const to = await helpTo();
   view.innerHTML = `<div class="card prose">
     <h3 style="margin-top:0">Ce que l’app enregistre</h3><p>Votre nom, votre adresse email, votre fonction, votre entreprise et votre supérieur direct ; ce que vous saisissez (observations, audits, incidents, permis, actions…) avec les photos et signatures ; la date de chaque saisie. Si vous activez les notifications : l’adresse technique de votre téléphone pour vous les envoyer.</p>
@@ -6138,7 +6138,24 @@ async function vPrivacy() {
     <h3>Qui les voit</h3><p>Selon vos droits : vos propres éléments, ceux qui vous sont assignés et les registres du projet. Les administrateurs du projet voient tout. Les données sont hébergées chez Supabase (serveur en Union européenne, Paris).</p>
     <h3>Combien de temps</h3><p>Les enregistrements HSE (incidents, permis, audits, actions) sont conservés aussi longtemps que l’exigent les obligations légales et contractuelles du chantier. Un compte supprimé n’est plus conservé ; ses enregistrements HSE restent, rattachés à un administrateur.</p>
     <h3>Vos droits</h3><p>Vous pouvez demander à consulter, corriger ou supprimer vos données personnelles, ou la suppression de votre compte${to ? ` : écrivez à <a href="mailto:${esc(to)}">${esc(to)}</a>` : ' auprès de l’administrateur de l’app'}.</p>
-    <p class="muted small">Vous pouvez couper les notifications à tout moment dans Réglages → Notifications.</p></div>`;
+    <p class="muted small">Vous pouvez couper les notifications à tout moment dans Réglages → Notifications.</p>
+    <h3>Stockage sur le téléphone, pas de cookies</h3><p>L’app n’utilise ni cookies publicitaires, ni outil de statistiques, ni traceur. Elle garde seulement sur l’appareil ce qui lui est nécessaire pour fonctionner, même hors ligne (votre session et une copie de vos données de chantier). Ce stockage est strictement technique : aucun bandeau de consentement n’est donc requis.</p>
+    <h3>Services utilisés</h3><ul>
+      <li><b>Supabase</b> (Union européenne, Paris) : base de données, photos et comptes.</li>
+      <li><b>GitHub Pages</b> (GitHub Inc., États-Unis) : diffusion du code de l’application uniquement ; aucune donnée de chantier n’y est stockée.</li>
+      <li><b>Notifications</b> : transmises chiffrées par le service de votre téléphone (Apple ou Google) si vous les activez.</li></ul>
+    <h3>Données sensibles</h3><p>Les informations sur une personne blessée lors d’un incident sont des données de santé : seuls les administrateurs et les personnes chargées de l’incident y ont accès.</p></div>
+  <div class="card prose" id="legal">
+    <h3 style="margin-top:0">Mentions légales</h3>
+    <p><b>Éditeur</b> : Axel Girard${to ? ` — contact : <a href="mailto:${esc(to)}">${esc(to)}</a>` : ''}.<br><b>Hébergement de l’application</b> : GitHub Pages, GitHub Inc., 88 Colin P. Kelly Jr. Street, San Francisco, CA 94107, États-Unis.<br><b>Hébergement des données</b> : Supabase, serveurs dans l’Union européenne (Paris).<br>Version ${APP_VERSION}.</p>
+    <h3>Conditions d’utilisation</h3><ul>
+      <li>L’app est un outil professionnel de gestion HSE du chantier, accessible uniquement sur invitation.</li>
+      <li>Votre compte est personnel : ne partagez pas votre mot de passe.</li>
+      <li>N’enregistrez que des informations utiles à la sécurité du chantier ; pas de photo sans rapport ni de propos injurieux.</li>
+      <li>Ce qui est saisi doit être exact : les fiches servent au suivi HSE et peuvent être exportées pour les rapports du chantier.</li>
+      <li>Un administrateur peut modifier vos droits, bloquer ou supprimer un compte, notamment en cas d’usage contraire à ces règles ou à la fin de votre mission.</li>
+      <li>L’app est fournie telle quelle ; elle ne remplace ni les procédures HSE du chantier ni l’alerte des secours en cas d’urgence.</li></ul>
+    <h3>Licences</h3><p class="small">Police IBM Plex (SIL Open Font License). Bibliothèques : Supabase JS (MIT), jsPDF et jspdf-autotable (MIT), SheetJS (Apache 2.0), ExcelJS (MIT), PDF.js (Apache 2.0), qrcode-generator (MIT), jsQR (Apache 2.0). Icônes et illustrations créées pour l’application.</p></div>`;
 }
 function vNotFound() { setTop({ title: 'Introuvable', back: '#/' }); view.innerHTML = '<div class="empty">Élément introuvable ou supprimé.</div>'; }
 

@@ -1212,3 +1212,12 @@ details.more[open] summary::before { content: '–'; }
 .is-missing { box-shadow: 0 0 0 2px #C62828 !important; border-color: #C62828 !important; border-radius: 12px; }
 .miss-msg { margin: 6px 2px 0; color: #C62828; font-size: 13px; font-weight: 600; }
 :root[data-theme="dark"] .miss-msg { color: var(--danger); }
+/* v4.52 : focus clavier bien visible (PC) */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 3px solid #2F6FD6; outline-offset: 2px; border-radius: 10px; }
+.switch:focus-visible { outline-offset: 3px; }
+/* v4.52 : bouton Signaler plus léger et élégant */
+.signal-cta { padding: 12px 14px; gap: 12px; border-radius: 18px; color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px rgba(16,24,40,.04); }
+.signal-cta .sc-ic { width: 46px; height: 46px; border-radius: 14px; color: #fff; background: linear-gradient(135deg, #2F6FD6, #0B2D5B); box-shadow: 0 6px 14px rgba(11,45,91,.25); }
+.signal-cta b { font-size: 16.5px; color: var(--ink); } .signal-cta small { font-size: 13px; color: var(--muted); opacity: 1; }
+.signal-cta > .ic:last-child { color: var(--muted); }
+:root[data-theme="dark"] .signal-cta { background: var(--surface); }
