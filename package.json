@@ -5,9 +5,12 @@
  "type": "module",
  "scripts": {
   "test": "node test/calc.test.mjs && node test/domain.test.mjs",
-  "smoke": "node test/smoke.mjs"
+  "smoke": "node test/smoke.mjs",
+  "build": "node scripts/build.mjs",
+  "check-build": "node scripts/build.mjs && git diff --exit-code --stat js/app.min.js"
  },
  "devDependencies": {
-  "puppeteer-core": "^23.0.0"
+  "puppeteer-core": "^23.0.0",
+  "esbuild": "0.24.2"
  }
 }
