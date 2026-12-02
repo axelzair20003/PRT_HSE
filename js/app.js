@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.43.1';
+export const APP_VERSION = '4.44.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -6069,6 +6069,9 @@ new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
   if (n.nodeType !== 1) return;
   applyInk(n);
 }))).observe(document.body, { childList: true, subtree: true });
+// v4.44 : retire l'écran d'ouverture dès le premier affichage (sécurité : au plus tard après 5 s)
+function hideBoot() { requestAnimationFrame(() => { const bt = document.getElementById('boot'); if (!bt || bt.classList.contains('out')) return; bt.classList.add('out'); setTimeout(() => bt.remove(), 260); }); }
+setTimeout(hideBoot, 5000);
 (async function boot() {
   navigator.storage?.persist?.().catch(() => {}); // demande au navigateur de ne pas effacer les audits
   applyTheme((await getSettings()).theme);
@@ -6077,7 +6080,7 @@ new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
   if (!(await db.getMeta('seeded-v3')) || !(await db.getMeta('ids-v3'))) await loadSeed(); // données de départ privées : premier démarrage (ou très ancienne installation)
   try { await cloud.init(); } catch (e) { console.error('cloud', e); }
   await applyBrand().catch(() => {});
-  if (cloud.enabled && !cloud.session) return showLogin();
+  if (cloud.enabled && !cloud.session) { hideBoot(); return showLogin(); }
   await startApp();
 })();
 
@@ -6167,7 +6170,7 @@ async function startApp() {
     setup();
   })();
   cloud.syncSoon(0);
-  render();
+  Promise.resolve(render()).finally(hideBoot);
 }
 
 // ---------- écran de connexion ----------

@@ -1,12 +1,12 @@
 // Service worker : tout le code de l'app est mis en cache → fonctionnement 100 % hors ligne.
 // Pour publier une mise à jour : modifier CACHE (ex. v1.0.1), puis rouvrir l'app 2 fois.
-const CACHE = 'prt-hse-v4.43.1';
+const CACHE = 'prt-hse-v4.44.0';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/v4.css',
   'assets/fonts/plex-400.woff2', 'assets/fonts/plex-500.woff2', 'assets/fonts/plex-600.woff2', 'assets/fonts/plex-700.woff2',
   'js/app.js', 'js/domain.js', 'js/calc.js', 'js/db.js', 'js/export.js', 'js/images.js', 'js/plan.js', 'js/prt-data.js', 'js/cloud.js', 'js/config.js', 'js/seed.js', 'js/icons.js', 'js/illus.js', 'js/report-fr.js',
   'vendor/xlsx.full.min.js', 'vendor/exceljs.min.js', 'assets/prt-template.xlsx', 'js/xlsx-template.js', 'js/libs.js', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'vendor/pdf.min.js', 'vendor/pdf.worker.min.js', 'vendor/supabase.js',
-  'icons/icon-192.png', 'icons/logo-hse.svg', 'icons/icon-512.png', 'icons/icon-512-maskable.png', 'icons/apple-touch-icon.png',
+  'icons/icon-192.png', 'icons/logo-hse.svg', 'icons/icon-512.png', 'icons/icon-512-maskable.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png', 'icons/favicon-32.png', 'icons/shield-white.svg',
 ];
 // Rien de confidentiel dans cette liste : le plan du chantier n'est jamais publié avec l'app.
 // ⚠️ Ne lister ici QUE des fichiers présents dans le dépôt : un fichier absent bloque l'installation des mises à jour.
@@ -41,7 +41,7 @@ self.addEventListener('fetch', e => {
 // notifications (Web Push) : affichage et ouverture de l'élément concerné
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data.json(); } catch { d = { title: 'Audit HSE', body: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Audit HSE', { body: d.body || '', tag: d.tag, data: { url: d.url }, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' }));
+  e.waitUntil(self.registration.showNotification(d.title || 'Audit HSE', { body: d.body || '', tag: d.tag, data: { url: d.url }, icon: 'icons/icon-192.png', badge: 'icons/badge-96.png' }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
