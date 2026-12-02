@@ -1167,3 +1167,16 @@ button.who-row:active { background: var(--surface-2); }
 @media (min-width: 700px) { .acc-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: center; } }
 .ro-banner { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: #E8F0FE; color: #174EA6; font-size: 14px; font-weight: 600; }
 :root[data-theme="dark"] .ro-banner { background: rgba(127,176,255,.14); color: #A8C7FA; }
+/* v4.49.1 : listes de réglages façon iOS (Réglages, fiche personne) */
+.set-list { padding: 0 !important; }
+.set-list > a, .set-list > button, .set-list > label { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; border: 0; background: none; font: inherit; text-align: left; color: var(--ink); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color 120ms ease; }
+.set-list > * + * { border-top: 1px solid var(--line) !important; }
+.set-list > button:active, .set-list > label:active { background: var(--surface-2); }
+@media (hover: hover) and (pointer: fine) { .set-list > button:hover, .set-list > label:hover { background: var(--surface-2); } }
+.set-list > a > .ic:first-child, .set-list > button > .ic:first-child, .set-list > label > .ic:first-child { flex: none; width: 34px; height: 34px; padding: 7px; border-radius: 10px; background: color-mix(in srgb, var(--brand-2) 12%, transparent); color: var(--brand-2); }
+.set-list .grow { min-width: 0; } .set-list b { font-size: 15.5px; font-weight: 650; } .set-list small { font-size: 13px; line-height: 1.35; }
+.set-list .is-danger b { color: #C62828; } .set-list .is-danger > .ic:first-child { background: rgba(198,40,40,.1); color: #C62828; }
+:root[data-theme="dark"] .set-list .is-danger b, :root[data-theme="dark"] .set-list .is-danger > .ic:first-child { color: var(--danger); }
+.set-foot { margin: 18px 4px 6px; line-height: 1.5; text-align: center; }
+/* aperçu des droits : options en minuscules propres */
+.btn { font-size: 16px; line-height: 1.25; text-wrap: balance; } .btn.big { font-size: 17.5px; }

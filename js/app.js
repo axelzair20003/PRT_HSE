@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.49.0';
+export const APP_VERSION = '4.49.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -3411,11 +3411,11 @@ async function vRamsList() {
     <div class="act-title">${esc(r.name || 'RAMS à compléter')}</div>
     <div class="muted small act-meta"><span class="ellip">${esc([r.ref ? 'N° ' + r.ref : '', (r.permits || []).map(k => PERMIT_TYPES[k]?.fr).filter(Boolean).join(', '), (r.signatures || []).length ? r.signatures.length + ' signature' + (r.signatures.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · '))}</span>${subs[r.subId] ? subChip(subs[r.subId]) : ''}</div></a>`;
   const draw = () => {
-    const list = all.filter(F[ramsF.st][1]);
+    const list = lt('rams', all.filter(F[ramsF.st][1]), r => r.startDate || r.createdAt, r => [r.ref, r.name, (r.permits || []).map(k => PERMIT_TYPES[k]?.fr).join(' '), subs[r.subId]?.name].join(' '));
     $('#rbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-rs="${k}" class="${ramsF.st === k ? 'on' : ''}">${l}<b>${all.filter(f).length}</b></button>`).join('')}</div>${list.map(card).join('') || '<div class="empty">Aucune RAMS.</div>'}`;
   };
-  view.innerHTML = `<button class="btn primary big mod-new" id="r-new">${ic('plus')} Nouvelle RAMS</button><div id="rbody"></div>`;
-  draw();
+  view.innerHTML = `<button class="btn primary big mod-new" id="r-new">${ic('plus')} Nouvelle RAMS</button>${ltBar('rams')}<div id="rbody"></div>`;
+  draw(); ltBind('rams', draw, 'RAMS');
   $('#r-new').onclick = () => newRams();
   view.addEventListener('click', e => { const b = e.target.closest('[data-rs]'); if (b) { ramsF.st = b.dataset.rs; draw(); } });
 }
@@ -3885,16 +3885,19 @@ async function vMetrics() {
   const toValidate = all.filter(canValidate).length;
   view.innerHTML = `<button class="btn primary big mod-new" id="m-new">${ic('plus')} Nouvelle déclaration mensuelle</button>
     <div class="glance ev-glance"><a><b>${nf(ofYear.reduce((s, m) => s + metHours(m), 0))}</b><span>Heures ${y}</span></a><a><b>${last ? nf(metPeople(last)) : '—'}</b><span>Personnes · ${last ? esc(MONTHS[last.month - 1].toLowerCase()) : 'dernier mois'}</span></a><a class="${toValidate ? 'is-late' : ''}"><b>${toValidate}</b><span>À valider</span></a></div>
-    <div class="inc-cards">${all.map(m => { const S = MET_ST[m.status] || MET_ST.draft; return `<a class="card link inc-card" href="#/metric/${m.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
+    ${ltBar('met')}<div id="mbody"></div>`;
+  const drawM = () => { const list = lt('met', all, m => `${m.year}-${String(m.month).padStart(2, '0')}-15`, m => [metRef(m), metLabel(m), m.office, personFull(m.reporter || m.owner, m.reporterName || '')].join(' '));
+    $('#mbody').innerHTML = `<div class="inc-cards">${list.map(m => { const S = MET_ST[m.status] || MET_ST.draft; return `<a class="card link inc-card" href="#/metric/${m.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
       <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${metRef(m)}</span></div>
       <div class="act-title">${esc(metLabel(m))}${m.scope === 'office' ? ' · ' + esc(m.office || 'Bureau') : ''}</div>
       <div class="muted small act-meta"><span class="ellip">${m.active === false ? 'Pas d’activité' : `${nf(metHours(m))} h · ${nf(metPeople(m))} personnes`} · par ${esc(personFull(m.reporter || m.owner, m.reporterName || '—'))}</span></div></a>`; }).join('') || '<div class="empty">Aucune déclaration pour l’instant.</div>'}</div>
-    ${all.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Metric ID</th><th>Déclaré par</th><th>Date</th><th>Projet / bureau</th><th>Pays</th><th>Étape</th><th>Mois</th><th>Année</th><th>Validateur</th>${MET_CATS.map(([, l]) => `<th>${esc(l)} · heures</th><th>${esc(l)} · personnes</th>`).join('')}<th>Total heures</th></tr></thead><tbody>
-      ${all.map(m => { const S = MET_ST[m.status] || MET_ST.draft; return `<tr data-href="#/metric/${m.id}"><td><a href="#/metric/${m.id}">${metRef(m)}</a></td><td>${esc(personFull(m.reporter || m.owner, m.reporterName || '—'))}</td><td>${m.log?.[0] ? dtFR(m.log[0].at) : '—'}</td><td>${esc(m.scope === 'office' ? m.office || 'Bureau' : PROJECT?.name || '')}</td><td>${esc(m.country || '')}</td>
+    ${list.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Metric ID</th><th>Déclaré par</th><th>Date</th><th>Projet / bureau</th><th>Pays</th><th>Étape</th><th>Mois</th><th>Année</th><th>Validateur</th>${MET_CATS.map(([, l]) => `<th>${esc(l)} · heures</th><th>${esc(l)} · personnes</th>`).join('')}<th>Total heures</th></tr></thead><tbody>
+      ${list.map(m => { const S = MET_ST[m.status] || MET_ST.draft; return `<tr data-href="#/metric/${m.id}"><td><a href="#/metric/${m.id}">${metRef(m)}</a></td><td>${esc(personFull(m.reporter || m.owner, m.reporterName || '—'))}</td><td>${m.log?.[0] ? dtFR(m.log[0].at) : '—'}</td><td>${esc(m.scope === 'office' ? m.office || 'Bureau' : PROJECT?.name || '')}</td><td>${esc(m.country || '')}</td>
         <td><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span></td><td>${String(m.month).padStart(2, '0')}</td><td>${m.year}</td><td>${esc(m.validation ? personFull(m.validation.by, m.validation.byName) : m.validator ? personFull(m.validator, '—') : 'Admins')}</td>
         ${MET_CATS.map(([k]) => `<td class="num">${m.hours?.[k]?.h != null ? nf(m.hours[k].h) : ''}</td><td class="num">${m.hours?.[k]?.n != null ? nf(m.hours[k].n) : ''}</td>`).join('')}<td class="num"><b>${nf(metHours(m))}</b></td></tr>`; }).join('')}</tbody></table></div>` : ''}`;
+    view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = ev => { if (!ev.target.closest('a')) location.hash = r.dataset.href; }); };
+  drawM(); ltBind('met', drawM, 'Metrics HSE');
   $('#m-new').onclick = () => newMetric();
-  view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = e => { if (!e.target.closest('a')) location.hash = r.dataset.href; });
 }
 async function homeMetrics() {
   if (!teamOn()) return '';
@@ -5430,23 +5433,32 @@ async function vSettings() {
       <p class="muted small" style="margin:8px 0 0;flex-basis:100%">Visible par toute l’équipe. L’icône de l’écran d’accueil se met à jour quand on réinstalle l’app.</p>
     </div>
     <div class="section-head"><span>Administration</span></div>
-    <div class="menu-list">
+    <div class="menu-list set-list">
 
       <a href="#/projects">${ic('map')}<span class="grow"><b>Projets et plans</b><small>${esc(PROJECT?.name || '')} · changer, créer, archiver</small></span>${ic('chevron')}</a>
       <a href="#/companies">${ic('building')}<span class="grow"><b>Annuaire des entreprises</b><small>Sous-traitants et prestataires</small></span>${ic('chevron')}</a>
       ${cloud.enabled ? `<a href="#/team">${ic('list')}<span class="grow"><b>Équipe et accès</b><small>Invitations, droits, projets autorisés</small></span>${ic('chevron')}</a>` : ''}
     </div>` : ''}
-    <button class="btn block" id="scale" style="margin-bottom:10px">Barème de notation (Notes)</button>
-    ${cloud.can('export') ? `<h2>Exports</h2>
-    <button class="btn block" id="x-all" style="margin-bottom:10px">Excel — tous les audits du projet (format PRT)</button>` : ''}
-    <h2>Données</h2>
-    <button class="btn block danger" id="reset" style="margin-bottom:10px">${ic('trash')} Effacer tous les audits</button>
-    <h2>Sauvegarde</h2>
-    <button class="btn block" id="bk" style="margin-bottom:10px">${ic('download')} Sauvegarde complète (JSON)</button>
-    ${cloud.enabled ? '' : `<label class="btn block danger">${ic('upload')} Restaurer une sauvegarde<input type="file" accept="application/json,.json" class="hidden-input" id="rs"></label>`}
-    ${cloud.enabled ? `<button class="btn block" id="pw" style="margin-top:20px">${ic('lock')} Changer mon mot de passe</button>
-    <button class="btn block danger" id="logout" style="margin-top:10px">Se déconnecter</button>` : ''}
-    <p class="muted small" style="margin-top:14px">${cloud.enabled ? 'Données envoyées automatiquement au serveur HSE' : 'Données stockées uniquement sur cet appareil'}${est ? ' · ' + est : ''}${cloud.enabled ? '' : ` · stockage ${persisted ? 'persistant' : 'non garanti — faites des sauvegardes régulières'}`}.<br>
+    <div class="section-head"><span>Audits PRT</span></div>
+    <div class="menu-list set-list">
+      <button type="button" id="scale">${ic('list')}<span class="grow"><b>Barème de notation</b><small>Notes et couleurs du PRT</small></span>${ic('chevron')}</button>
+      ${cloud.can('export') ? `<button type="button" id="x-all">${ic('download')}<span class="grow"><b>Exporter tous les audits</b><small>Excel au format PRT · projet ${esc(PROJECT?.name || '')}</small></span>${ic('chevron')}</button>` : ''}
+    </div>
+    <div class="section-head"><span>Données et sauvegarde</span></div>
+    <div class="menu-list set-list">
+      <button type="button" id="bk">${ic('download')}<span class="grow"><b>Sauvegarde complète</b><small>Fichier JSON de toutes vos données</small></span>${ic('chevron')}</button>
+      ${cloud.enabled ? '' : `<label>${ic('upload')}<span class="grow"><b>Restaurer une sauvegarde</b><small>Remplace les données de cet appareil</small></span>${ic('chevron')}<input type="file" accept="application/json,.json" class="hidden-input" id="rs"></label>`}
+    </div>
+    ${cloud.enabled ? `<div class="section-head"><span>Mon compte</span></div>
+    <div class="menu-list set-list">
+      <button type="button" id="pw">${ic('lock')}<span class="grow"><b>Changer mon mot de passe</b></span>${ic('chevron')}</button>
+      <button type="button" id="logout" class="is-danger">${ic('logout')}<span class="grow"><b>Se déconnecter</b></span></button>
+    </div>` : ''}
+    <div class="section-head"><span>Zone sensible</span></div>
+    <div class="menu-list set-list">
+      <button type="button" id="reset" class="is-danger">${ic('trash')}<span class="grow"><b>Effacer tous les audits</b><small>Action définitive, demande une confirmation</small></span></button>
+    </div>
+    <p class="muted small set-foot">${cloud.enabled ? 'Données envoyées automatiquement au serveur HSE' : 'Données stockées uniquement sur cet appareil'}${est ? ' · ' + est : ''}${cloud.enabled ? '' : ` · stockage ${persisted ? 'persistant' : 'non garanti — faites des sauvegardes régulières'}`}.<br>
     Version ${APP_VERSION} · fonctionne hors ligne.</p>`;
   drawSync();
   $('#sync-now')?.addEventListener('click', () => cloud.sync());
@@ -5770,11 +5782,16 @@ async function vMember(id) {
     </div>
     ${p.id === cloud.uid() ? '<div class="card small">C’est votre compte : vos droits d’administrateur ne peuvent pas être modifiés ici.</div>' : `
     <div class="card">${(state._tpl = (await db.getMeta('roleTemplates')) || [], accessForm(state, projects))}</div>
-    <p class="muted small" style="text-align:center">Enregistrement automatique · effet à la prochaine ouverture de l’app</p>
-    ${p.role === 'admin' ? '' : `<button class="btn block" id="m-pw" style="margin-bottom:10px">${ic('lock')} Mot de passe oublié → en créer un provisoire</button>`}
-    <button class="btn block ${p.active ? 'danger' : 'primary'}" id="m-act">${p.active ? 'Bloquer l’accès' : 'Réactiver l’accès'}</button>
-    <p class="muted small" style="margin:6px 2px 0">${p.active ? 'Bloquer : la personne est déconnectée de tous ses appareils et ne peut plus se connecter. Ses fiches restent dans l’app.' : 'Compte bloqué : connexion impossible.'}</p>
-    <button class="btn block link" id="m-del" style="margin-top:10px;color:#C62828">Supprimer définitivement le compte (RGPD)</button>`}`;
+    <p class="muted small" style="text-align:center;margin:8px 0 4px">${ic('check', 14)} Enregistré automatiquement · effet à la prochaine ouverture de l’app</p>
+    <div class="section-head"><span>Accès au compte</span></div>
+    <div class="menu-list set-list">
+      ${p.role === 'admin' ? '' : `<button type="button" id="m-pw">${ic('lock')}<span class="grow"><b>Mot de passe provisoire</b><small>Si la personne a oublié le sien</small></span>${ic('chevron')}</button>`}
+      <button type="button" id="m-act" class="${p.active ? 'is-danger' : ''}">${ic(p.active ? 'lock' : 'check')}<span class="grow"><b>${p.active ? 'Bloquer l’accès' : 'Réactiver l’accès'}</b><small>${p.active ? 'Déconnectée de tous ses appareils, plus aucune connexion possible. Ses fiches restent.' : 'Compte bloqué : connexion impossible pour le moment.'}</small></span></button>
+    </div>
+    <div class="section-head"><span>Zone sensible</span></div>
+    <div class="menu-list set-list">
+      <button type="button" id="m-del" class="is-danger">${ic('trash')}<span class="grow"><b>Supprimer définitivement le compte</b><small>Droit à l’effacement (RGPD) · ses fiches HSE sont conservées</small></span></button>
+    </div>`}`;
   const saveJob = debounce(async () => {
     try { await cloud.setAccess(id, { job: state.job, company: state.company, ...(p.role !== 'admin' && p.id !== cloud.uid() ? { perms: state.perms } : {}) }); await cloud.refreshDirectory().catch(() => {}); toast('Fonction et droits mis à jour'); } catch (e) { toast(e.message, 4000); }
   }, 700);
@@ -6196,14 +6213,18 @@ function routePerm(path) {
   return P.find(([re]) => re.test(path))?.[1] || null;
 }
 function readOnlyView(root, detail) {
-  root.querySelectorAll('.mod-new, #q-new, [data-here], #thumb-new').forEach(b => b.remove());
+  const strip = () => {
+    root.querySelectorAll('.mod-new, #q-new, [data-here]').forEach(b => b.remove());
+    if (!detail) return;
+    root.querySelectorAll('input, textarea, select').forEach(el => { if (!el.closest('.lt-bar') && !el.disabled) el.disabled = true; });
+    root.querySelectorAll('label.btn, .flow-btns, .mic-btn, .ph-add, [data-del], .danger').forEach(el => el.remove());
+    root.querySelectorAll('button:not(:disabled)').forEach(b => { if (!b.closest('.inc-tabs, .seg-tabs, .tabs, [role="tablist"]') && !b.matches('[data-photo], [aria-label*="PDF"], [data-tab], .tab, [data-pdf], [data-x]')) b.disabled = true; });
+  };
   document.getElementById('thumb-new')?.classList.remove('on');
-  if (!detail) return;
-  root.insertAdjacentHTML('afterbegin', `<div class="ro-banner">${ic('eye', 16)} Lecture seule — vous pouvez consulter cette fiche sans la modifier.</div>`);
-  root.querySelectorAll('input, textarea, select').forEach(el => { if (!el.closest('.lt-bar')) el.disabled = true; });
-  root.querySelectorAll('label.btn, .flow-btns, .mic-btn, .ph-add, [data-del], .danger').forEach(el => el.remove());
-  root.querySelectorAll('button').forEach(b => { if (!b.closest('.inc-tabs, .seg-tabs, .tabs, [role="tablist"]') && !b.matches('[data-photo], [aria-label*="PDF"], [data-tab], .tab, [data-pdf], [data-x]')) b.disabled = true; });
-  root.classList.add('ro');
+  if (detail) { root.insertAdjacentHTML('afterbegin', `<div class="ro-banner">${ic('eye', 16)} Lecture seule — vous pouvez consulter cette fiche sans la modifier.</div>`); root.classList.add('ro'); }
+  strip();
+  // les onglets redessinent leur contenu : on remet la lecture seule à chaque changement
+  let t; const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(strip, 0); }); mo.observe(root, { childList: true, subtree: true }); onCleanup(() => mo.disconnect());
 }
 window.addEventListener('hashchange', render);
 // app mise en arrière-plan : on écrit immédiatement les saisies en attente
@@ -6345,6 +6366,8 @@ async function startApp() {
   // v4.43 : dictée vocale dans les champs texte (pratique avec des gants) ; sans reconnaissance vocale, le micro du clavier reste disponible
   (() => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return;
+    // iPhone / iPad : la reconnaissance vocale web reste bloquée dans l'app installée → on laisse le micro du clavier, qui marche très bien
+    if (/iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return;
     let rec = null, cur = null;
     const stop = () => { try { rec?.stop(); } catch { /* déjà arrêtée */ } };
     const enhance = () => document.querySelectorAll('#view textarea:not([data-mic]):not([readonly]):not([disabled])').forEach(ta => {
@@ -6358,7 +6381,9 @@ async function startApp() {
           ta.value = (ta.value ? ta.value.replace(/\s*$/, ' ') : '') + t.charAt(0).toUpperCase() + t.slice(1); ta.dispatchEvent(new Event('input', { bubbles: true })); ta.dispatchEvent(new Event('change', { bubbles: true })); };
         rec.onerror = e => { if (e.error === 'not-allowed') toast('Autorisez le micro dans les réglages du téléphone'); else if (e.error !== 'aborted' && e.error !== 'no-speech') toast('Dictée interrompue'); };
         rec.onend = () => { b.classList.remove('on'); b.setAttribute('aria-label', 'Dicter le texte'); if (cur === b) { cur = null; rec = null; } };
-        try { rec.start(); toast('Parlez… touchez le micro pour arrêter'); } catch { b.classList.remove('on'); cur = null; }
+        let heard = false; const wd = setTimeout(() => { if (!heard && cur === b) { stop(); toast('Dictée indisponible ici : utilisez le micro du clavier'); } }, 9000);
+        rec.addEventListener('result', () => { heard = true; }); rec.addEventListener('end', () => clearTimeout(wd));
+        try { rec.start(); toast('Parlez… touchez le micro pour arrêter'); } catch { clearTimeout(wd); b.classList.remove('on'); cur = null; }
       });
     });
     let t; new MutationObserver(() => { clearTimeout(t); t = setTimeout(enhance, 80); }).observe(document.body, { childList: true, subtree: true });
