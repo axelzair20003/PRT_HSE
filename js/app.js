@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.48.0';
+export const APP_VERSION = '4.49.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -606,10 +606,10 @@ async function resumeCard(subs) {
 /** Modules façon Oasis : « Que voulez-vous enregistrer ? » (ready = disponible aujourd'hui) */
 const MODULES = [
   // une tuile ouvre directement la page du module (sélectionnée dans le menu de gauche sur PC), avec son bouton « nouveau »
-  { k: 'observation', label: 'Observation', icon: 'eye', c: '#1565C0', href: '#/observations' },
+  { k: 'observation', label: 'Observation', icon: 'eye', c: '#1565C0', href: '#/observations', perm: 'obs' },
   { k: 'inspection', label: 'Inspection', icon: 'clipboard', c: '#0B2D5B', href: '#/audits' },
   { k: 'incident', label: 'Incident', icon: 'siren', c: '#C62828', href: '#/incidents' , perm: 'incident' },
-  { k: 'action', label: 'Action', icon: 'action', c: '#2E7D32', href: '#/actions' },
+  { k: 'action', label: 'Action', icon: 'action', c: '#2E7D32', href: '#/actions', perm: 'actions' },
   { k: 'communication', label: 'Communication', icon: 'megaphone', c: '#6A1B9A', href: '#/events' , perm: 'event' },
   { k: 'subs', ill: 'subs', label: 'Sous-traitants', icon: 'users', c: '#00695C', href: '#/subs' },
   { k: 'permit', label: 'Permis', icon: 'permit', c: '#B45309', href: '#/permits' , perm: 'permit' },
@@ -5509,9 +5509,8 @@ const PERM_HINTS = {
 };
 const permSummary = p => {
   if (p.role === 'admin') return 'Administrateur · accès complet';
-  const on = Object.keys(cloud.PERMS).filter(k => cloud.OPT_IN.includes(k) ? p.perms?.[k] === true : p.perms?.[k] !== false);
-  const L = { audit: 'Audits', details: 'Détail', export: 'Export', actions: 'Actions', team: 'Aperçu équipe', teamActions: 'Actions des autres' };
-  return on.length === Object.keys(cloud.PERMS).length ? 'Tous les droits' : on.length ? on.map(k => L[k]).join(' · ') : 'Lecture seule';
+  const parts = ACC_MODS.map(m => { const v = accLv(p.perms, m.k); return v === 'false' ? '' : `${m.l.split(' ')[0]} ${v === 'view' ? '(voir)' : v === 'all' ? '(tout)' : ''}`.trim(); }).filter(Boolean);
+  return parts.length ? parts.join(' · ') : 'Aucun module';
 };
 const projSummary = (ids, projects) => !ids || !ids.length ? 'Tous les projets' : ids.map(id => projects.find(p => p.id === id)?.name || '?').join(', ');
 const inviteLink = (email, name, code) => `${location.origin}${location.pathname}#/join?e=${encodeURIComponent(email)}&n=${encodeURIComponent(name || '')}${code ? '&c=' + encodeURIComponent(code) : ''}`;
@@ -5560,7 +5559,7 @@ function bindJobForm(state, onChange) {
   $('#a-job').onchange = e => {
     state.job = e.target.value;
     const pre = cloud.JOB_PERMS[state.job];
-    if (pre) { state.perms = { ...state.perms, ...pre }; document.querySelectorAll('[data-perm]').forEach(i => { i.checked = !!state.perms[i.dataset.perm]; }); toast('Droits proposés pour cette fonction'); }
+    if (pre) { state.perms = { ...state.perms, ...pre }; redrawAccessMatrix(state); toast('Droits proposés pour cette fonction'); }
     onChange();
   };
   $('#a-comp').oninput = e => { state.company = e.target.value; onChange(); };
@@ -5569,6 +5568,66 @@ async function companyNames() {
   const [{ allSubs }, dir] = await Promise.all([maps(), cloud.directory().catch(() => ({}))]);
   return ['JDN-Besix', ...allSubs.map(x => x.name), ...Object.values(dir).map(p => p.company)];
 }
+// ---- v4.49 : droits par module (Aucun · Voir · Créer · Tout) + modèles + aperçu ----
+const ACC_MODS = [
+  { k: 'obs', l: 'Observations', icon: 'eye', c: '#1565C0' },
+  { k: 'audit', l: 'Audits PRT', icon: 'clipboard', c: '#0B2D5B' },
+  { k: 'actions', l: 'Actions', icon: 'check', c: '#2E7D32' },
+  { k: 'incident', l: 'Incidents', icon: 'siren', c: '#C62828' },
+  { k: 'permit', l: 'Permis et RAMS', icon: 'permit', c: '#B45309' },
+  { k: 'event', l: 'Communication', icon: 'megaphone', c: '#6A1B9A', shared: true },
+  { k: 'registers', l: 'Équipements et produits dangereux', icon: 'extinguisher', c: '#AD1457', shared: true },
+];
+const ACC_LV = [['false', 'Aucun'], ['view', 'Voir'], ['true', 'Créer'], ['all', 'Tout']];
+const ACC_OPTS = [['export', 'Générer les rapports PDF et Excel'], ['details', 'Voir le détail et les photos de ses audits'], ['team', 'Aperçu des audits des autres (score, date, zone)'], ['teamActions', 'Actions ouvertes des autres sur ses entreprises']];
+const accLv = (perms, k) => { const v = perms?.[k]; return v === false ? 'false' : v === 'view' ? 'view' : v === 'all' ? 'all' : 'true'; };
+const accVal = v => v === 'false' ? false : v === 'true' ? true : v;
+function accessPreview(perms) {
+  const lines = ACC_MODS.map(m => { const v = accLv(perms, m.k);
+    const t = v === 'false' ? null : m.shared ? (v === 'view' ? 'consulte' : 'consulte et met à jour') : { view: 'voit tout, sans rien créer', true: 'crée et suit les siens', all: 'crée et voit tout le chantier' }[v];
+    return t ? `<li><b>${esc(m.l)}</b> : ${t}</li>` : ''; }).join('');
+  const no = ACC_MODS.filter(m => accLv(perms, m.k) === 'false').map(m => m.l);
+  const opt = ACC_OPTS.filter(([k]) => cloud.OPT_IN.includes(k) ? perms?.[k] === true : perms?.[k] !== false).map(([, l]) => l.toLowerCase());
+  return `<div class="acc-prev"><b>${ic('eye', 16)} Ce que la personne aura</b><ul>${lines || '<li>Aucun module : elle ne verra que l’accueil et ses réglages.</li>'}</ul>
+    ${no.length ? `<p class="small muted">N’apparaît pas : ${no.map(esc).join(', ')}.</p>` : ''}${opt.length ? `<p class="small muted">Options : ${opt.map(esc).join(' · ')}.</p>` : ''}</div>`;
+}
+function accessMatrix(state) {
+  const tpl = state._tpl || [];
+  return `<div class="acc-head"><label class="f" style="margin:0">Droits</label>
+      <select class="in acc-tpl" id="a-tpl" aria-label="Appliquer un modèle"><option value="">Appliquer un modèle…</option>${tpl.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('')}</select></div>
+    <div class="acc-grid" id="a-grid">${ACC_MODS.map(m => { const v = accLv(state.perms, m.k); return `<div class="acc-row">
+        <span class="acc-l"><span class="ib-dot" style="--c:${m.c}">${ic(m.icon, 16)}</span>${esc(m.l)}</span>
+        <span class="seg acc-seg" role="radiogroup" aria-label="${esc(m.l)}">${ACC_LV.filter(([k]) => !(m.shared && k === 'all')).map(([k, l]) => `<button type="button" role="radio" aria-checked="${v === k || (m.shared && k === 'true' && v === 'all')}" class="${v === k || (m.shared && k === 'true' && v === 'all') ? 'on' : ''}" data-acc="${m.k}" data-lv="${k}">${m.shared && k === 'true' ? 'Modifier' : l}</button>`).join('')}</span></div>`; }).join('')}</div>
+    <p class="small muted acc-leg"><b>Voir</b> : consulte tout le chantier sans rien créer · <b>Créer</b> : crée et suit ses propres fiches · <b>Tout</b> : crée et voit tout le chantier</p>
+    <div class="perm-list">${ACC_OPTS.map(([k, l]) => `<label class="perm-row"><span class="grow"><b>${esc(l)}</b></span><input type="checkbox" class="switch" data-opt="${k}" ${(cloud.OPT_IN.includes(k) ? state.perms?.[k] === true : state.perms?.[k] !== false) ? 'checked' : ''}></label>`).join('')}</div>
+    <div id="a-prev">${accessPreview(state.perms)}</div>
+    <button type="button" class="btn block" id="a-savetpl" style="margin-top:8px">${ic('plus', 18)} Enregistrer comme modèle</button>`;
+}
+function redrawAccessMatrix(state) {
+  const box = document.querySelector('#a-grid')?.parentElement; if (!box) return;
+  const keep = state._onChange;
+  const html = accessMatrix(state), tmp = document.createElement('div'); tmp.innerHTML = html;
+  ['.acc-head', '#a-grid', '.perm-list', '#a-prev'].forEach(sel => { const a = box.querySelector(sel), b = tmp.querySelector(sel); if (a && b) a.replaceWith(b); });
+  bindAccessMatrix(state, keep);
+}
+function bindAccessMatrix(state, onChange) {
+  state._onChange = onChange;
+  const prev = () => { const p = $('#a-prev'); if (p) p.innerHTML = accessPreview(state.perms); onChange(); };
+  $('#a-grid').onclick = e => { const b = e.target.closest('[data-acc]'); if (!b) return; state.perms = { ...state.perms, [b.dataset.acc]: accVal(b.dataset.lv) };
+    b.parentElement.querySelectorAll('button').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); }); prev(); };
+  view.querySelectorAll('[data-opt]').forEach(i => i.onchange = () => { state.perms = { ...state.perms, [i.dataset.opt]: i.checked }; prev(); });
+  $('#a-tpl').onchange = e => { const t = (state._tpl || [])[+e.target.value]; if (!t) return; state.perms = { ...state.perms, ...t.perms }; redrawAccessMatrix(state); onChange(); toast(`Modèle « ${t.name} » appliqué`); };
+  $('#a-savetpl').onclick = () => openSheet(`<h3>Nouveau modèle de droits</h3><label class="f" for="tpl-n">Nom du modèle</label><input class="in" id="tpl-n" placeholder="ex. Sous-traitant, Client, Chef d’équipe…" autocomplete="off">
+    <div style="display:grid;gap:10px;margin-top:14px"><button class="btn primary block" id="tpl-ok">Enregistrer</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+    el.querySelector('#tpl-ok').onclick = async () => {
+      const name = el.querySelector('#tpl-n').value.trim(); if (!name) return el.querySelector('#tpl-n').focus();
+      const perms = Object.fromEntries([...ACC_MODS.map(m => m.k), ...ACC_OPTS.map(([k]) => k)].map(k => [k, state.perms?.[k] ?? (cloud.OPT_IN.includes(k) ? false : true)]));
+      const list = [...(state._tpl || []).filter(t => t.name.toLowerCase() !== name.toLowerCase()), { name, perms }].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+      try { if (cloud.enabled) await cloud.putRoleTemplates(list); else await db.setMeta('roleTemplates', list); state._tpl = list; close(); redrawAccessMatrix(state); toast(`Modèle « ${name} » enregistré`); } catch (x) { toast(x.message, 4000); }
+    };
+    setTimeout(() => el.querySelector('#tpl-n').focus(), 60);
+  });
+}
 function accessForm(state, projects) {
   return `
     <label class="f">Rôle</label>
@@ -5576,10 +5635,7 @@ function accessForm(state, projects) {
       <button type="button" data-role="inspector" class="${state.role !== 'admin' ? 'on' : ''}">Utilisateur<small>droits selon sa fonction</small></button>
       <button type="button" data-role="admin" class="${state.role === 'admin' ? 'on' : ''}">Administrateur<small>voit tout, gère l’équipe</small></button></div>
     <div id="a-hse" ${state.role === 'admin' ? 'hidden' : ''}>
-      <label class="f">Droits</label>
-      <div class="perm-list">${Object.entries(cloud.PERMS).map(([k, l]) => `
-        <label class="perm-row"><span class="grow"><b>${l}</b><small>${PERM_HINTS[k]}</small></span>
-          <input type="checkbox" class="switch" data-perm="${k}" ${(cloud.OPT_IN.includes(k) ? state.perms?.[k] === true : state.perms?.[k] !== false) ? 'checked' : ''}></label>`).join('')}</div>
+      ${accessMatrix(state)}
       <label class="f">Projets autorisés</label>
       <div class="perm-list">
         <label class="perm-row"><span class="grow"><b>Tous les projets</b><small>y compris les futurs projets</small></span>
@@ -5590,7 +5646,7 @@ function accessForm(state, projects) {
 }
 function bindAccessForm(state, onChange) {
   $('#a-role').onclick = e => { const b = e.target.closest('[data-role]'); if (!b) return; state.role = b.dataset.role; $('#a-role').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); $('#a-hse').hidden = state.role === 'admin'; onChange(); };
-  view.querySelectorAll('[data-perm]').forEach(i => i.onchange = () => { state.perms = { ...state.perms, [i.dataset.perm]: i.checked }; onChange(); });
+  bindAccessMatrix(state, onChange);
   $('#a-all').onchange = e => { $('#a-projs').hidden = e.target.checked; if (e.target.checked) state.projects = null; else state.projects = PROJECT ? [PROJECT.id] : []; view.querySelectorAll('[data-proj]').forEach(b => b.classList.toggle('on', (state.projects || []).includes(b.dataset.proj))); onChange(); };
   $('#a-projs').onclick = e => { const b = e.target.closest('[data-proj]'); if (!b) return; const id = b.dataset.proj; const cur = new Set(state.projects || []); cur.has(id) ? cur.delete(id) : cur.add(id); state.projects = [...cur]; b.classList.toggle('on', cur.has(id)); onChange(); };
 }
@@ -5673,7 +5729,7 @@ async function vInvite() {
     <div class="card">${jobForm(state, await companyNames())}
       <label class="f">Supérieur direct (N+1)</label>
       <div class="who-box" style="margin-top:0" id="i-mgr-box"></div></div>
-    <div class="card">${accessForm(state, projects)}</div>
+    <div class="card">${(state._tpl = (await db.getMeta('roleTemplates')) || [], accessForm(state, projects))}</div>
     <button class="btn primary big" id="t-go">${ic('share')} Créer l’invitation et envoyer le lien</button>`;
   bindAccessForm(state, () => {}); bindJobForm(state, () => {});
   const drawMgr = () => { $('#i-mgr-box').innerHTML = `<button type="button" class="who-row" id="i-mgr"><span class="p-av ${state.manager ? '' : 'none'}">${state.manager ? initialsOf(personFull(state.manager)) : ic('user', 18)}</span>
@@ -5713,10 +5769,11 @@ async function vMember(id) {
       <p class="muted small" style="margin:8px 2px 0">Peuvent vérifier ou approuver le travail de ${esc((p.name || p.email).split(' ')[0])} : son N+1 et les fonctions plus hautes. <a href="#/levels">Hiérarchie d’approbation</a></p>
     </div>
     ${p.id === cloud.uid() ? '<div class="card small">C’est votre compte : vos droits d’administrateur ne peuvent pas être modifiés ici.</div>' : `
-    <div class="card">${accessForm(state, projects)}</div>
+    <div class="card">${(state._tpl = (await db.getMeta('roleTemplates')) || [], accessForm(state, projects))}</div>
     <p class="muted small" style="text-align:center">Enregistrement automatique · effet à la prochaine ouverture de l’app</p>
     ${p.role === 'admin' ? '' : `<button class="btn block" id="m-pw" style="margin-bottom:10px">${ic('lock')} Mot de passe oublié → en créer un provisoire</button>`}
     <button class="btn block ${p.active ? 'danger' : 'primary'}" id="m-act">${p.active ? 'Bloquer l’accès' : 'Réactiver l’accès'}</button>
+    <p class="muted small" style="margin:6px 2px 0">${p.active ? 'Bloquer : la personne est déconnectée de tous ses appareils et ne peut plus se connecter. Ses fiches restent dans l’app.' : 'Compte bloqué : connexion impossible.'}</p>
     <button class="btn block link" id="m-del" style="margin-top:10px;color:#C62828">Supprimer définitivement le compte (RGPD)</button>`}`;
   const saveJob = debounce(async () => {
     try { await cloud.setAccess(id, { job: state.job, company: state.company, ...(p.role !== 'admin' && p.id !== cloud.uid() ? { perms: state.perms } : {}) }); await cloud.refreshDirectory().catch(() => {}); toast('Fonction et droits mis à jour'); } catch (e) { toast(e.message, 4000); }
@@ -5752,7 +5809,7 @@ async function vMember(id) {
     try { await cloud.deleteUser(id); toast('Compte supprimé'); location.hash = '#/team'; } catch (e) { toast('Suppression impossible : ' + e.message, 5000); }
   });
   $('#m-act').onclick = async () => {
-    if (p.active && !await confirmBox('Bloquer cet accès ?', 'La personne ne pourra plus envoyer ni consulter de données. Ses audits restent visibles pour vous.', 'Bloquer')) return;
+    if (p.active && !await confirmBox('Bloquer cet accès ?', 'Elle est déconnectée tout de suite de tous ses appareils et ne pourra plus se connecter. Ses fiches restent dans l’app. Vous pourrez la réactiver à tout moment.', 'Bloquer')) return;
     try { await cloud.setActive(id, !p.active); render(); } catch (e) { toast(e.message, 4000); }
   };
 }
@@ -6118,8 +6175,10 @@ async function render() {
     document.querySelectorAll('#tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
     lateBadge();
     try {
-      const args = m.slice(1);
+      const args = m.slice(1), perm = routePerm(path), lvl = perm ? cloud.level(perm) : 'all';
+      if (lvl === 'false') { setTop({ title: 'Accès non autorisé', back: '#/' }); fresh.innerHTML = `<div class="card empty-state">${ic('lock', 32)}<b>Ce module n’est pas ouvert pour votre compte</b><span class="small">Demandez l’accès à un administrateur.</span></div>`; lastPath = path; window.scrollTo(0, 0); return; }
       await (args.length ? fn(...args, q) : fn(q));
+      if (seq === renderSeq && lvl === 'view') readOnlyView(fresh, args.length > 0);
       if (seq === renderSeq && fresh.querySelector('[list="hse-list"]')) fillHseList();
       if (seq === renderSeq && path !== lastPath && !matchMedia('(prefers-reduced-motion: reduce)').matches) fresh.animate?.([{ opacity: 0.35 }, { opacity: 1 }], { duration: 170, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
       lastPath = path;
@@ -6130,6 +6189,22 @@ async function render() {
   vNotFound();
 }
 
+// v4.49 : module en « Voir » → pas de bouton de création, fiches en lecture seule (le serveur refuse de toute façon l'écriture)
+function routePerm(path) {
+  const P = [[/^\/(observations|obs\/)/, 'obs'], [/^\/(audits|insp\/)/, 'audit'], [/^\/(actions|action\/)/, 'actions'], [/^\/(incidents|incident\/)/, 'incident'],
+    [/^\/(permits|permit\/|rams)/, 'permit'], [/^\/(events|event\/)/, 'event'], [/^\/(equipment|equip\/|chemicals|chem\/|scan)/, 'registers']];
+  return P.find(([re]) => re.test(path))?.[1] || null;
+}
+function readOnlyView(root, detail) {
+  root.querySelectorAll('.mod-new, #q-new, [data-here], #thumb-new').forEach(b => b.remove());
+  document.getElementById('thumb-new')?.classList.remove('on');
+  if (!detail) return;
+  root.insertAdjacentHTML('afterbegin', `<div class="ro-banner">${ic('eye', 16)} Lecture seule — vous pouvez consulter cette fiche sans la modifier.</div>`);
+  root.querySelectorAll('input, textarea, select').forEach(el => { if (!el.closest('.lt-bar')) el.disabled = true; });
+  root.querySelectorAll('label.btn, .flow-btns, .mic-btn, .ph-add, [data-del], .danger').forEach(el => el.remove());
+  root.querySelectorAll('button').forEach(b => { if (!b.closest('.inc-tabs, .seg-tabs, .tabs, [role="tablist"]') && !b.matches('[data-photo], [aria-label*="PDF"], [data-tab], .tab, [data-pdf], [data-x]')) b.disabled = true; });
+  root.classList.add('ro');
+}
 window.addEventListener('hashchange', render);
 // app mise en arrière-plan : on écrit immédiatement les saisies en attente
 document.addEventListener('visibilitychange', () => { if (document.hidden) [...pendingSaves].forEach(d => d.flush()); });

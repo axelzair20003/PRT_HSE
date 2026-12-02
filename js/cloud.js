@@ -247,6 +247,7 @@ async function pull() {
     if (error) throw error;
     const pendingSet = new Set((await db.outboxAll()).map(o => o.store + '|' + o.recordId));
     for (const row of data) {
+      if (row.kind === 'catalog' && row.id === 'catalog-roles') { await db.setMeta('roleTemplates', row.data?.list || []); since = row.updated_at; continue; }
       if (row.kind === 'catalog') { await db.setMeta('catalog', row.data); await db.setMeta('catalogSynced', row.data?.importedAt || ''); since = row.updated_at; continue; }
       if (row.kind === 'summary') {
         if (!isAdmin() && row.owner !== uid()) { team[row.data.id] = { ...row.data, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at }; }
@@ -314,6 +315,10 @@ export async function removeInvite(email) {
   if (error) throw friendly(error);
 }
 export async function setActive(id, active) {
+  // v4.49 : blocage complet côté serveur (connexion refusée, sessions ouvertes coupées) ; repli sur l'ancien réglage si la fonction n'existe pas
+  const r = await sb.rpc('admin_set_access', { target: id, allowed: !!active });
+  if (!r.error) return;
+  if (!/admin_set_access|function/i.test(r.error.message)) throw r.error;
   const { error } = await sb.from('profiles').update({ active }).eq('id', id);
   if (error) throw friendly(error);
 }
@@ -357,23 +362,31 @@ export const PERMS = {
   permit: 'Demander des permis et des RAMS',
   event: 'Communication',
   registers: 'Équipements et produits dangereux',
+  obs: 'Observations',
 };
+/** v4.49 : niveau d'accès d'un module — 'false' aucun · 'view' voir tout (lecture) · 'true' créer (voit les siens) · 'all' créer + voir tout */
+export const level = p => {
+  if (!enabled || isAdmin()) return 'all';
+  const v = profile?.perms?.[p];
+  return v === false ? 'false' : v === 'view' ? 'view' : v === 'all' ? 'all' : 'true';
+};
+export const canEdit = p => ['true', 'all'].includes(level(p));
 /** droits proposés selon la fonction (l'admin peut toujours les ajuster) */
 export const JOB_PERMS = {
-  sub:        { audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: false },
-  other:      { audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: false },
-  site:       { audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: true, event: true, registers: true },
-  hse:        { audit: true, details: true, export: true, actions: true, team: true, teamActions: true, incident: true, permit: true, event: true, registers: true },
-  hsem:       { audit: true, details: true, export: true, actions: true, team: true, teamActions: true, incident: true, permit: true, event: true, registers: true },
-  cm:         { audit: false, details: false, export: true, actions: true, team: true, teamActions: true, incident: true, permit: true, event: true, registers: true },
-  pm:         { audit: false, details: false, export: true, actions: true, team: true, teamActions: true, incident: true, permit: true, event: true, registers: true },
-  client_cm:  { audit: false, details: false, export: true, actions: true, team: true, teamActions: true, incident: true, permit: true, event: true, registers: true },
-  client_hse: { audit: true, details: true, export: true, actions: true, team: true, teamActions: true, incident: true, permit: true, event: true, registers: true },
+  sub:        { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: false },
+  other:      { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: false },
+  site:       { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: true, event: true, registers: true },
+  hse:        { obs: 'all', audit: 'all', details: true, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true },
+  hsem:       { obs: 'all', audit: 'all', details: true, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true },
+  cm:         { obs: 'all', audit: 'view', details: false, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true },
+  pm:         { obs: 'all', audit: 'view', details: false, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true },
+  client_cm:  { obs: 'view', audit: 'view', details: false, export: true, actions: 'view', team: true, teamActions: true, incident: 'view', permit: 'view', event: 'view', registers: 'view' },
+  client_hse: { obs: 'all', audit: 'all', details: true, export: true, actions: 'all', team: true, teamActions: true, incident: 'view', permit: 'view', event: true, registers: true },
 };
 /** droits à activer explicitement (décochés par défaut) */
 export const OPT_IN = ['team', 'teamActions'];
 /** Droit accordé ? (mode local ou admin : tout est permis) */
-export const can = p => OPT_IN.includes(p) ? enabled && !isAdmin() && profile?.perms?.[p] === true : (!enabled || isAdmin() || profile?.perms?.[p] !== false);
+export const can = p => OPT_IN.includes(p) ? enabled && !isAdmin() && profile?.perms?.[p] === true : level(p) !== 'false';
 /** Projet accessible ? (null = tous les projets) */
 export const canProject = id => !enabled || isAdmin() || !Array.isArray(profile?.projects) || profile.projects.includes(id);
 
@@ -408,6 +421,12 @@ export async function pushDisable() {
 }
 
 /** Bibliothèque de produits (CSV Oasis) : un seul document, écrit par un admin, lu par tous */
+/** v4.49 : modèles de droits (« Sous-traitant », « Client »…) partagés entre admins */
+export async function putRoleTemplates(list) {
+  const { error } = await sb.from('docs').upsert({ id: 'catalog-roles', kind: 'catalog', owner: uid(), project: null, data: { list, updatedAt: new Date().toISOString() }, deleted: false });
+  if (error) throw error;
+  await db.setMeta('roleTemplates', list);
+}
 export async function putCatalog(data) {
   const { error } = await sb.from('docs').upsert({ id: 'catalog-products', kind: 'catalog', owner: uid(), project: null, data, deleted: false });
   if (error) throw error;
