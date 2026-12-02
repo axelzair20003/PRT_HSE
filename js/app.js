@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.50.1';
+export const APP_VERSION = '4.51.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -2443,6 +2443,24 @@ async function vAction(id) {
   }
 }
 
+// v4.51 : champs obligatoires manquants → encadrés en rouge avec un message, et l'écran descend jusqu'au premier
+function flagRequired(root = view) {
+  root.querySelectorAll('.is-missing').forEach(el => el.classList.remove('is-missing')); root.querySelectorAll('.miss-msg').forEach(el => el.remove());
+  let first = null;
+  root.querySelectorAll('label.f').forEach(lb => {
+    if (!lb.querySelector('.req')) return;
+    let el = lb.nextElementSibling; while (el && !el.matches('input, select, textarea, .chips-wrap, .seg, .who-box, .pchips, .inc-types')) { if (el.matches('label.f')) { el = null; break; } el = el.nextElementSibling; }
+    if (!el) return;
+    const empty = el.matches('input, select, textarea') ? !String(el.value || '').trim() : !el.querySelector('.on, [aria-checked="true"], .who-row .p-av:not(.none)');
+    if (!empty) return;
+    el.classList.add('is-missing'); el.insertAdjacentHTML('afterend', '<p class="miss-msg">À compléter</p>');
+    const clear = () => { el.classList.remove('is-missing'); el.nextElementSibling?.classList.contains('miss-msg') && el.nextElementSibling.remove(); };
+    el.addEventListener('input', clear, { once: true }); el.addEventListener('change', clear, { once: true }); el.addEventListener('click', clear, { once: true });
+    first ||= el;
+  });
+  first?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+  return !!first;
+}
 const themeLabel = ref => { const t = THEMES.find(x => x.ref === ref); return t ? `${parseInt(ref, 10)}. ${THEME_FR[ref] || t.name}` : ''; };
 async function newObservationSheet(at = {}) {
   if (cloud.enabled && !cloud.canEdit('audit')) return createObservation(at); // compte simple : pas de choix PRT, on va droit au but
@@ -2527,13 +2545,14 @@ async function vObs(id) {
     </div>
     <div class="section-head"><span>Constat</span></div>
     <div class="card">
-      <label class="f" style="margin-top:0">Entreprise</label>
-      <select class="in" data-k="subId"><option value="">Aucune · observation générale</option>${subList.filter(s => !s.archived || s.id === o.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === o.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
-      <label class="f">Description</label><textarea class="in" data-k="description" placeholder="Ce que vous avez vu">${esc(o.description)}</textarea>
-      <label class="f">Photos</label>
-      <label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="o-photo" multiple></label>
+      <label class="btn block obs-cam">${ic('camera', 22)} ${(o.photos || []).length ? 'Ajouter une photo' : 'Prendre une photo'}<input type="file" accept="image/*" class="hidden-input" id="o-photo" multiple></label>
       <div class="thumbs" id="o-thumbs"></div>
-      <label class="f">Mesure immédiate prise</label><textarea class="in" data-k="immediate" placeholder="ex. travaux arrêtés, zone balisée, rappel fait au chef d’équipe">${esc(o.immediate)}</textarea>
+      <label class="f">Qu’avez-vous vu ?</label><textarea class="in" data-k="description" placeholder="ex. garde-corps manquant au niveau +2">${esc(o.description)}</textarea>
+      <label class="f">Entreprise concernée <span class="muted small">(si vous la connaissez)</span></label>
+      <select class="in" data-k="subId"><option value="">Aucune · observation générale</option>${subList.filter(s => !s.archived || s.id === o.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === o.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <details class="more" ${o.immediate ? 'open' : ''}><summary>Plus de détails <span class="muted small">(facultatif)</span></summary>
+        <label class="f">Mesure immédiate prise</label><textarea class="in" data-k="immediate" placeholder="ex. travaux arrêtés, zone balisée, rappel fait au chef d’équipe">${esc(o.immediate)}</textarea>
+      </details>
     </div>
     ${theme ? `<div class="section-head"><span>${esc(themeLabel(o.themeRef))}</span><span id="o-tscore">${o.rate ? badge(tScore().pct) : ''}</span></div>
     <div class="card">
@@ -2851,7 +2870,7 @@ async function incGo(i, op) {
   if (op === 'submit') {
     const miss = [!i.title && 'description courte', !i.date && 'date', !i.time && 'heure', !i.what && 'ce qui s’est passé', !i.immediate && 'mesure immédiate', !(i.types || []).length && 'type', !i.severity && 'gravité réelle', i.witnesses === null && 'témoins oui/non',
       teamOn() && !(i.qhse || []).length && 'QHSE responsable', teamOn() && !i.manager && 'responsable'].filter(Boolean);
-    if (miss.length) { toast('À compléter : ' + miss.join(', '), 4500); return; }
+    if (miss.length) { flagRequired(); toast('À compléter : ' + miss.join(', '), 4500); return; }
     i.stage = 'validate'; i.reportedAt = new Date().toISOString(); logStep(i, 'declared'); await db.put('incidents', i);
     toast('Incident déclaré · envoyé pour validation'); render(); return;
   }
@@ -3173,7 +3192,7 @@ async function permitGo(p, op) {
   const T = PERMIT_TYPES[p.type];
   if (op === 'express') { // admin : permis de dernière minute, approuvé sans passer par la boucle (RAMS facultative)
     const miss = [...[{ k: 'holderName', l: 'titulaire' }, { k: 'description', l: 'description' }, { k: 'startDate', l: 'date de début' }].filter(f => isEmpty(p[f.k])).map(f => f.l), !p.zone && 'zone', ...T.f.filter(f => f.req && isEmpty(p.x?.[f.k])).map(f => f.l)].filter(Boolean);
-    if (miss.length) { toast('À compléter : ' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '…' : ''), 4500); return; }
+    if (miss.length) { flagRequired(); toast('À compléter : ' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '…' : ''), 4500); return; }
     if (!await confirmBox('Permis de dernière minute', 'Le permis est approuvé tout de suite à ton nom, sans passer par les 4 étapes. Ce sera indiqué sur le permis.', 'Approuver')) return;
     const now = new Date().toISOString();
     Object.assign(p, { status: 'approved', approver: null, submittedAt: now, approvedAt: now, express: { by: cloud.uid(), at: now }, participants: [...new Set([...(p.participants || []), p.owner, cloud.uid()].filter(Boolean))] });
@@ -3182,7 +3201,7 @@ async function permitGo(p, op) {
   if (op === 'submit') {
     const miss = [...[{ k: 'holderName', l: 'titulaire' }, { k: 'holderEmail', l: 'email du titulaire' }, { k: 'description', l: 'description' }, { k: 'startDate', l: 'date de début' }].filter(f => isEmpty(p[f.k])).map(f => f.l),
       !p.ramsId && 'RAMS approuvée', !p.zone && 'zone', T.maxDays && !p.endDate && 'date de fin', ...T.f.filter(f => f.req && isEmpty(p.x?.[f.k])).map(f => f.l)].filter(Boolean);
-    if (miss.length) { toast('À compléter : ' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '…' : ''), 4500); return; }
+    if (miss.length) { flagRequired(); toast('À compléter : ' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '…' : ''), 4500); return; }
     if (T.maxDays && p.endDate && (new Date(p.endDate) - new Date(p.startDate)) / 864e5 > T.maxDays) { toast(`${T.l} : ${T.maxDays} jours maximum`, 3500); return; }
     if (!teamOn()) { p.status = 'approved'; p.submittedAt = new Date().toISOString(); await db.put('permits', p); render(); return; }
     return stepPicker(0, p.owner || cloud.uid(), async id => { if (!id) return; p.status = 'pending'; p.step = 0; p.approver = id; p.submittedAt = new Date().toISOString(); p.refusal = null; await db.put('permits', p); toast(`Envoyé à ${personFull(id)} pour approbation`); render(); });
