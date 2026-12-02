@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.52.0';
+export const APP_VERSION = '4.52.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -606,7 +606,7 @@ async function resumeCard(subs) {
 /** Modules façon Oasis : « Que voulez-vous enregistrer ? » (ready = disponible aujourd'hui) */
 const MODULES = [
   // une tuile ouvre directement la page du module (sélectionnée dans le menu de gauche sur PC), avec son bouton « nouveau »
-  { k: 'observation', label: 'Observation', hint: 'Ce que je vois', icon: 'eye', c: '#1565C0', href: '#/observations', perm: 'obs' },
+  { k: 'observation', label: 'Observation', hint: 'Signaler ce que je vois', icon: 'eye', c: '#1565C0', href: '#/observations', perm: 'obs' },
   { k: 'inspection', label: 'Inspection', hint: 'Audit PRT', icon: 'clipboard', c: '#0B2D5B', href: '#/audits' },
   { k: 'incident', label: 'Incident', hint: 'Accident, presque-accident', icon: 'siren', c: '#C62828', href: '#/incidents' , perm: 'incident' },
   { k: 'action', label: 'Action', hint: 'À corriger', icon: 'action', c: '#2E7D32', href: '#/actions', perm: 'actions' },
@@ -619,8 +619,7 @@ const MODULES = [
 ];
 const modReady = m => !!(m.href || m.run) && (!m.perm || cloud.can(m.perm));
 function registerGrid() {
-  return `${cloud.canEdit('obs') ? `<button type="button" class="signal-cta" id="h-signal"><span class="sc-ic">${ic('camera', 26)}</span><span class="grow"><b>Signaler quelque chose</b><small>Un danger ou une bonne pratique : une photo et deux mots suffisent</small></span>${ic('chevron', 20)}</button>` : ''}
-  <div class="section-head"><span>Que voulez-vous enregistrer ?</span></div>
+  return `<div class="section-head"><span>Que voulez-vous enregistrer ?</span></div>
     <div class="reg-grid">${MODULES.map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
       <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-ic2">${ic(MOD_IC[m.k] || 'file', 22)}</span><span class="reg-txt"><span class="reg-l">${esc(m.label)}</span>${m.hint ? `<span class="reg-h">${esc(m.hint)}</span>` : ''}</span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}
       <a class="reg-tile reg-extra" href="#/metrics"><span class="reg-ic2">${ic('chart', 22)}</span><span class="reg-txt"><span class="reg-l">Metrics HSE</span><span class="reg-h">Heures du mois</span></span></a>
@@ -630,7 +629,7 @@ function registerGrid() {
 // v4.50 : petit guide de démarrage (une seule fois, puis dans Réglages)
 function guideSheet() {
   const steps = [
-    ['home', '#0B2D5B', 'Enregistrer', 'Le premier onglet : touchez une tuile pour signaler, déclarer ou demander. Le gros bouton « Signaler » sert pour tout ce que vous voyez sur le chantier.'],
+    ['home', '#0B2D5B', 'Enregistrer', 'Le premier onglet : touchez une tuile pour signaler, déclarer ou demander. La tuile « Observation » sert à signaler tout ce que vous voyez sur le chantier.'],
     ['check', '#2E7D32', 'À faire', 'Ce qui vous attend : actions à traiter, éléments à vérifier ou à approuver. La pastille rouge indique combien.'],
     ['map', '#AD1457', 'Plan', 'Le chantier vu d’en haut : chaque observation, incident ou équipement y est placé.'],
     ['grid', '#6A1B9A', 'Suivi', 'Toutes les listes : retrouver, filtrer et exporter ce qui a été enregistré.'],

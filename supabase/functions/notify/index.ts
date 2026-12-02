@@ -46,8 +46,10 @@ async function rules(e: any): Promise<Msg[]> {
     if (n.status === 'submitted' && o.status !== 'submitted') out.push({ to: n.validator ? [n.validator] : await admins(e.project), title: 'Metrics HSE à valider', body: `${n.month}/${n.year}`, url: `#/metric/${e.id}`, cat: 'met' });
     if (n.status === 'returned' && o.status !== 'returned') out.push({ to: [e.owner], title: 'Metrics HSE renvoyées', body: n.returned?.note || '', url: `#/metric/${e.id}`, cat: 'met' });
   }
+  // choix du 02/12 : textes neutres (les notifications passent par Apple / Google et s'affichent sur l'écran verrouillé) — le détail est dans l'app
+  const NEUTRE: Record<string, string> = { inc: 'Un incident vous attend dans l’app', perm: 'Un permis ou une RAMS vous attend dans l’app', act: 'Une action vous attend dans l’app', met: 'Des metrics vous attendent dans l’app' };
   // on ne se notifie jamais soi-même
-  return out.map(m => ({ ...m, to: [...new Set(m.to.filter((u: string) => u && u !== e.by))] })).filter(m => m.to.length);
+  return out.map(m => ({ ...m, title: 'Nouvel élément à traiter', body: NEUTRE[m.cat] || 'Touchez pour ouvrir l’app', to: [...new Set(m.to.filter((u: string) => u && u !== e.by))] })).filter(m => m.to.length);
 }
 
 /** rappel du matin : à chaque personne, le nombre de ses actions en retard */
