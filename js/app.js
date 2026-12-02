@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.53.0';
+export const APP_VERSION = '4.53.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1964,7 +1964,7 @@ async function exportPowerBI(opts = {}) {
     entreprise: subs[x.subId]?.name || x.company || '', titulaire: x.holderName || '', zone: x.zone || '', debut: D(x.startDate), heure_debut: x.startTime || '', fin: D(x.endDate), heure_fin: x.endTime || '',
     description: x.description || '', coshh: (x.chems || []).length, rams: x.ramsId || '', refus: x.refusal?.note || '', refuse_par: x.refusal ? personFull(x.refusal.by, '') : '', approuve_le: x.approvedAt ? D(x.approvedAt.slice(0, 10)) : null }));
   const evRows = (admin ? await db.all('events') : await pAll('events')).filter(x => !x.deleted && sel(x)).map(evNorm).map(x => ({ date: D(x.date), heure: x.time || '', statut: x.mode === 'plan' ? 'Planifié' : 'Enregistré', type: EVENT_TYPES[x.type]?.en || x.type, sujet: x.title || '',
-    anime_par: x.presenter || '', duree: x.durationH || '', participants: x.headcount || (x.attendees || []).length || 0, externes: x.externals ?? null, declare_par: x.reportedBy || '', signatures: (x.attendees || []).length, entreprises: (x.subIds || []).map(id => subs[id]?.name).filter(Boolean).join(', '), zone: x.zone || '' }));
+    anime_par: x.presenter || '', duree: x.durationH || '', participants: x.headcount || (x.attendees || []).length || 0, externes: x.externals ?? null, declare_par: x.reportedBy || '', signatures: (x.attendees || []).length, entreprises: (x.subIds || []).map(id => subs[id]?.name).filter(Boolean).join(', '), zone: x.zone || '', certifiante: x.certifying === true ? 'Oui' : x.certifying === false ? 'Non' : '', certificat: x.certName || '', organisme: x.certBody || '', validite: x.certYears || '', valable_jusqu_au: evCertUntil(x) ? D(evCertUntil(x)) : null, invites: (x.invitees || []).length }));
   const meRows = (await pAll('metrics')).filter(x => !x.deleted).map(x => ({ metric_id: metRef(x), annee: +x.year || null, mois: +x.month || null, etape: MET_ST[x.status]?.fr || '', perimetre: x.scope === 'office' ? 'Bureau' : 'Chantier', bureau: x.office || '', pays: x.country || '',
     declare_par: x.reporterName || '', activites: x.active === false ? 'Non' : 'Oui', ...Object.fromEntries(MET_CATS.flatMap(([k]) => [[`heures_${k}`, x.hours?.[k]?.h ?? null], [`personnes_${k}`, x.hours?.[k]?.n ?? null]])), heures_total: metHours(x), revue_mensuelle: x.perfReview === true ? 'Oui' : x.perfReview === false ? 'Non' : '' }));
   if (meRows.length) add(meRows, 'Metrics HSE', { metric_id: 14 });
@@ -3534,6 +3534,9 @@ async function newEvent() {
     });
   });
 }
+// v4.53 : formation certifiante (certificat, organisme, validité)
+const EV_CERT_Y = ['1 an', '2 ans', '3 ans', '4 ans', '5 ans', '10 ans', 'Sans limite'];
+const evCertUntil = ev => { const y = parseInt(ev.certYears, 10); if (!ev.certifying || !y || !ev.date) return ''; const d = new Date(ev.date + 'T12:00:00'); d.setFullYear(d.getFullYear() + y); return d.toISOString().slice(0, 10); };
 // ---- v4.53 : invités d'une formation / réunion, mail groupé, calendrier ----
 const evDurMin = ev => { const d = String(ev.durationH || ''); const m = { '1/4 h': 15, '1/2 h': 30, '3/4 h': 45 }[d]; return m || (parseFloat(d) ? parseFloat(d) * 60 : 60); };
 function evICS(ev, T) {
@@ -3551,7 +3554,7 @@ async function evMail(ev, T) {
   if (!mails.length) return toast('Aucune adresse email parmi les invités : ajoutez-les avec leur email');
   const when = `${ev.date ? dateFR(ev.date) : ''}${ev.time ? ' à ' + ev.time : ''}`;
   const subject = `${T.l} : ${ev.title || ''} — ${when}`;
-  const body = [`Bonjour,`, ``, `Vous êtes invité(e) : ${T.l.toLowerCase()} « ${ev.title || ''} ».`, `Quand : ${when}${ev.durationH ? ' (durée ' + ev.durationH + ')' : ''}`, `Où : ${[PROJECT?.name, ev.zone ? 'zone ' + ev.zone : ''].filter(Boolean).join(' · ')}`, ev.presenter ? `Animateur : ${ev.presenter}` : '', ev.topics ? `\nProgramme :\n${ev.topics}` : '', ``, `Merci de votre présence.`, cloud.enabled ? cloud.myName() : ''].filter(x => x !== '').join('\n');
+  const body = [`Bonjour,`, ``, `Vous êtes invité(e) : ${T.l.toLowerCase()} « ${ev.title || ''} ».`, `Quand : ${when}${ev.durationH ? ' (durée ' + ev.durationH + ')' : ''}`, `Où : ${[PROJECT?.name, ev.zone ? 'zone ' + ev.zone : ''].filter(Boolean).join(' · ')}`, ev.presenter ? `Animateur : ${ev.presenter}` : '', ev.certifying === true ? `Formation certifiante${ev.certName ? ' : ' + ev.certName : ''}${ev.certBody ? ' (' + ev.certBody + ')' : ''}${ev.certYears ? ', valable ' + ev.certYears : ''}` : '', ev.topics ? `\nProgramme :\n${ev.topics}` : '', ``, `Merci de votre présence.`, cloud.enabled ? cloud.myName() : ''].filter(x => x !== '').join('\n');
   const chunks = []; for (let i = 0; i < mails.length; i += 50) chunks.push(mails.slice(i, i + 50));
   const open = c => { location.href = `mailto:?bcc=${encodeURIComponent(c.join(','))}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; };
   if (chunks.length === 1) return open(chunks[0]);
@@ -3585,7 +3588,7 @@ function inviteesHTML(ev, edit) {
   const inv = ev.invitees || [], here = new Set((ev.attendees || []).map(a => (a.name || '').trim().toLowerCase()));
   const present = x => here.has((x.name || '').trim().toLowerCase());
   return `<div class="section-head"><span>Invités</span><span class="muted small">${inv.length ? `${inv.filter(present).length}/${inv.length} présent${inv.length > 1 ? 's' : ''}` : ''}</span></div>
-    <div class="card">${inv.length ? `<div class="iv-list">${inv.map((x, i) => `<div class="pp-row iv-row"><span class="p-av ${present(x) ? 'ok' : ''}">${present(x) ? ic('check', 16) : initialsOf(x.name)}</span><span class="grow"><b>${esc(x.name)}</b><small>${esc([x.company, x.uid ? 'compte dans l’app' : x.email || 'sans email'].filter(Boolean).join(' · '))}</small></span>
+    <div class="card">${inv.length ? `<div class="iv-list">${inv.map((x, i) => `<div class="pp-row iv-row"><span class="p-av ${present(x) ? 'ok' : ''}">${present(x) ? ic('check', 16) : initialsOf(x.name)}</span><span class="grow"><b>${esc(x.name)}</b><small>${esc([x.company, present(x) && evCertUntil(ev) ? 'certifié jusqu’au ' + dateFR(evCertUntil(ev)) : x.uid ? 'compte dans l’app' : x.email || 'sans email'].filter(Boolean).join(' · '))}</small></span>
         ${edit && !present(x) && (ev.askSign === true || ev.mode === 'register') ? `<button type="button" class="btn ghost-sm" data-isign="${i}">Faire signer</button>` : ''}${edit ? `<button type="button" class="icon-btn" data-irm="${i}" aria-label="Retirer ${esc(x.name)}">${ic('x', 18)}</button>` : ''}</div>`).join('')}</div>`
       : `<p class="muted small" style="margin:0 0 8px">Invitez les personnes concernées : elles le verront dans l’app (À traiter) et vous pourrez leur envoyer un mail groupé.</p>`}
       ${edit ? `<div class="iv-btns"><button type="button" class="btn block" id="iv-open">${ic('users', 18)} ${inv.length ? 'Modifier les invités' : 'Inviter des personnes'}</button>
@@ -3612,7 +3615,7 @@ async function vEvent(id) {
   const n = (ev.attendees || []).length;
   view.innerHTML = `
     <div class="card inc-head" style="box-shadow:inset 4px 0 0 ${T.c}, var(--sh-2)">
-      <div class="row wrap" style="gap:8px"><span class="stage-chip" style="--sc:${T.c};--sf:#fff">${esc(T.l)}</span><span class="stage-chip" style="--sc:${ev.mode === 'plan' ? '#F5B400' : '#2E7D32'};--sf:${ev.mode === 'plan' ? '#1A1A1A' : '#fff'}">${ev.mode === 'plan' ? 'Planifié' : 'Enregistré'}</span><span class="grow"></span><span class="muted small">${dateFR(ev.date)}${ev.time ? ' · ' + esc(ev.time) : ''}</span></div>
+      <div class="row wrap" style="gap:8px"><span class="stage-chip" style="--sc:${T.c};--sf:#fff">${esc(T.l)}</span>${ev.certifying === true ? `<span class="stage-chip" style="--sc:#0B7285;--sf:#fff">${ic('shield', 12)} Certifiante</span>` : ''}<span class="stage-chip" style="--sc:${ev.mode === 'plan' ? '#F5B400' : '#2E7D32'};--sf:${ev.mode === 'plan' ? '#1A1A1A' : '#fff'}">${ev.mode === 'plan' ? 'Planifié' : 'Enregistré'}</span><span class="grow"></span><span class="muted small">${dateFR(ev.date)}${ev.time ? ' · ' + esc(ev.time) : ''}</span></div>
       <div class="act-head-title">${esc(ev.title || 'Communication à compléter')}</div>
       <div class="ev-stats"><span><b>${n || ev.headcount || 0}</b><small>participant${(n || ev.headcount) > 1 ? 's' : ''}</small></span><span><b>${(ev.subIds || []).length || '—'}</b><small>entreprise${(ev.subIds || []).length > 1 ? 's' : ''}</small></span><span><b>${esc(ev.durationH || '—')}</b><small>durée</small></span></div>
     </div>
@@ -3624,6 +3627,8 @@ async function vEvent(id) {
       <div id="e-subs" ${ev.subsInvolved === true ? '' : 'hidden'}><label class="f">Lesquels ?</label>
       <div class="chips-wrap">${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<button type="button" class="pchip ${(ev.subIds || []).includes(s.id) ? 'on' : ''}" data-es="${s.id}" ${edit ? '' : 'disabled'}>${esc(s.name)}</button>`).join('') || '<span class="muted small">Aucune entreprise sur ce projet.</span>'}</div></div>
       <div id="e-f2">${F2.filter(f => f.k !== 'durationH' || ev.mode !== 'plan').map(f => fieldHTML(f, ev[f.k], !edit)).join('')}</div>
+      <div id="e-cf">${fieldHTML({ k: 'certifying', l: 'Formation certifiante ?', t: 'yn' }, ev.certifying, !edit)}
+        <div id="e-cert" ${ev.certifying === true ? '' : 'hidden'}>${fieldHTML({ k: 'certName', l: 'Certificat délivré (ex. VCA, BA4, IPAF nacelle, secouriste)', t: 'text' }, ev.certName, !edit)}${fieldHTML({ k: 'certBody', l: 'Organisme de formation', t: 'text' }, ev.certBody, !edit)}${fieldHTML({ k: 'certYears', l: 'Validité du certificat', t: 'sel', o: EV_CERT_Y }, ev.certYears, !edit)}</div></div>
       <label class="f">Photos et documents</label>${edit ? `<label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="e-photo" multiple></label>` : ''}<div class="thumbs" id="e-thumbs"></div>
     </div>
     <div id="e-inv">${inviteesHTML(ev, edit)}</div>
@@ -3635,7 +3640,7 @@ async function vEvent(id) {
       </div>
       <button class="btn danger block" id="e-del" style="margin-top:16px">${ic('trash')} Supprimer</button>` : ''}`;
   const onF = fl => { $('#e-subs').hidden = ev.subsInvolved !== true; $('#e-sec-sign') && ($('#e-sec-sign').hidden = ev.askSign !== true && !(ev.attendees || []).length); fl ? save.flush() : save(); };
-  bindFields($('#e-f'), ev, onF); bindFields($('#e-f2'), ev, onF);
+  bindFields($('#e-f'), ev, onF); bindFields($('#e-f2'), ev, onF); bindFields($('#e-cf'), ev, fl => { $('#e-cert').hidden = ev.certifying !== true; onF(fl); });
   $('#e-mode')?.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; ev.mode = b.dataset.m; save.flush(); render(); });
   view.querySelectorAll('[data-ety]').forEach(b => b.onclick = () => { ev.type = b.dataset.ety; save.flush(); render(); });
   $('#e-thumbs').innerHTML = await thumbsHTML(ev.photos);
@@ -3668,7 +3673,7 @@ async function vEvents() {
     const list = lt('ev', all.filter(e => !evF.type || e.type === evF.type), e => e.date, e => [e.title, e.presenter, e.zone].join(' '));
     $('#ebody').innerHTML = `<div class="chips-wrap" style="margin-bottom:12px"><button type="button" class="pchip ${!evF.type ? 'on' : ''}" data-ef="">Toutes · ${all.length}</button>${Object.entries(EVENT_TYPES).filter(([k]) => all.some(e => e.type === k)).map(([k, t]) => `<button type="button" class="pchip ${evF.type === k ? 'on' : ''}" data-ef="${k}">${esc(t.l)} · ${all.filter(e => e.type === k).length}</button>`).join('')}</div>
       ${list.map(e => { const t = EVENT_TYPES[e.type] || EVENT_TYPES.comm, np = (e.attendees || []).length || e.headcount || 0; return `<a class="card link inc-card" href="#/event/${e.id}" style="box-shadow:inset 4px 0 0 ${t.c}, var(--sh-1)">
-        <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${t.c};--sf:#fff">${esc(t.l)}</span><span class="grow"></span><span class="muted small">${dateFR(e.date)}</span></div>
+        <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${t.c};--sf:#fff">${esc(t.l)}</span>${e.certifying === true ? '<span class="stage-chip" style="--sc:#0B7285;--sf:#fff">Certifiante</span>' : ''}<span class="grow"></span><span class="muted small">${dateFR(e.date)}</span></div>
         <div class="act-title">${esc(e.title || 'À compléter')}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([np ? np + ' participant' + (np > 1 ? 's' : '') : '', e.presenter ? 'par ' + e.presenter : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '))}</span>${(e.subIds || []).slice(0, 2).map(id => subs[id] ? subChip(subs[id]) : '').join('')}</div></a>`; }).join('') || '<div class="empty">Aucune communication pour l’instant.</div>'}`;
   };
