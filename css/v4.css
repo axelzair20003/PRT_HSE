@@ -1236,3 +1236,13 @@ details.more[open] summary::before { content: '–'; }
 .map-hint { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 6; padding: 8px 14px; border-radius: 99px; background: rgba(7,19,31,.82); color: #fff; font-size: 13.5px; font-weight: 600; white-space: nowrap; pointer-events: none; transition: opacity 300ms ease; }
 .map-hint.out { opacity: 0; }
 #map { position: relative; }
+/* v4.56 : filtres de statut sur une seule ligne (défilement horizontal), plus légers et plus pro */
+.seg.obs-filter { display: flex; flex-wrap: nowrap; gap: 6px; padding: 0; background: none; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin: 0 -12px 12px; padding: 0 12px; scroll-padding: 12px; }
+.seg.obs-filter::-webkit-scrollbar { display: none; }
+.seg.obs-filter button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 99px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.seg.obs-filter button.on { box-shadow: none; background: var(--brand); color: #fff; }
+.seg.obs-filter button[style].on { background: var(--oc); }
+:root[data-theme="dark"] .seg.obs-filter button.on:not([style]) { background: #2F6FD6; }
+@media (min-width: 1024px) { .seg.obs-filter { margin: 0 0 12px; padding: 0; flex-wrap: wrap; } }
+/* listes vides : carte claire au lieu d'une phrase perdue */
+main .empty:not(#my-items .empty) { margin: 4px 0 12px; padding: 28px 16px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; line-height: 1.45; }
