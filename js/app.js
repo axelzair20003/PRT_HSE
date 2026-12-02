@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.56.0';
+export const APP_VERSION = '4.57.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -2444,15 +2444,21 @@ async function vAction(id) {
 }
 
 // v4.51 : champs obligatoires manquants → encadrés en rouge avec un message, et l'écran descend jusqu'au premier
+/** Champs obligatoires visibles d'un écran : [{ el, empty }] (étiquette avec « * ») */
+function reqFields(root = view) {
+  const out = [];
+  root.querySelectorAll('label.f').forEach(lb => {
+    if (!lb.querySelector('.req') || lb.closest('[hidden]')) return;
+    let el = lb.nextElementSibling; while (el && !el.matches('input, select, textarea, .chips-wrap, .seg, .who-box, .pchips, .inc-types')) { if (el.matches('label.f')) { el = null; break; } el = el.nextElementSibling; }
+    if (!el) return;
+    out.push({ el, empty: el.matches('input, select, textarea') ? !String(el.value || '').trim() : !el.querySelector('.on, [aria-checked="true"], .who-row .p-av:not(.none)') });
+  });
+  return out;
+}
 function flagRequired(root = view) {
   root.querySelectorAll('.is-missing').forEach(el => el.classList.remove('is-missing')); root.querySelectorAll('.miss-msg').forEach(el => el.remove());
   let first = null;
-  root.querySelectorAll('label.f').forEach(lb => {
-    if (!lb.querySelector('.req')) return;
-    let el = lb.nextElementSibling; while (el && !el.matches('input, select, textarea, .chips-wrap, .seg, .who-box, .pchips, .inc-types')) { if (el.matches('label.f')) { el = null; break; } el = el.nextElementSibling; }
-    if (!el) return;
-    const empty = el.matches('input, select, textarea') ? !String(el.value || '').trim() : !el.querySelector('.on, [aria-checked="true"], .who-row .p-av:not(.none)');
-    if (!empty) return;
+  reqFields(root).filter(f => f.empty).forEach(({ el }) => {
     el.classList.add('is-missing'); el.insertAdjacentHTML('afterend', '<p class="miss-msg">À compléter</p>');
     const clear = () => { el.classList.remove('is-missing'); el.nextElementSibling?.classList.contains('miss-msg') && el.nextElementSibling.remove(); };
     el.addEventListener('input', clear, { once: true }); el.addEventListener('change', clear, { once: true }); el.addEventListener('click', clear, { once: true });
@@ -2460,6 +2466,23 @@ function flagRequired(root = view) {
   });
   first?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
   return !!first;
+}
+/** v4.57 : barre « Encore N champs à remplir » collée sous l'en-tête (fiches longues) — touchez-la pour aller au premier champ manquant */
+function reqProgress(root = view) {
+  root.querySelector('.req-prog')?.remove();
+  const bar = document.createElement('button'); bar.type = 'button'; bar.className = 'req-prog';
+  const draw = () => {
+    const f = reqFields(root); if (!f.length) { bar.hidden = true; return; }
+    const left = f.filter(x => x.empty).length, pct = Math.round((f.length - left) / f.length * 100);
+    bar.hidden = false; bar.classList.toggle('done', !left);
+    bar.innerHTML = `<span class="rp-t">${left ? `Encore <b>${left}</b> champ${left > 1 ? 's' : ''} obligatoire${left > 1 ? 's' : ''}` : `${ic('check', 16)} Tout est rempli`}</span><span class="rp-n">${f.length - left}/${f.length}</span><span class="rp-bar"><i style="width:${pct}%"></i></span>`;
+    bar.setAttribute('aria-label', left ? `${left} champs obligatoires à remplir, touchez pour y aller` : 'Tous les champs obligatoires sont remplis');
+  };
+  bar.addEventListener('click', () => { if (reqFields(root).some(x => x.empty)) flagRequired(root); });
+  let t = 0; const soon = () => { clearTimeout(t); t = setTimeout(draw, 120); };
+  root.addEventListener('input', soon); root.addEventListener('change', soon); root.addEventListener('click', soon);
+  const anchor = root.querySelector('.inc-tabs') || root.firstElementChild; anchor?.insertAdjacentElement('afterend', bar);
+  draw(); return bar;
 }
 const themeLabel = ref => { const t = THEMES.find(x => x.ref === ref); return t ? `${parseInt(ref, 10)}. ${THEME_FR[ref] || t.name}` : ''; };
 async function newObservationSheet(at = {}) {
@@ -2806,6 +2829,7 @@ async function vIncident(id) {
     if ($('#i-zq') || $('#i-plan') || $('#i-zone')) await bindPlace('i', i, plans[planId], { edit: declEdit, color: '#C62828', label: '!', onChange: fl => fl ? save.flush() : save() });
   };
   await bind();
+  if (i.stage === 'draft' && declEdit) reqProgress($('#i-body'));
   view.addEventListener('input', e => {
     const k = e.target.dataset.k, iv = e.target.dataset.inv, ij = e.target.dataset.inj;
     if (k && k !== 'subId' && k !== 'activity') { i[k] = e.target.value; save(); }
@@ -3162,6 +3186,7 @@ async function vPermit(id) {
       p.status === 'refused' ? `<li class="h-refuse"><span><b>Refusé</b> <span class="muted">par ${esc(personFull(p.refusal?.by))}</span><q>${esc(p.refusal?.note || '')}</q></span><small>${dtFR(p.refusal?.at)}</small></li>` : '',
       p.submittedAt ? `<li><span><b>Demandé</b> <span class="muted">par ${esc(personFull(p.owner, p.holderName))}</span></span><small>${dtFR(p.submittedAt)}</small></li>` : ''].reverse().join('')}</ol></div>` : ''}
     ${p.status === 'draft' && owner ? `<button class="btn danger block" id="p-del" style="margin-top:16px">${ic('trash')} Supprimer le brouillon</button>` : ''}`;
+  if (edit) reqProgress(view);
   bindFields($('#p-common'), p, flush => flush ? save.flush() : save());
   bindFields($('#p-type'), p.x, flush => flush ? save.flush() : save());
   $('#p-sub').onchange = e => { p.subId = e.target.value || null; save.flush(); };
@@ -3287,11 +3312,13 @@ const R_MEAS = [['mElim', 'Élimination'], ['mSubst', 'Substitution'], ['mTech',
 const measuresHTML = x => { const l = R_MEAS.filter(([k]) => x[k]).map(([k, n]) => `<li><b>${n} :</b> ${esc(x[k])}</li>`).join(''); return l || x.measures ? `<ul class="k-meas">${l}${x.measures ? `<li>${esc(x.measures)}</li>` : ''}</ul>` : ''; };
 const rCell = (p, e, s) => { const R = kinneyR(p, e, s), L = kinneyLevel(R); return `<span class="k-r" style="--kc:${L.c}" title="${esc(L.l)}">${R ? Math.round(R * 10) / 10 : '—'}</span>`; };
 async function vRams(id) {
+  let ramsPV = null;
   const r = fixStep(await db.get('rams', id));
   if (!r || r.deleted) return vNotFound();
   await loadDir();
   const { subs, subList, plans, planList } = await maps();
-  const ramsZones = [...new Set(planZonesOf(plans[r.planId] || planList[0]).map(z => z.name))].sort(natural);
+  const ramsPlan = plans[r.planId] || planList[0];
+  const ramsZones = [...new Set(planZonesOf(ramsPlan).map(z => z.name))].sort(natural);
   const st = ramsState(r), admin = cloud.isAdmin() && cloud.enabled;
   const owner = !teamOn() || !r.owner || r.owner === cloud.uid();
   const edit = r.status === 'draft' && (owner || admin);
@@ -3345,6 +3372,7 @@ async function vRams(id) {
       <select class="in" id="r-sub" ${edit ? '' : 'disabled'}><option value="">JDN-Besix</option>${subList.filter(s => !s.archived || s.id === r.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === r.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       </div>${fSheet.map(f => fieldHTML(f, r[f.k], !edit)).join('')}
       ${edit && ramsZones.length ? `<label class="f">Zones du plan</label><div class="zq">${ramsZones.map(z => `<button type="button" class="${areaList(r).includes(z) ? 'on' : ''}" data-rz="${esc(z)}">${esc(z)}</button>`).join('')}</div>` : ''}
+      ${ramsPlan && planZonesOf(ramsPlan).length && (edit || areaList(r).length) ? `<label class="f">Lieu sur le plan</label><div id="r-plan" class="pv plan-box" style="height:30vh"></div>${edit ? '<p class="muted small place-hint">Touchez une zone du plan ou une étiquette ci-dessus pour l’ajouter ou la retirer.</p>' : ''}` : ''}
       <label class="f">Permit required activities</label>
       <div class="chips-wrap">${Object.entries(PERMIT_TYPES).map(([k, t]) => `<button type="button" class="pchip ${(r.permits || []).includes(k) ? 'on' : ''}" data-rp="${k}" ${edit ? '' : 'disabled'}>${esc(t.l)}</button>`).join('')}</div>
     </div>
@@ -3371,6 +3399,15 @@ async function vRams(id) {
     ${r.status === 'draft' && owner ? `<button class="btn danger block" id="r-del" style="margin-top:16px">${ic('trash')} Supprimer le brouillon</button>` : ''}`;
   const bind = async () => {
     if ($('#r-sheet')) { bindFields($('#r-sheet'), r, fl => fl ? save.flush() : save()); $('#r-sub').onchange = e => { r.subId = e.target.value || null; save.flush(); }; }
+    if ($('#r-plan')) {
+      const zs = planZonesOf(ramsPlan), areas = () => zs.map(z => areaList(r).includes(z.name) ? { id: z.id, pts: z.pts, kind: 'sel', tap: edit, label: z.name } : { id: z.id, pts: z.pts, kind: 'zone', tap: edit, label: z.name });
+      const sel = zs.filter(z => areaList(r).includes(z.name)).flatMap(z => z.pts);
+      ramsPV = createPlanViewer($('#r-plan'), { imageURL: await db.blobURL(ramsPlan.blobId), areas: areas(), pins: [],
+        ...(edit ? { onZoneTap: a => { const z = zs.find(q => q.id === a.id); if (!z) return; const l = areaList(r); r.areas = (l.includes(z.name) ? l.filter(q => q !== z.name) : [...l, z.name]).join(', '); r.planId = ramsPlan.id; ramsPV.setAreas(areas()); view.querySelectorAll('[data-rz]').forEach(b => b.classList.toggle('on', areaList(r).includes(b.dataset.rz))); const inp = view.querySelector('[data-x="areas"]'); if (inp) inp.value = r.areas; save.flush(); } } : {}) });
+      ramsPV.refreshAreas = () => ramsPV.setAreas(areas());
+      if (sel.length) setTimeout(() => ramsPV.focusArea(sel), 150);
+      onCleanup(() => ramsPV.destroy());
+    }
     for (const im of view.querySelectorAll('[data-sig]')) im.src = await db.blobURL(im.dataset.sig).catch(() => '');
   };
   await bind();
@@ -3378,7 +3415,7 @@ async function vRams(id) {
     const tb = e.target.closest('[data-tab]');
     if (tb) { save.flush(); ramsTab.tab = tb.dataset.tab; render(); return; }
     const rz = e.target.closest('[data-rz]');
-    if (rz) { const l = areaList(r), z = rz.dataset.rz; r.areas = (l.includes(z) ? l.filter(q => q !== z) : [...l, z]).join(', '); rz.classList.toggle('on'); const inp = view.querySelector('[data-x="areas"]'); if (inp) inp.value = r.areas; save.flush(); return; }
+    if (rz) { const l = areaList(r), z = rz.dataset.rz; r.areas = (l.includes(z) ? l.filter(q => q !== z) : [...l, z]).join(', '); rz.classList.toggle('on'); r.planId ||= ramsPlan?.id || null; ramsPV?.refreshAreas?.(); const inp = view.querySelector('[data-x="areas"]'); if (inp) inp.value = r.areas; save.flush(); return; }
     const rp = e.target.closest('[data-rp]');
     if (rp && !rp.disabled) { const s2 = new Set(r.permits || []); s2.has(rp.dataset.rp) ? s2.delete(rp.dataset.rp) : s2.add(rp.dataset.rp); r.permits = [...s2]; rp.classList.toggle('on'); save.flush(); return; }
     const pp = e.target.closest('[data-people]');
@@ -3589,11 +3626,17 @@ function inviteesHTML(ev, edit) {
   const inv = ev.invitees || [], here = new Set((ev.attendees || []).map(a => (a.name || '').trim().toLowerCase()));
   const present = x => here.has((x.name || '').trim().toLowerCase());
   return `<div class="section-head"><span>Invités</span><span class="muted small">${inv.length ? `${inv.filter(present).length}/${inv.length} présent${inv.length > 1 ? 's' : ''}` : ''}</span></div>
-    <div class="card">${inv.length ? `<div class="iv-list">${inv.map((x, i) => `<div class="pp-row iv-row"><span class="p-av ${present(x) ? 'ok' : ''}">${present(x) ? ic('check', 16) : initialsOf(x.name)}</span><span class="grow"><b>${esc(x.name)}</b><small>${esc([x.company, present(x) && evCertUntil(ev) ? 'certifié jusqu’au ' + dateFR(evCertUntil(ev)) : x.uid ? 'compte dans l’app' : x.email || 'sans email'].filter(Boolean).join(' · '))}</small></span>
+    <div class="card">${inv.length ? `<div class="iv-list">${inv.map((x, i) => `<div class="pp-row iv-row"><span class="p-av ${present(x) ? 'ok' : ''}">${present(x) ? ic('check', 16) : initialsOf(x.name)}</span><span class="grow"><b>${esc(x.name)}</b><small>${esc([x.company, present(x) && evCertUntil(ev) ? 'certifié jusqu’au ' + dateFR(evCertUntil(ev)) : x.uid && ev.rsvp?.[x.uid] === 'yes' ? '✓ sera présent' : x.uid && ev.rsvp?.[x.uid] === 'no' ? '✗ sera absent' : x.uid ? 'pas encore répondu' : x.email || 'sans email'].filter(Boolean).join(' · '))}</small></span>
         ${edit && !present(x) && (ev.askSign === true || ev.mode === 'register') ? `<button type="button" class="btn ghost-sm" data-isign="${i}">Faire signer</button>` : ''}${edit ? `<button type="button" class="icon-btn" data-irm="${i}" aria-label="Retirer ${esc(x.name)}">${ic('x', 18)}</button>` : ''}</div>`).join('')}</div>`
       : `<p class="muted small" style="margin:0 0 8px">Invitez les personnes concernées : elles le verront dans l’app (À traiter) et vous pourrez leur envoyer un mail groupé.</p>`}
       ${edit ? `<div class="iv-btns"><button type="button" class="btn block" id="iv-open">${ic('users', 18)} ${inv.length ? 'Modifier les invités' : 'Inviter des personnes'}</button>
         ${inv.length ? `<div class="flow-2"><button type="button" class="btn" id="iv-mail">${ic('mail', 18)} Mail groupé</button><button type="button" class="btn" id="iv-ics">${ic('calendar', 18)} Calendrier</button></div>` : ''}</div>` : ''}</div>`;
+}
+function rsvpHTML(ev) {
+  const me = cloud.uid(); if (!cloud.enabled || !me || !(ev.participants || []).includes(me) || ev.date < todayISO()) return '';
+  const a = ev.rsvp?.[me];
+  return `<div class="card rsvp-card"><b>Vous êtes invité</b><p class="muted small">${a === 'yes' ? 'Vous avez répondu : présent.' : a === 'no' ? 'Vous avez répondu : absent.' : 'Merci de répondre pour aider l’organisateur.'}</p>
+    <div class="flow-2"><button type="button" class="btn ${a === 'yes' ? 'primary' : ''}" data-rsvp="yes" aria-pressed="${a === 'yes'}">${ic('check', 18)} Je serai présent</button><button type="button" class="btn ${a === 'no' ? 'danger-soft' : ''}" data-rsvp="no" aria-pressed="${a === 'no'}">${ic('x', 18)} Absent</button></div></div>`;
 }
 async function vEvent(id) {
   const ev = await db.get('events', id);
@@ -3632,6 +3675,7 @@ async function vEvent(id) {
         <div id="e-cert" ${ev.certifying === true ? '' : 'hidden'}>${fieldHTML({ k: 'certName', l: 'Certificat délivré (ex. VCA, BA4, IPAF nacelle, secouriste)', t: 'text' }, ev.certName, !edit)}${fieldHTML({ k: 'certBody', l: 'Organisme de formation', t: 'text' }, ev.certBody, !edit)}${fieldHTML({ k: 'certYears', l: 'Validité du certificat', t: 'sel', o: EV_CERT_Y }, ev.certYears, !edit)}</div></div>
       <label class="f">Photos et documents</label>${edit ? `<label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="e-photo" multiple></label>` : ''}<div class="thumbs" id="e-thumbs"></div>
     </div>
+    <div id="e-rsvp">${rsvpHTML(ev)}</div>
     <div id="e-inv">${inviteesHTML(ev, edit)}</div>
     <div class="section-head"><span>Lieu</span><span class="muted small">${evPlan ? esc(evPlan.name || '') : ''}</span></div>
     <div class="card">${placeHTML('e', ev, evPlan, { edit, ph: 'ex. base vie, zone B2', h: 28 })}</div>
@@ -3655,10 +3699,11 @@ async function vEvent(id) {
     const ph = e.target.closest('[data-photo]');
     if (ph) photoViewer(ph.dataset.photo, !edit ? null : async () => { ev.photos = ev.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#e-thumbs').innerHTML = await thumbsHTML(ev.photos); }, !edit ? null : async nid => { const old = ph.dataset.photo; ev.photos = ev.photos.map(p => p === old ? nid : p); save.flush(); db.deleteBlob(old).catch(() => {}); $('#e-thumbs').innerHTML = await thumbsHTML(ev.photos); });
     if (e.target.closest('#iv-open')) { save.flush(); return inviteesSheet(ev, async () => { await db.put('events', ev); $('#e-inv').innerHTML = inviteesHTML(ev, edit); toast('Invités enregistrés'); }); }
+    { const rb = e.target.closest('[data-rsvp]'); if (rb) { rb.disabled = true; try { const d = await cloud.rsvp(ev.id, rb.dataset.rsvp); ev.rsvp = d.rsvp; await db.putRaw('events', ev); $('#e-rsvp').innerHTML = rsvpHTML(ev); toast(rb.dataset.rsvp === 'yes' ? 'Merci, l’organisateur sait que vous venez' : 'Réponse envoyée : absent'); } catch { rb.disabled = false; toast('Pas de connexion : réessayez plus tard'); } return; } }
     if (e.target.closest('#iv-mail')) { save.flush(); return evMail(ev, T); }
     if (e.target.closest('#iv-ics')) { save.flush(); return readySheet(new File([evICS(ev, T)], `${(ev.title || 'formation').replace(/[^a-z0-9]+/gi, '-').slice(0, 40)}.ics`, { type: 'text/calendar' })); }
     { const rm = e.target.closest('[data-irm]'); if (rm) { ev.invitees.splice(+rm.dataset.irm, 1); ev.participants = [...new Set(ev.invitees.map(x => x.uid).filter(Boolean))]; save.flush(); $('#e-inv').innerHTML = inviteesHTML(ev, edit); return; } }
-    { const sg = e.target.closest('[data-isign]'); if (sg) { const x = ev.invitees[+sg.dataset.isign]; save.flush(); return personSignSheet({ title: 'Présence', intro: `${esc(x.name)} confirme avoir suivi « ${esc(ev.title || T.l)} ».`, withCompany: true, prefill: { name: x.name, company: x.company }, onSave: async a => { ev.attendees = [...(ev.attendees || []), a]; await db.put('events', ev); await certFromEvent(ev, a); toast(`${a.name} : présence enregistrée`); render(); } }); } }
+    { const sg = e.target.closest('[data-isign]'); if (sg) { const x = ev.invitees[+sg.dataset.isign]; save.flush(); return personSignSheet({ title: 'Présence', intro: `${esc(x.name)} confirme avoir suivi « ${esc(ev.title || T.l)} ».`, withCompany: true, prefill: { name: x.name, company: x.company }, onSave: async a => { ev.attendees = [...(ev.attendees || []), a]; await db.put('events', ev); await certFromEvent(ev, { ...a, uid: x.uid || null }); toast(`${a.name} : présence enregistrée`); render(); } }); } }
     if (e.target.closest('#e-sign')) { save.flush(); personSignSheet({ title: 'Présence', intro: `Le participant confirme avoir suivi « ${esc(ev.title || T.l)} ».`, withCompany: true, onSave: async a => { ev.attendees = [...(ev.attendees || []), a]; await db.put('events', ev); await certFromEvent(ev, a); toast(`${a.name} : présence signée`); render(); } }); }
     if (e.target.closest('#e-del') && await confirmBox('Supprimer cette communication ?', '', 'Supprimer')) { await db.remove('events', ev.id); location.replace('#/events'); }
   });
@@ -4426,6 +4471,7 @@ async function vEquipList() {
 
 // ---------- Accueil : « Mes éléments à faire, vérifier ou suivre » (logique Oasis, un bloc par sujet) ----------
 async function homeInbox(acts, subs, prof) {
+  await loadStaff();
   const u = cloud.uid(), L = myLists(acts), team = teamOn(), admin = cloud.isAdmin();
   const R = (href, ref, title, sub, date, badge, late) => ({ href, ref, title, sub, date, badge, late });
   const incs = (await pAll('incidents')).filter(i => !i.deleted && i.stage !== 'draft');
@@ -4982,6 +5028,7 @@ async function vAudits(q) {
 }
 
 async function vSubs() {
+  await loadStaff();
   setTop({ title: 'Sous-traitants', actions: cloud.isAdmin() ? [{ icon: 'plus', aria: 'Ajouter', onClick: newSub }] : [] });
   const [{ subList: subs }, insps, acts] = await Promise.all([maps(), pAll('inspections'), pAll('actions')]);
   const rows = subs.filter(s => showArchived || !s.archived).map(s => {
@@ -5105,9 +5152,22 @@ function subDocsHTML(s, canEdit) {
 // ---- v4.54 : personnel des sous-traitants (formations et certificats, avec expiration) ----
 const CERT_TYPES = ['VCA / SCC (base)', 'VCA VOL (cadre)', 'BA4 / BA5 (électricité)', 'Travail en hauteur / harnais', 'Nacelle (IPAF)', 'Chariot élévateur', 'Grue / pontier', 'Élingueur', 'Échafaudage (monteur)', 'Secouriste / premiers soins', 'Espace confiné', 'Permis feu / travaux à chaud', 'Autre'];
 const staffWorst = w => { const st = (w.certs || []).map(docState); return st.find(x => x.k === 'expired') || st.find(x => x.k === 'soon') || (st.length ? { k: 'ok', fr: `${st.length} certificat${st.length > 1 ? 's' : ''}`, c: '#2E7D32' } : { k: 'none', fr: 'Aucun certificat', c: '#78909C' }); };
-const staffAlerts = s => (s.staff || []).flatMap(w => (w.certs || []).filter(c => ['expired', 'soon'].includes(docState(c).k)).map(c => ({ w, c })));
+// v4.57 : le personnel est rangé à part (document « staff-<entreprise> »), visible des seuls admins
+let STAFF = {};
+const staffList = id => STAFF[id] || [];
+async function loadStaff() {
+  if (cloud.enabled && !cloud.isAdmin()) { STAFF = {}; return; }
+  STAFF = Object.fromEntries((await db.all('staff')).filter(x => !x.deleted).map(x => [x.subId, x.list || []]));
+  // ancien emplacement (v4.54) : dans la fiche de l'entreprise → déplacé une fois
+  for (const sb of await db.all('subs')) if (Array.isArray(sb.staff)) {
+    STAFF[sb.id] = [...staffList(sb.id), ...sb.staff.filter(w => !staffList(sb.id).some(x => x.id === w.id))];
+    await saveStaff(sb.id, STAFF[sb.id]); delete sb.staff; await db.put('subs', sb);
+  }
+}
+async function saveStaff(subId, list) { STAFF[subId] = list; await db.put('staff', { id: 'staff-' + subId, subId, list, updatedAt: new Date().toISOString() }); }
+const staffAlerts = s => staffList(s.id).flatMap(w => (w.certs || []).filter(c => ['expired', 'soon'].includes(docState(c).k)).map(c => ({ w, c })));
 function staffHTML(s, canEdit) {
-  const staff = [...(s.staff || [])].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const staff = [...staffList(s.id)].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   return `<div class="section-head"><span>Personnel</span><span class="muted small">${staff.length || ''}</span></div>
     <div class="card menu-list sub-docs">${staff.map(w => { const st = staffWorst(w); return `<button type="button" class="menu-row" data-staff="${w.id}">
         <span class="p-av">${initialsOf(w.name)}</span><span class="grow"><b>${esc(w.name)}</b><small>${esc([w.job, w.badge ? 'badge ' + w.badge : '', (w.certs || []).map(c => c.type.split(' (')[0].split(' /')[0]).slice(0, 3).join(', ')].filter(Boolean).join(' · '))}</small></span>
@@ -5121,6 +5181,7 @@ function staffSheet(s, w, canEdit, onDone) {
   openSheet(`<h3>${isNew ? 'Nouvelle personne' : esc(w.name)}</h3><p class="muted small" style="margin-top:-6px">${esc(s.name)}</p>
     <label class="f">Nom et prénom</label><input class="in" id="sw-n" value="${esc(w.name)}" autocomplete="off" ${canEdit ? '' : 'disabled'}>
     <div class="btns" style="margin:0"><div><label class="f">Fonction</label><input class="in" id="sw-j" value="${esc(w.job || '')}" placeholder="ex. monteur, grutier" autocomplete="off" ${canEdit ? '' : 'disabled'}></div><div><label class="f">N° de badge</label><input class="in" id="sw-b" value="${esc(w.badge || '')}" autocomplete="off" ${canEdit ? '' : 'disabled'}></div></div>
+    ${teamOn() && Object.keys(DIR).length ? `<label class="f">Compte dans l’app <span class="muted small">(facultatif)</span></label><select class="in" id="sw-u" ${canEdit ? '' : 'disabled'}><option value="">Pas de compte</option>${Object.entries(DIR).sort((a, b) => String(a[1]?.name || '').localeCompare(String(b[1]?.name || ''), 'fr')).map(([id, p]) => `<option value="${esc(id)}" ${id === w.uid ? 'selected' : ''}>${esc(p?.name || p?.email || id)}</option>`).join('')}</select><p class="muted small" style="margin:4px 0 0">Si la personne a un compte, elle reçoit aussi le rappel avant l’expiration de ses certificats.</p>` : ''}
     <label class="f">Formations et certificats</label><div class="iv-list" id="sw-c"></div>
     ${canEdit ? `<details class="more" id="sw-new"><summary>Ajouter un certificat</summary>
       <label class="f">Formation</label><select class="in" id="sc-t">${CERT_TYPES.map(t => `<option>${esc(t)}</option>`).join('')}</select>
@@ -5137,24 +5198,27 @@ function staffSheet(s, w, canEdit, onDone) {
     el.querySelector('#sw-c').addEventListener('click', e => { const b = e.target.closest('[data-crm]'); if (b) { w.certs.splice(+b.dataset.crm, 1); draw(); } });
     el.querySelector('#sw-ok')?.addEventListener('click', async () => {
       w.name = el.querySelector('#sw-n').value.trim(); if (!w.name) return el.querySelector('#sw-n').focus();
-      w.job = el.querySelector('#sw-j').value.trim(); w.badge = el.querySelector('#sw-b').value.trim(); w.updatedAt = new Date().toISOString();
-      s.staff = [...(s.staff || []).filter(x => x.id !== w.id), w]; await db.put('subs', s); close(); toast('Personnel enregistré'); onDone();
+      w.job = el.querySelector('#sw-j').value.trim(); w.badge = el.querySelector('#sw-b').value.trim(); const u = el.querySelector('#sw-u'); if (u) w.uid = u.value || null; w.updatedAt = new Date().toISOString();
+      await saveStaff(s.id, [...staffList(s.id).filter(x => x.id !== w.id), w]); close(); toast('Personnel enregistré'); onDone();
     });
-    el.querySelector('#sw-del')?.addEventListener('click', async () => { if (!await confirmBox(`Retirer ${w.name} ?`, 'Ses certificats enregistrés seront retirés de l’app.', 'Retirer')) return; s.staff = (s.staff || []).filter(x => x.id !== w.id); await db.put('subs', s); close(); onDone(); });
+    el.querySelector('#sw-del')?.addEventListener('click', async () => { if (!await confirmBox(`Retirer ${w.name} ?`, 'Ses certificats enregistrés seront retirés de l’app.', 'Retirer')) return; await saveStaff(s.id, staffList(s.id).filter(x => x.id !== w.id)); close(); onDone(); });
   });
 }
 /** Présence à une formation certifiante → certificat ajouté automatiquement à la fiche de la personne dans son entreprise */
 async function certFromEvent(ev, a) {
-  if (ev.certifying !== true || !a?.company) return;
+  if (ev.certifying !== true || !a?.company || (cloud.enabled && !cloud.isAdmin())) return; // personnel : admins seulement
+  await loadStaff();
   const subsAll = await db.all('subs'), norm = t => String(t || '').trim().toLowerCase();
   const s = subsAll.find(x => !x.deleted && norm(x.name) === norm(a.company)); if (!s) return;
-  s.staff ||= []; let w = s.staff.find(x => norm(x.name) === norm(a.name));
-  if (!w) { w = { id: crypto.randomUUID(), name: a.name.trim(), badge: a.badge || '', certs: [] }; s.staff.push(w); }
+  const list = [...staffList(s.id)]; let w = list.find(x => norm(x.name) === norm(a.name));
+  if (!w) { w = { id: crypto.randomUUID(), name: a.name.trim(), badge: a.badge || '', certs: [] }; list.push(w); }
+  if (a.uid && !w.uid) w.uid = a.uid; // compte dans l'app : la personne recevra elle-même le rappel d'échéance
   w.certs ||= []; if (w.certs.some(c => c.fromEvent === ev.id)) return;
   w.certs.push({ id: crypto.randomUUID(), type: ev.certName || `Formation ${ev.title || ''}`.trim(), obtained: ev.date || todayISO(), expiry: evCertUntil(ev), fromEvent: ev.id, body: ev.certBody || '' });
-  await db.put('subs', s).catch(() => {}); toast(`Certificat ajouté à la fiche de ${a.name} (${s.name})`);
+  await saveStaff(s.id, list).catch(() => {}); toast(`Certificat ajouté à la fiche de ${a.name} (${s.name})`);
 }
 async function vSub(id) {
+  await loadStaff(); await loadDir();
   const s = await db.get('subs', id);
   if (!s) return vNotFound();
   setTop({ title: s.name || 'Entreprise', sub: `${typeOf(s).label} · historique des audits`, back: '#/subs', actions: cloud.isAdmin() ? [{ icon: 'edit', aria: 'Modifier', onClick: () => location.hash = `#/sub/${id}/edit` }] : [] });
@@ -5180,14 +5244,14 @@ async function vSub(id) {
     </div>
     <a class="btn primary big" href="#/new?sub=${id}" style="margin:6px 0 4px">${ic('plus')} Nouvel audit</a>
     <div id="sub-docs">${subDocsHTML(s, canDocs)}</div>
-    <div id="sub-staff">${staffHTML(s, canDocs)}</div>
+    ${!cloud.enabled || cloud.isAdmin() ? `<div id="sub-staff">${staffHTML(s, true)}</div>` : ''}
     <div class="section-head"><span>Évolution du score</span></div>${scoreBars(pts)}
     <div class="section-head"><span>Actions ouvertes</span><span class="muted small">${open.length}</span></div>${open.map(a => actionCard(a, subs)).join('') || '<div class="empty">Aucune action ouverte</div>'}
     <div class="section-head"><span>Audits</span><span class="muted small">${insps.length}</span></div>${[...insps].reverse().map(i => inspCard(i, subs)).join('') || '<div class="empty">Aucun audit</div>'}`;
   if (s.logoId) { const u = await db.blobURL(s.logoId); if (u) $('#lg').src = u; }
   const redraw = () => { $('#sub-docs').innerHTML = subDocsHTML(s, canDocs); };
-  const redrawStaff = () => { $('#sub-staff').innerHTML = staffHTML(s, canDocs); };
-  $('#sub-staff').onclick = e => { if (e.target.closest('#st-add')) return staffSheet(s, null, canDocs, redrawStaff); const r = e.target.closest('[data-staff]'); if (r) staffSheet(s, (s.staff || []).find(w => w.id === r.dataset.staff), canDocs, redrawStaff); };
+  const redrawStaff = () => { $('#sub-staff').innerHTML = staffHTML(s, true); };
+  $('#sub-staff')?.addEventListener('click', e => { if (e.target.closest('#st-add')) return staffSheet(s, null, true, redrawStaff); const r = e.target.closest('[data-staff]'); if (r) staffSheet(s, staffList(s.id).find(w => w.id === r.dataset.staff), true, redrawStaff); });
   $('#sub-docs').onclick = e => { if (!canDocs) return; if (e.target.closest('#sd-add')) return subDocSheet(s, null, redraw); const r = e.target.closest('[data-sdoc]'); if (r) subDocSheet(s, (s.docs || []).find(d => d.id === r.dataset.sdoc), redraw); };
 }
 /** Score de chaque audit en barres verticales colorées (plus lisible qu'une courbe) */
@@ -5554,7 +5618,7 @@ async function pushCard() {
       <button class="btn ${st === 'on' ? 'ghost-sm' : 'primary'}" id="push-tg">${st === 'on' ? 'Couper' : 'Activer'}</button></div>`;
   if (st === 'on') {
     const pr = await cloud.pushPrefs().catch(() => ({})) || {};
-    const C = [['inc', 'siren', '#C62828', 'Incidents graves', 'Majeurs et sérieux, enquêtes'], ['perm', 'permit', '#B45309', 'Permis et RAMS', 'À approuver, approuvés, refusés'], ['act', 'check', '#2E7D32', 'Actions', 'Assignées, à vérifier, refusées'], ['late', 'clock', '#0B2D5B', 'Rappel du matin', 'Mes actions en retard, à 7h30'], ['ev', 'megaphone', '#6A1B9A', 'Invitations', 'Formations et réunions'],
+    const C = [['inc', 'siren', '#C62828', 'Incidents graves', 'Majeurs et sérieux, enquêtes'], ['perm', 'permit', '#B45309', 'Permis et RAMS', 'À approuver, approuvés, refusés'], ['act', 'check', '#2E7D32', 'Actions', 'Assignées, à vérifier, refusées'], ['late', 'clock', '#0B2D5B', 'Rappel du matin', 'Mes actions en retard, à 7h30'], ['ev', 'megaphone', '#6A1B9A', 'Invitations', 'Formations et réunions'], ['cert', 'shield', '#0B7285', 'Mes certificats', 'Avant qu’ils n’expirent'],
       ...(cloud.isAdmin() ? [['eq', 'extinguisher', '#AD1457', 'Contrôles d’équipement', 'Le jour J et 7 jours avant'], ['doc', 'file', '#6D4C41', 'Documents d’entreprise', '30 j, 7 j et le jour de l’expiration']] : []), ['met', 'chart', '#0B7285', 'Metrics HSE', 'À valider ou renvoyées']];
     box.insertAdjacentHTML('beforeend', `<div class="push-prefs"><p class="push-sub">Ce que je reçois</p>${C.map(([k, icn, c, t, sub]) => `<label class="pp-row"><span class="help-ic" style="--mc:${c}">${ic(icn, 18)}</span><span class="grow"><b>${t}</b><small>${sub}</small></span><input type="checkbox" class="switch" data-pp="${k}" ${pr[k] === false ? '' : 'checked'} aria-label="${esc(t)}"></label>`).join('')}</div>`);
     box.querySelectorAll('[data-pp]').forEach(c => c.onchange = async () => { pr[c.dataset.pp] = c.checked; try { await cloud.setPushPrefs(pr); toast('Choix enregistré'); } catch (err) { toast('Enregistrement impossible : ' + (err?.message || err)); } });

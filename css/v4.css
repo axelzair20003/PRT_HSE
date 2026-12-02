@@ -575,7 +575,7 @@ button.who-row:active { background: var(--surface-2); }
 .obs-types button.on { background: var(--oc); color: #fff; box-shadow: 0 4px 14px color-mix(in srgb, var(--oc) 35%, transparent); }
 .obs-types button.on svg { color: #fff; }
 .obs-types button:active { transform: scale(.97); }
-.obs-need { margin: 8px 2px 0; color: var(--warn); font-size: 13.5px; font-weight: 600; }
+.obs-need { margin: 8px 2px 0; color: var(--muted, #5B6B82); font-size: 13.5px; font-weight: 500; }
 .o-crit { padding: 12px 0 2px; }
 .o-crit + .o-crit { border-top: 1px solid var(--line); }
 .o-cname { display: grid; margin-bottom: 8px; }
@@ -1246,3 +1246,21 @@ details.more[open] summary::before { content: '–'; }
 @media (min-width: 1024px) { .seg.obs-filter { margin: 0 0 12px; padding: 0; flex-wrap: wrap; } }
 /* listes vides : carte claire au lieu d'une phrase perdue */
 main .empty:not(#my-items .empty) { margin: 4px 0 12px; padding: 28px 16px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; line-height: 1.45; }
+
+/* v4.57 — réponse à une invitation */
+.rsvp-card { border-left: 4px solid var(--brand, #0B2D5B); }
+.rsvp-card p { margin: 4px 0 12px; }
+.rsvp-card .btn[aria-pressed="true"] { font-weight: 700; }
+.btn.danger-soft { background: #FDECEC; color: #B42318; border-color: #F5C2C0; }
+
+/* v4.57 — progression des champs obligatoires (collée sous l'en-tête) */
+.req-prog { position: sticky; top: calc(var(--safe-t, 0px) + 68px); z-index: 5; display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center;
+  width: 100%; margin: 0 0 12px; padding: 10px 14px; border: 1px solid #E3E8EF; border-radius: 12px; background: rgba(255,255,255,.96); backdrop-filter: saturate(1.4) blur(8px);
+  box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 4px 12px rgba(16,24,40,.06); font: inherit; color: #1F2A3D; text-align: left; cursor: pointer; transition: transform 160ms cubic-bezier(.23,1,.32,1); }
+.req-prog:active { transform: scale(.98); }
+.req-prog .rp-t { font-size: 14px; } .req-prog .rp-t b { color: #B45309; }
+.req-prog .rp-n { font-size: 13px; color: #5B6B82; font-variant-numeric: tabular-nums; }
+.req-prog .rp-bar { grid-column: 1 / -1; height: 4px; border-radius: 4px; background: #EEF1F5; overflow: hidden; }
+.req-prog .rp-bar i { display: block; height: 100%; border-radius: 4px; background: #0B2D5B; transition: width 240ms cubic-bezier(.23,1,.32,1); }
+.req-prog.done { border-color: #B7E1C1; } .req-prog.done .rp-t { color: #1B7F3B; font-weight: 600; display: inline-flex; gap: 6px; align-items: center; } .req-prog.done .rp-bar i { background: #2E7D32; }
+@media (prefers-color-scheme: dark) { .req-prog { background: rgba(28,32,40,.94); border-color: #2C3442; color: #E6EAF0; } .req-prog .rp-bar { background: #2C3442; } .req-prog .rp-bar i { background: #6EA8FE; } }

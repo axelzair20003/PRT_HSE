@@ -11,7 +11,7 @@ let sb = null;
 export let session = null;
 export let profile = null;
 
-const KIND = { projects: 'project', inspections: 'inspection', actions: 'action', observations: 'observation', incidents: 'incident', permits: 'permit', rams: 'rams', events: 'event', equipment: 'equipment', chemicals: 'chemical', metrics: 'metric', articles: 'article', subs: 'sub', plans: 'plan' };
+const KIND = { projects: 'project', inspections: 'inspection', actions: 'action', observations: 'observation', incidents: 'incident', permits: 'permit', rams: 'rams', events: 'event', equipment: 'equipment', chemicals: 'chemical', metrics: 'metric', articles: 'article', subs: 'sub', plans: 'plan', staff: 'staff' };
 const ADMIN_ONLY = ['subs', 'plans', 'projects'];
 const STORE = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [v, k]));
 
@@ -445,3 +445,10 @@ export async function setPushPrefs(prefs) {
 
 /** admin : supprime un compte (les enregistrements HSE sont conservés et rattachés à l'admin) */
 export async function deleteUser(id) { const { error } = await sb.rpc('admin_delete_user', { target: id }); if (error) throw error; }
+/** v4.57 : réponse d'un invité (« Je serai présent / absent ») — mise à jour directe, le serveur n'autorise que sa propre réponse */
+export async function rsvp(id, answer) {
+  const { data: row, error: e1 } = await sb.from('docs').select('data').eq('id', id).single(); if (e1) throw e1;
+  const data = { ...row.data, rsvp: { ...(row.data?.rsvp || {}), [uid()]: answer } };
+  const { error } = await sb.from('docs').update({ data }).eq('id', id); if (error) throw error;
+  return data;
+}
