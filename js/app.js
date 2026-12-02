@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.47.1';
+export const APP_VERSION = '4.48.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4343,6 +4343,7 @@ async function homeInbox(acts, subs, prof) {
     { k: 'met', t: 'Metrics HSE à valider ou à corriger', c: '#0B7285', icon: 'chart', rows: [...mets.filter(canValidate).map(m => R('#/metric/' + m.id, metRef(m), `Metrics ${metLabel(m)}`, `${nf(metHours(m))} h · par ${personFull(m.owner, m.reporterName || '—')}`, null, { t: 'À valider', c: '#F5B400', fg: '#1A1A1A' })),
       ...mets.filter(m => m.owner === u && m.status === 'returned').map(m => R('#/metric/' + m.id, metRef(m), `Metrics ${metLabel(m)}`, m.returned?.note || 'Renvoyé', null, { t: 'Renvoyé', c: '#C62828' }, true))] },
     { k: 'eq', t: 'Équipements à contrôler', c: '#AD1457', icon: 'extinguisher', rows: eqs.map(e => R('#/equip/' + e.id, eqRef(e), e.name || e.sub || eqType(e), [eqType(e), e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '), eqNext(e), { t: EQ_ST[eqState(e)].fr, c: EQ_ST[eqState(e)].c, fg: EQ_ST[eqState(e)].fg }, eqState(e) === 'overdue')) },
+    { k: 'sdoc', t: 'Documents d’entreprise à renouveler', c: '#6D4C41', icon: 'file', rows: (admin ? Object.values(subs) : []).filter(x => !x.archived).flatMap(x => subDocAlerts(x).map(d => R('#/sub/' + x.id, '', `${x.name} · ${d.type}`, d.label || '', d.expiry, { t: docState(d).fr, c: docState(d).c }, docState(d).k === 'expired'))) },
     { k: 'kb', t: 'À lire et confirmer', c: '#1565C0', icon: 'file', rows: kb.map(a => R('#/kb/' + a.id, '', a.name, a.category || '', null, null)) },
   ].filter(b => team || ['todo'].includes(b.k) || (b.rows && b.rows.length));
   const n = b => (b.acts || b.rows).length;
@@ -4884,7 +4885,8 @@ async function vSubs() {
         <div class="grow"><b>${esc(s.name || 'Sans nom')}</b>
           ${s.addedBy && !(PROJECT?.companyIds || []).includes(s.id) ? `<div class="small" style="color:var(--brand-2);font-weight:600">Ajoutée par ${esc(s.addedBy)}</div>` : ''}
           <div class="small muted">${n ? `${n} audit${n > 1 ? 's' : ''} · dernier le ${dateFR(last.date).slice(0, 5)}` : 'Pas encore audité'}${trend !== null && trend !== 0 ? ` · <span class="trend ${trend > 0 ? 'up' : 'down'}">${trend > 0 ? '▲ +' : '▼ '}${trend} pts</span>` : ''}</div>
-          ${open ? `<div class="small ${late ? 'late' : 'muted'}">${open} action${open > 1 ? 's' : ''} ouverte${open > 1 ? 's' : ''}${late ? ` · ${late} en retard` : ''}</div>` : ''}</div>
+          ${open ? `<div class="small ${late ? 'late' : 'muted'}">${open} action${open > 1 ? 's' : ''} ouverte${open > 1 ? 's' : ''}${late ? ` · ${late} en retard` : ''}</div>` : ''}
+          ${subDocAlerts(s).length ? `<div class="small late">${ic('alert', 14)} ${subDocAlerts(s).map(d => `${esc(d.type.split(' (')[0])} : ${docState(d).fr.toLowerCase()}`).join(' · ')}</div>` : ''}</div>
         ${pct === null ? '' : badge(pct)}</a>`).join('') || '<div class="empty">Aucune entreprise</div>'}
     <div class="row" style="justify-content:space-between;margin:14px 4px">
       <label class="row small" style="gap:8px"><input type="checkbox" id="arch" ${showArchived ? 'checked' : ''} style="width:22px;height:22px"> Archivés</label>
@@ -4949,6 +4951,42 @@ async function vSubEdit(id) {
   $('#logo-del')?.addEventListener('click', () => { s.logoId = null; save.flush(); render(); });
   $('#arch').onclick = () => { s.archived = !s.archived; save.flush(); toast(s.archived ? 'Archivé' : 'Réactivé'); render(); };
 }
+// ---- v4.48 : documents des entreprises (assurances, VCA…) avec date d'expiration ----
+const SUB_DOC_TYPES = ['Assurance responsabilité civile', 'Assurance accidents du travail', 'Certificat VCA / SCC de l’entreprise', 'Attestations VCA des travailleurs', 'Déclaration Limosa / Checkin@work', 'Attestation ONSS / dettes sociales', 'Certificats d’aptitude (grue, nacelle, chariot…)', 'Analyse de risques / plan de prévention', 'Autre'];
+const docState = d => { if (!d.expiry) return { k: 'none', fr: 'Sans date', c: '#78909C' }; const n = Math.round((new Date(d.expiry) - new Date(todayISO())) / 864e5);
+  return n < 0 ? { k: 'expired', fr: 'Expiré', c: '#C62828', n } : n <= 30 ? { k: 'soon', fr: n === 0 ? 'Expire aujourd’hui' : `Expire dans ${n} j`, c: '#E65100', n } : { k: 'ok', fr: 'Valide', c: '#2E7D32', n }; };
+const subDocAlerts = s => (s.docs || []).filter(d => ['expired', 'soon'].includes(docState(d).k));
+function subDocSheet(s, d, onDone) {
+  const isNew = !d; d = d ? { ...d, photos: [...(d.photos || [])] } : { id: crypto.randomUUID(), type: SUB_DOC_TYPES[0], label: '', expiry: '', notes: '', photos: [], addedAt: new Date().toISOString(), addedBy: cloud.enabled ? cloud.myName() : '' };
+  openSheet(`<h3>${isNew ? 'Ajouter un document' : 'Document'}</h3>
+    <label class="f">Type</label><select class="in" id="sd-type">${SUB_DOC_TYPES.map(t => `<option ${t === d.type ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+    <label class="f">Précision <span class="muted small">(n° de police, organisme…)</span></label><input class="in" id="sd-label" value="${esc(d.label)}" placeholder="ex. Ethias n° 45.123.456">
+    <label class="f">Valable jusqu’au</label><input class="in" type="date" id="sd-exp" value="${esc(d.expiry)}">
+    <label class="f">Photo ou scan</label><div id="sd-th"></div><label class="btn block">${ic('camera', 18)} Ajouter une photo<input type="file" accept="image/*" multiple hidden id="sd-ph"></label>
+    <label class="f">Remarque</label><textarea class="in" id="sd-notes" rows="2">${esc(d.notes)}</textarea>
+    <div style="display:grid;gap:10px;margin-top:14px"><button class="btn primary block" id="sd-ok">Enregistrer</button>${isNew ? '' : '<button class="btn block link" id="sd-del" style="color:#C62828">Supprimer ce document</button>'}</div>`, (el, close) => {
+    const th = async () => { el.querySelector('#sd-th').innerHTML = await thumbsHTML(d.photos); }; th();
+    el.querySelector('#sd-ph').onchange = async e => { d.photos.push(...await addPhotos(e.target.files)); e.target.value = ''; th(); };
+    el.querySelector('#sd-th').onclick = e => { const ph = e.target.closest('[data-photo]'); if (ph) photoViewer(ph.dataset.photo, async () => { d.photos = d.photos.filter(x => x !== ph.dataset.photo); th(); }, null); };
+    el.querySelector('#sd-ok').onclick = async () => {
+      Object.assign(d, { type: el.querySelector('#sd-type').value, label: el.querySelector('#sd-label').value.trim(), expiry: el.querySelector('#sd-exp').value, notes: el.querySelector('#sd-notes').value.trim(), updatedAt: new Date().toISOString() });
+      s.docs = [...(s.docs || []).filter(x => x.id !== d.id), d]; await db.put('subs', s); close(); toast('Document enregistré'); onDone();
+    };
+    el.querySelector('#sd-del')?.addEventListener('click', async () => { if (!await confirmBox('Supprimer ce document ?', '')) return; s.docs = (s.docs || []).filter(x => x.id !== d.id); await db.put('subs', s); close(); onDone(); });
+  });
+}
+function subDocsHTML(s, canEdit) {
+  const docs = [...(s.docs || [])].sort((a, b) => (a.expiry || '9').localeCompare(b.expiry || '9'));
+  const missing = SUB_DOC_TYPES.slice(0, 4).filter(t => !docs.some(d => d.type === t));
+  return `<div class="section-head"><span>Documents</span><span class="muted small">${docs.length}</span></div>
+    <div class="card menu-list sub-docs">${docs.map(d => { const st = docState(d); return `<button type="button" class="menu-row" data-sdoc="${d.id}" ${canEdit ? '' : 'disabled'}>
+        <span class="ib-dot" style="--c:${st.c}">${ic(st.k === 'ok' ? 'check' : st.k === 'none' ? 'file' : 'alert', 18)}</span>
+        <span class="grow"><b>${esc(d.type)}</b><small>${esc([d.label, d.expiry ? 'jusqu’au ' + dateFR(d.expiry) : '', d.photos?.length ? d.photos.length + ' photo' + (d.photos.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · '))}</small></span>
+        <span class="stage-chip" style="--sc:${st.c};--sf:#fff">${st.fr}</span></button>`; }).join('')
+      || `<div class="empty-state">${ic('file', 32)}<b>Aucun document</b><span class="small">Assurances, VCA, Limosa… avec leur date d’expiration : l’app prévient avant l’échéance.</span></div>`}
+    ${canEdit ? `<button type="button" class="btn block" id="sd-add" style="margin:8px">${ic('plus', 18)} Ajouter un document</button>` : ''}</div>
+    ${docs.length && missing.length ? `<p class="muted small" style="margin:6px 4px 0">Pas encore enregistré : ${missing.map(esc).join(', ')}.</p>` : ''}`;
+}
 async function vSub(id) {
   const s = await db.get('subs', id);
   if (!s) return vNotFound();
@@ -4960,6 +4998,7 @@ async function vSub(id) {
   const late = acts.filter(isLate).length;
   const last = [...pts].reverse().find(p => p.pct !== null);
   const { subs } = await maps();
+  const canDocs = cloud.isAdmin() || (cloud.enabled && s.owner === cloud.uid());
   view.innerHTML = `
     <div class="card sub-head" style="--c:${esc(s.color)}">
       ${s.logoId ? `<img class="logo" id="lg" style="width:56px;height:56px">` : `<span class="mono big">${esc(abbr(s.name))}</span>`}
@@ -4973,10 +5012,13 @@ async function vSub(id) {
       <div class="${late ? 'late' : ''}"><b>${late}</b><span>En retard</span></div>
     </div>
     <a class="btn primary big" href="#/new?sub=${id}" style="margin:6px 0 4px">${ic('plus')} Nouvel audit</a>
+    <div id="sub-docs">${subDocsHTML(s, canDocs)}</div>
     <div class="section-head"><span>Évolution du score</span></div>${scoreBars(pts)}
     <div class="section-head"><span>Actions ouvertes</span><span class="muted small">${open.length}</span></div>${open.map(a => actionCard(a, subs)).join('') || '<div class="empty">Aucune action ouverte</div>'}
     <div class="section-head"><span>Audits</span><span class="muted small">${insps.length}</span></div>${[...insps].reverse().map(i => inspCard(i, subs)).join('') || '<div class="empty">Aucun audit</div>'}`;
   if (s.logoId) { const u = await db.blobURL(s.logoId); if (u) $('#lg').src = u; }
+  const redraw = () => { $('#sub-docs').innerHTML = subDocsHTML(s, canDocs); };
+  $('#sub-docs').onclick = e => { if (!canDocs) return; if (e.target.closest('#sd-add')) return subDocSheet(s, null, redraw); const r = e.target.closest('[data-sdoc]'); if (r) subDocSheet(s, (s.docs || []).find(d => d.id === r.dataset.sdoc), redraw); };
 }
 /** Score de chaque audit en barres verticales colorées (plus lisible qu'une courbe) */
 function scoreBars(pts) {
@@ -5342,7 +5384,7 @@ async function pushCard() {
       <button class="btn ${st === 'on' ? '' : 'primary'}" id="push-tg">${st === 'on' ? 'Désactiver' : 'Activer'}</button></div>`;
   if (st === 'on') {
     const pr = await cloud.pushPrefs().catch(() => ({})) || {};
-    const C = [['inc', 'Incidents majeurs et sérieux, enquêtes'], ['perm', 'Permis et RAMS : à approuver, approuvés, refusés'], ['act', 'Actions : assignées, à vérifier, refusées'], ['late', 'Rappel du matin : mes actions en retard'], ...(cloud.isAdmin() ? [['eq', 'Contrôles d’équipement : le jour J et 7 jours avant']] : []), ['met', 'Metrics HSE à valider ou renvoyées']];
+    const C = [['inc', 'Incidents majeurs et sérieux, enquêtes'], ['perm', 'Permis et RAMS : à approuver, approuvés, refusés'], ['act', 'Actions : assignées, à vérifier, refusées'], ['late', 'Rappel du matin : mes actions en retard'], ...(cloud.isAdmin() ? [['eq', 'Contrôles d’équipement : le jour J et 7 jours avant'], ['doc', 'Documents d’entreprise : 30 j, 7 j et le jour de l’expiration']] : []), ['met', 'Metrics HSE à valider ou renvoyées']];
     box.insertAdjacentHTML('beforeend', `<div class="push-prefs"><p class="muted small" style="margin:14px 0 4px">Ce que je veux recevoir sur ce téléphone</p>${C.map(([k, l]) => `<label class="perm-row"><span class="grow">${l}</span><input type="checkbox" class="switch" data-pp="${k}" ${pr[k] === false ? '' : 'checked'}></label>`).join('')}</div>`);
     box.querySelectorAll('[data-pp]').forEach(c => c.onchange = async () => { pr[c.dataset.pp] = c.checked; try { await cloud.setPushPrefs(pr); toast('Choix enregistré'); } catch (err) { toast('Enregistrement impossible : ' + (err?.message || err)); } });
   }

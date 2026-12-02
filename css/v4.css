@@ -1138,3 +1138,10 @@ button.who-row:active { background: var(--surface-2); }
 .gs-row:active { background: var(--surface-2); }
 @media (hover: hover) and (pointer: fine) { .gs-row:hover { background: var(--surface-2); } }
 .gs-row .grow { min-width: 0; display: grid; } .gs-row small { color: var(--muted); font-size: 12.5px; }
+/* v4.48 : documents des entreprises */
+.sub-docs { padding: 4px 14px; }
+.sub-docs button.menu-row { width: 100%; padding: 10px 0; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; font: inherit; text-align: left; color: var(--ink); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sub-docs button.menu-row:first-child { border-top: 0; }
+.sub-docs button.menu-row:disabled { cursor: default; opacity: 1; }
+.sub-docs .menu-row .grow { min-width: 0; } .sub-docs .menu-row b { font-size: 15px; } .sub-docs .stage-chip { flex: none; }
+.sub-docs > .btn { width: calc(100% - 0px); margin: 8px 0 10px !important; }

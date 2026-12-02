@@ -11,7 +11,7 @@ async function cfg() {
   return CFG!;
 }
 
-// cat = catégorie que chacun peut couper dans Réglages → Notifications (inc, perm, act, met, late, eq)
+// cat = catégorie que chacun peut couper dans Réglages → Notifications (inc, perm, act, met, late, eq, doc)
 type Msg = { to: string[]; title: string; body: string; url: string; cat: string };
 
 async function admins(project: string): Promise<string[]> {
@@ -77,6 +77,18 @@ async function daily(): Promise<Msg[]> {
     const to = await admins(project); if (!to.length) continue;
     out.push({ to, title: 'Contrôles d’équipement', body: parts.join(' · ') + ' — touchez pour voir la liste', url: '#/equipment', cat: 'eq' });
   }
+  // documents d'entreprise (assurances, VCA…) : prévenir les admins 30 jours avant, 7 jours avant et le jour de l'expiration
+  const in30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+  const { data: subsD } = await sb.from('docs').select('project, data').eq('kind', 'sub').eq('deleted', false);
+  const docP: Record<string, string[]> = {};
+  for (const d of subsD || []) {
+    const s: any = d.data || {}; if (s.archived) continue;
+    for (const x of s.docs || []) if (x.expiry && [today, in7, in30].includes(x.expiry)) (docP[d.project] ||= []).push(`${s.name} : ${String(x.type).split(' (')[0]} ${x.expiry === today ? 'expire aujourd’hui' : x.expiry === in7 ? 'dans 7 jours' : 'dans 30 jours'}`);
+  }
+  for (const [project, l] of Object.entries(docP)) {
+    const to = await admins(project); if (!to.length) continue;
+    out.push({ to, title: l.length > 1 ? `${l.length} documents d’entreprise à renouveler` : 'Document d’entreprise à renouveler', body: l.slice(0, 3).join(' · ') + (l.length > 3 ? '…' : ''), url: '#/todo', cat: 'doc' });
+  }
   return out;
 }
 
@@ -90,7 +102,7 @@ Deno.serve(async req => {
     const subs = (all || []).filter((s: any) => s.prefs?.[m.cat] !== false); // catégorie coupée par la personne sur ce téléphone
     for (const s of subs) {
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: m.title, body: m.body, url: m.url, tag: e.op === 'daily' ? (m.cat === 'eq' ? 'controles' : 'retard') : `${e.kind}-${e.id}` }), { TTL: 86400 });
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: m.title, body: m.body, url: m.url, tag: e.op === 'daily' ? ({ eq: 'controles', doc: 'documents' } as Record<string, string>)[m.cat] || 'retard' : `${e.kind}-${e.id}` }), { TTL: 86400 });
         sent++;
       } catch (err: any) { if ([404, 410].includes(err?.statusCode)) await sb.from('push_subs').delete().eq('id', s.id); }
     }
