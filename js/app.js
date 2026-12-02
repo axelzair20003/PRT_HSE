@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.45.0';
+export const APP_VERSION = '4.46.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4121,7 +4121,7 @@ async function vEquip(id) {
       <div class="act-head-title">${esc(e.name || EQ_FR[e.sub] || e.sub || 'Nouvel équipement')}</div>
       <div class="muted small">${esc(eqType(e))}</div>
       <div class="ev-stats"><span><b>${eqLast(e) ? dateFR(eqLast(e)).slice(0, 5) : '—'}</b><small>dernier contrôle</small></span><span><b>${eqNext(e) ? dateFR(eqNext(e)).slice(0, 5) : '—'}</b><small>prochain</small></span><span><b>${(e.checks || []).length}</b><small>contrôles</small></span></div>
-      <div class="flow-btns"><div class="flow-2"><button class="btn ${e.outOfService ? 'primary' : 'danger'}" id="q-ko">${e.outOfService ? 'Remettre en service' : 'Hors service'}</button><button class="btn primary" id="q-check" ${eqReqs(e).length ? '' : 'disabled'}>${ic('check', 18)} Contrôler</button></div></div>
+      <div class="flow-btns"><div class="flow-2"><button class="btn ${e.outOfService ? 'primary' : 'danger'}" id="q-ko">${e.outOfService ? 'Remettre en service' : 'Hors service'}</button><button class="btn primary" id="q-check" ${eqReqs(e).length ? '' : 'disabled'}>${ic('check', 18)} Contrôler</button></div><button class="btn block" id="q-label" style="margin-top:8px">${ic('qr', 18)} Imprimer l’étiquette QR</button></div>
     </div>
     <div class="section-head"><span>Type d’équipement</span></div>
     <div class="card"><div class="chips-wrap">${Object.entries(EQ_CATS).map(([k, c]) => `<button type="button" class="pchip ${e.cat === k ? 'on' : ''}" data-ecat="${k}">${esc(c.fr || c.l)}</button>`).join('')}</div>
@@ -4166,6 +4166,7 @@ async function vEquip(id) {
     const ph = ev.target.closest('[data-photo]');
     if (ph) photoViewer(ph.dataset.photo, async () => { e.photos = e.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#q-thumbs').innerHTML = await thumbsHTML(e.photos); }, null);
     if (ev.target.closest('#q-ko')) { e.outOfService = !e.outOfService; save.flush(); toast(e.outOfService ? 'Équipement mis hors service' : 'Équipement remis en service'); render(); }
+    if (ev.target.closest('#q-label')) { save.flush(); eqLabelsPDF([e]); return; }
     if (ev.target.closest('#q-check')) {
       save.flush();
       const reqs = eqReqs(e); let req = reqs.find(r => e.next?.[r] === eqNext(e)) || reqs[0], ok = true;
@@ -4194,14 +4195,68 @@ async function vEquip(id) {
   });
 }
 const eqF = { st: '', cat: '', sub: '' };
+// ---- v4.46 : étiquettes QR des équipements + scanner ----
+const eqLink = e => location.origin + location.pathname + '#/equip/' + e.id;
+async function qrCanvas(text, px = 600) {
+  const qrcode = await lib('qr'); const q = qrcode(0, 'M'); q.addData(text); q.make();
+  const n = q.getModuleCount(), m = 2, cell = Math.floor(px / (n + 2 * m)), c = document.createElement('canvas'); c.width = c.height = cell * (n + 2 * m);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) x.fillRect((k + m) * cell, (r + m) * cell, cell, cell);
+  return c;
+}
+/** Planche A4 d'étiquettes (3 × 7, format Avery L7160 / 63,5 × 38,1 mm) — une par équipement */
+async function eqLabelsPDF(list) {
+  if (!list.length) return toast('Aucun équipement dans la liste affichée');
+  toast(`Préparation de ${list.length} étiquette${list.length > 1 ? 's' : ''}…`);
+  const { jsPDF } = await lib('pdf'); const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  const W = 63.5, H = 38.1, ML = 7.2, MT = 15.15, GX = 2.5, cols = 3, rows = 7;
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i], k = i % (cols * rows); if (i && !k) doc.addPage();
+    const x = ML + (k % cols) * (W + GX), y = MT + Math.floor(k / cols) * H;
+    doc.setDrawColor(225); doc.setLineWidth(.1); doc.roundedRect(x + .4, y + .4, W - .8, H - .8, 2, 2);
+    doc.addImage((await qrCanvas(eqLink(e), 360)).toDataURL('image/png'), 'PNG', x + 2.5, y + 4.05, 30, 30);
+    const tx = x + 34.5, tw = W - 36.5;
+    doc.setFillColor(11, 45, 91); doc.roundedRect(tx, y + 5, tw, 6.2, 1.2, 1.2, 'F');
+    doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.text(eqRef(e), tx + tw / 2, y + 9.2, { align: 'center' });
+    doc.setTextColor(20); doc.setFontSize(8.5); doc.text(doc.splitTextToSize(e.name || EQ_FR[e.sub] || e.sub || 'Équipement', tw).slice(0, 2), tx, y + 15.5);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(90);
+    doc.text(doc.splitTextToSize([e.serial ? 'N° ' + e.serial : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · ') || (EQ_CATS[e.cat]?.fr || ''), tw).slice(0, 2), tx, y + 23.5);
+    doc.setFontSize(6.5); doc.setTextColor(130); doc.text(doc.splitTextToSize((PROJECT?.name || 'Audit HSE') + ' · scanner pour contrôler', tw).slice(0, 2), tx, y + 31);
+  }
+  const blob = doc.output('blob'), name = `Etiquettes-QR-${todayISO()}.pdf`;
+  readySheet(new File([blob], name, { type: 'application/pdf' }));
+}
+async function vScan() {
+  setTop({ title: 'Scanner une étiquette', sub: 'Équipement QHSE', back: true });
+  view.innerHTML = `<div class="scan-wrap"><video id="sc-v" playsinline muted></video><div class="scan-frame" aria-hidden="true"></div></div>
+    <p class="muted small" style="text-align:center;margin:12px 0" id="sc-msg">Visez l’étiquette QR de l’équipement.</p>
+    <label class="btn block">${ic('camera')} Ou prendre une photo de l’étiquette<input type="file" accept="image/*" capture="environment" id="sc-f" hidden></label>`;
+  const msg = t => { const m = $('#sc-msg'); if (m) m.textContent = t; };
+  const go = txt => { const m = /#\/equip\/([^/?#\s]+)/.exec(txt || ''); if (!m) { msg('Ce QR code n’est pas une étiquette d’équipement de l’app.'); return false; } stop(); location.hash = '#/equip/' + m[1]; return true; };
+  let stream = null, live = true; const stop = () => { live = false; stream?.getTracks().forEach(t => t.stop()); };
+  onCleanup(stop);
+  const jsQR = await lib('scan').catch(e => { msg(e.message); return null; }); if (!jsQR) return;
+  const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+  const read = src => { const w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height; if (!w) return null;
+    const s = Math.min(1, 960 / Math.max(w, h)); cv.width = w * s; cv.height = h * s; cx.drawImage(src, 0, 0, cv.width, cv.height);
+    return jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height, { inversionAttempts: 'dontInvert' })?.data; };
+  $('#sc-f').onchange = async e => { const f = e.target.files[0]; if (!f) return; const img = new Image(); img.src = URL.createObjectURL(f); await img.decode().catch(() => {}); const t = read(img); URL.revokeObjectURL(img.src); if (!t) msg('Aucun QR code trouvé sur la photo, réessayez plus près.'); else go(t); };
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
+    if (!live) return stop(); const v = $('#sc-v'); v.srcObject = stream; await v.play();
+    const tick = () => { if (!live || !v.isConnected) return stop(); const t = read(v); if (t && go(t)) return; setTimeout(() => requestAnimationFrame(tick), 120); };
+    tick();
+  } catch { msg('Caméra indisponible : autorisez-la dans les réglages, ou prenez une photo de l’étiquette.'); $('.scan-wrap')?.classList.add('off'); }
+}
 async function vEquipList() {
-  setTop({ title: 'Équipement QHSE', sub: PROJECT?.name || '' });
+  setTop({ title: 'Équipement QHSE', sub: PROJECT?.name || '', actions: [{ icon: 'scan', aria: 'Scanner une étiquette QR', onClick: () => { location.hash = '#/scan'; } }] });
   await loadDir();
   const { subs, subList } = await maps();
   const all = (await pAll('equipment')).map(eqNorm).sort((a, b) => (eqNext(a) || '9').localeCompare(eqNext(b) || '9'));
   const n = k => all.filter(e => eqState(e) === k).length;
   const draw = () => {
     const list = lt('equip', all.filter(e => (!eqF.st || eqState(e) === eqF.st) && (!eqF.cat || e.cat === eqF.cat) && (!eqF.sub || e.subId === eqF.sub)), e => e.arrival || e.createdAt, e => [eqRef(e), e.name, eqType(e), e.serial, e.zone].join(' '));
+    eqF.shown = list; const qb = $('#q-qr'); if (qb) qb.lastChild.textContent = ` Étiquettes (${list.length})`;
     view.querySelectorAll('[data-qst]').forEach(a => a.classList.toggle('sel', a.dataset.qst === eqF.st && !!eqF.st));
     $('#qbody').innerHTML = `<div class="inc-cards">${list.map(e => { const S = EQ_ST[eqState(e)]; return `<a class="card link inc-card" href="#/equip/${e.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
         <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${eqNext(e) ? 'avant le ' + dateFR(eqNext(e)) : ''}</span></div>
@@ -4212,13 +4267,14 @@ async function vEquipList() {
           <td>${esc(eqReqs(e).map(r => EQ_REQ[r][0]).join(', ') || 'Nothing required')}</td><td>${eqLast(e) ? dateFR(eqLast(e)) : ''}</td><td>${eqNext(e) ? dateFR(eqNext(e)) : ''}</td><td>${e.arrival ? dateFR(e.arrival) : ''}</td><td>${esc(e.responsible || '')}</td><td>${esc(subs[e.subId]?.name || 'JDN-Besix')}</td></tr>`; }).join('')}</tbody></table></div>` : ''}`;
     view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = x => { if (!x.target.closest('a')) location.hash = r.dataset.href; });
   };
-  view.innerHTML = `<button class="btn primary big mod-new" id="q-new">${ic('plus')} Ajouter un équipement</button>${ltBar('equip')}
+  view.innerHTML = `<button class="btn primary big mod-new" id="q-new">${ic('plus')} Ajouter un équipement</button><div class="row" style="gap:8px;margin:-4px 0 12px"><button class="btn grow" id="q-qr">${ic('qr', 18)}<span> Étiquettes QR</span></button><a class="btn grow" href="#/scan">${ic('scan', 18)} Scanner</a></div>${ltBar('equip')}
     <div class="glance ev-glance"><a data-qst="overdue" class="${n('overdue') ? 'is-late' : ''}"><b>${n('overdue')}</b><span>En retard</span></a><a data-qst="due"><b>${n('due')}</b><span>À faire bientôt</span></a><a data-qst="out"><b>${n('out')}</b><span>Hors service</span></a></div>
     <div class="btns" style="margin:0 0 12px"><select class="in" id="q-fcat"><option value="">Tous les types</option>${Object.entries(EQ_CATS).map(([k, c]) => `<option value="${k}" ${eqF.cat === k ? 'selected' : ''}>${esc(c.fr || c.l)}</option>`).join('')}</select>
       <select class="in" id="q-fsub"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${eqF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
     <div id="qbody"></div>`;
   draw(); ltBind('equip', draw, 'Equipements');
   $('#q-new').onclick = () => newEquip();
+  $('#q-qr').onclick = () => eqLabelsPDF(eqF.shown || []);
   $('#q-fcat').onchange = x => { eqF.cat = x.target.value; draw(); };
   $('#q-fsub').onchange = x => { eqF.sub = x.target.value; draw(); };
   view.querySelectorAll('[data-qst]').forEach(a => a.onclick = () => { eqF.st = eqF.st === a.dataset.qst ? '' : a.dataset.qst; draw(); });
@@ -5928,6 +5984,7 @@ const routes = [
   [/^\/observations$/, vObservations, 'obs'],
   [/^\/incidents$/, vIncidents, 'inc'],
   [/^\/equipment$/, vEquipList, 'equip'],
+  [/^\/scan$/, vScan, 'equip'],
   [/^\/equip\/([^/]+)$/, vEquip, 'equip'],
   [/^\/chemicals$/, () => vRegList('chemical'), 'chem'],
   [/^\/chem\/([^/]+)$/, id => vRegItem('chemical', id), 'chem'],

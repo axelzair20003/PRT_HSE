@@ -1126,3 +1126,9 @@ button.who-row:active { background: var(--surface-2); }
 :root[data-theme="dark"] .glance a.is-late { background: #B3261E; box-shadow: none; } :root[data-theme="dark"] .glance a.is-late b, :root[data-theme="dark"] .glance a.is-late span { color: #fff; }
 :root[data-theme="dark"] .help-ic { color: color-mix(in srgb, var(--mc) 50%, #fff); }
 :root[data-theme="dark"] .menu-row .ib-dot { color: color-mix(in srgb, var(--c) 45%, #fff); background: color-mix(in srgb, var(--c) 28%, var(--surface)); }
+/* v4.46 : scanner d'étiquettes QR */
+.scan-wrap { position: relative; overflow: hidden; border-radius: 20px; background: #0B1220; aspect-ratio: 3 / 4; max-height: 62vh; margin: 0 auto; }
+.scan-wrap video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-frame { position: absolute; inset: 18% 14%; border-radius: 18px; box-shadow: 0 0 0 999px rgba(0,0,0,.42); outline: 3px solid #F5B400; outline-offset: -3px; }
+.scan-wrap.off { display: none; }
+@media (min-width: 1024px) { .scan-wrap { max-width: 480px; } }
