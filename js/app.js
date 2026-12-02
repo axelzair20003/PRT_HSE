@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.50.0';
+export const APP_VERSION = '4.50.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -5401,12 +5401,13 @@ async function pushCard() {
   box.innerHTML = install ? `<p style="margin:0"><b>Installez d’abord l’app</b> sur l’écran d’accueil : bouton Partager de Safari → « Sur l’écran d’accueil ». Ouvrez-la ensuite depuis son icône pour activer les notifications.</p>`
     : st === 'unsupported' ? '<p class="muted" style="margin:0">Ce navigateur ne permet pas les notifications.</p>'
     : st === 'denied' ? '<p style="margin:0">Notifications bloquées. Autorisez-les dans les réglages du téléphone (Notifications → Audit HSE).</p>'
-    : `<div class="row" style="gap:12px"><span class="grow"><b>${st === 'on' ? 'Activées sur ce téléphone' : 'Recevoir les notifications'}</b><small class="muted" style="display:block">Incident à valider, permis à approuver, action assignée, refus…</small></span>
-      <button class="btn ${st === 'on' ? '' : 'primary'}" id="push-tg">${st === 'on' ? 'Désactiver' : 'Activer'}</button></div>`;
+    : `<div class="push-head"><span class="push-ic ${st === 'on' ? 'on' : ''}">${ic('bell', 22)}</span><span class="grow"><b>${st === 'on' ? 'Activées sur ce téléphone' : 'Désactivées'}</b><small>${st === 'on' ? 'Vous êtes prévenu même app fermée' : 'Soyez prévenu quand on a besoin de vous'}</small></span>
+      <button class="btn ${st === 'on' ? 'ghost-sm' : 'primary'}" id="push-tg">${st === 'on' ? 'Couper' : 'Activer'}</button></div>`;
   if (st === 'on') {
     const pr = await cloud.pushPrefs().catch(() => ({})) || {};
-    const C = [['inc', 'Incidents majeurs et sérieux, enquêtes'], ['perm', 'Permis et RAMS : à approuver, approuvés, refusés'], ['act', 'Actions : assignées, à vérifier, refusées'], ['late', 'Rappel du matin : mes actions en retard'], ...(cloud.isAdmin() ? [['eq', 'Contrôles d’équipement : le jour J et 7 jours avant'], ['doc', 'Documents d’entreprise : 30 j, 7 j et le jour de l’expiration']] : []), ['met', 'Metrics HSE à valider ou renvoyées']];
-    box.insertAdjacentHTML('beforeend', `<div class="push-prefs"><p class="muted small" style="margin:14px 0 4px">Ce que je veux recevoir sur ce téléphone</p>${C.map(([k, l]) => `<label class="perm-row"><span class="grow">${l}</span><input type="checkbox" class="switch" data-pp="${k}" ${pr[k] === false ? '' : 'checked'}></label>`).join('')}</div>`);
+    const C = [['inc', 'siren', '#C62828', 'Incidents graves', 'Majeurs et sérieux, enquêtes'], ['perm', 'permit', '#B45309', 'Permis et RAMS', 'À approuver, approuvés, refusés'], ['act', 'check', '#2E7D32', 'Actions', 'Assignées, à vérifier, refusées'], ['late', 'clock', '#0B2D5B', 'Rappel du matin', 'Mes actions en retard, à 7h30'],
+      ...(cloud.isAdmin() ? [['eq', 'extinguisher', '#AD1457', 'Contrôles d’équipement', 'Le jour J et 7 jours avant'], ['doc', 'file', '#6D4C41', 'Documents d’entreprise', '30 j, 7 j et le jour de l’expiration']] : []), ['met', 'chart', '#0B7285', 'Metrics HSE', 'À valider ou renvoyées']];
+    box.insertAdjacentHTML('beforeend', `<div class="push-prefs"><p class="push-sub">Ce que je reçois</p>${C.map(([k, icn, c, t, sub]) => `<label class="pp-row"><span class="help-ic" style="--mc:${c}">${ic(icn, 18)}</span><span class="grow"><b>${t}</b><small>${sub}</small></span><input type="checkbox" class="switch" data-pp="${k}" ${pr[k] === false ? '' : 'checked'} aria-label="${esc(t)}"></label>`).join('')}</div>`);
     box.querySelectorAll('[data-pp]').forEach(c => c.onchange = async () => { pr[c.dataset.pp] = c.checked; try { await cloud.setPushPrefs(pr); toast('Choix enregistré'); } catch (err) { toast('Enregistrement impossible : ' + (err?.message || err)); } });
   }
   $('#push-tg')?.addEventListener('click', async () => {
@@ -5427,7 +5428,7 @@ async function vSettings() {
   const persisted = await navigator.storage?.persisted?.().catch(() => false);
   view.innerHTML = `
     ${cloud.enabled && PUSH_READY ? '<div class="section-head"><span>Notifications</span></div><div class="card" id="push-card"><span class="muted small">Vérification…</span></div>' : ''}
-    <a class="card link row" href="#/privacy" style="gap:10px;margin-top:12px">${ic('shield', 18)}<span class="grow"><b>Confidentialité</b><small class="muted" style="display:block">Vos données, qui les voit, vos droits (RGPD)</small></span>${ic('chevron', 16)}</a>
+    <div class="menu-list set-list" style="margin-top:12px"><a href="#/privacy">${ic('shield')}<span class="grow"><b>Confidentialité</b><small>Vos données, qui les voit, vos droits (RGPD)</small></span>${ic('chevron')}</a></div>
     ${cloud.enabled ? `<div class="card row member">
       <span class="avatar">${esc((cloud.myName() || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase())}</span>
       <div class="grow"><b>${esc(cloud.myName())}</b> ${cloud.isAdmin() ? '<span class="chip role">Admin</span>' : '<span class="chip role insp">Inspecteur</span>'}

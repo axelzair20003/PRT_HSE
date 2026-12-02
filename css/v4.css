@@ -1191,3 +1191,14 @@ button.who-row:active { background: var(--surface-2); }
 .guide { display: grid; gap: 12px; margin: 12px 0 4px; }
 .guide-row { display: flex; gap: 12px; align-items: flex-start; } .guide-row b { display: block; font-size: 15.5px; } .guide-row small { display: block; color: var(--muted); font-size: 13.5px; line-height: 1.4; margin-top: 2px; }
 .guide-row .help-ic { flex: none; }
+/* v4.50.1 : carte notifications */
+#push-card { padding: 14px 16px; }
+.push-head { display: flex; align-items: center; gap: 12px; }
+.push-head .grow { min-width: 0; } .push-head b { display: block; font-size: 16px; } .push-head small { display: block; color: var(--muted); font-size: 13px; margin-top: 1px; }
+.push-ic { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--surface-2); color: var(--muted); }
+.push-ic.on { background: rgba(46,125,50,.12); color: #2E7D32; }
+.btn.ghost-sm { min-height: 40px; padding: 0 14px; font-size: 14.5px; background: var(--surface-2); color: var(--ink); box-shadow: none; }
+.push-sub { margin: 16px 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); }
+.pp-row { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 8px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.pp-row .grow { min-width: 0; } .pp-row b { display: block; font-size: 15px; } .pp-row small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.3; }
+.pp-row .help-ic { width: 34px; height: 34px; flex: none; }
