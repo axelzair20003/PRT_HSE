@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.53.1';
+export const APP_VERSION = '4.54.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -3657,8 +3657,8 @@ async function vEvent(id) {
     if (e.target.closest('#iv-mail')) { save.flush(); return evMail(ev, T); }
     if (e.target.closest('#iv-ics')) { save.flush(); return readySheet(new File([evICS(ev, T)], `${(ev.title || 'formation').replace(/[^a-z0-9]+/gi, '-').slice(0, 40)}.ics`, { type: 'text/calendar' })); }
     { const rm = e.target.closest('[data-irm]'); if (rm) { ev.invitees.splice(+rm.dataset.irm, 1); ev.participants = [...new Set(ev.invitees.map(x => x.uid).filter(Boolean))]; save.flush(); $('#e-inv').innerHTML = inviteesHTML(ev, edit); return; } }
-    { const sg = e.target.closest('[data-isign]'); if (sg) { const x = ev.invitees[+sg.dataset.isign]; save.flush(); return personSignSheet({ title: 'Présence', intro: `${esc(x.name)} confirme avoir suivi « ${esc(ev.title || T.l)} ».`, withCompany: true, prefill: { name: x.name, company: x.company }, onSave: async a => { ev.attendees = [...(ev.attendees || []), a]; await db.put('events', ev); toast(`${a.name} : présence enregistrée`); render(); } }); } }
-    if (e.target.closest('#e-sign')) { save.flush(); personSignSheet({ title: 'Présence', intro: `Le participant confirme avoir suivi « ${esc(ev.title || T.l)} ».`, withCompany: true, onSave: async a => { ev.attendees = [...(ev.attendees || []), a]; await db.put('events', ev); toast(`${a.name} : présence signée`); render(); } }); }
+    { const sg = e.target.closest('[data-isign]'); if (sg) { const x = ev.invitees[+sg.dataset.isign]; save.flush(); return personSignSheet({ title: 'Présence', intro: `${esc(x.name)} confirme avoir suivi « ${esc(ev.title || T.l)} ».`, withCompany: true, prefill: { name: x.name, company: x.company }, onSave: async a => { ev.attendees = [...(ev.attendees || []), a]; await db.put('events', ev); await certFromEvent(ev, a); toast(`${a.name} : présence enregistrée`); render(); } }); } }
+    if (e.target.closest('#e-sign')) { save.flush(); personSignSheet({ title: 'Présence', intro: `Le participant confirme avoir suivi « ${esc(ev.title || T.l)} ».`, withCompany: true, onSave: async a => { ev.attendees = [...(ev.attendees || []), a]; await db.put('events', ev); await certFromEvent(ev, a); toast(`${a.name} : présence signée`); render(); } }); }
     if (e.target.closest('#e-del') && await confirmBox('Supprimer cette communication ?', '', 'Supprimer')) { await db.remove('events', ev.id); location.replace('#/events'); }
   });
 }
@@ -4452,6 +4452,7 @@ async function homeInbox(acts, subs, prof) {
       ...mets.filter(m => m.owner === u && m.status === 'returned').map(m => R('#/metric/' + m.id, metRef(m), `Metrics ${metLabel(m)}`, m.returned?.note || 'Renvoyé', null, { t: 'Renvoyé', c: '#C62828' }, true))] },
     { k: 'eq', t: 'Équipements à contrôler', c: '#AD1457', icon: 'extinguisher', rows: eqs.map(e => R('#/equip/' + e.id, eqRef(e), e.name || e.sub || eqType(e), [eqType(e), e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '), eqNext(e), { t: EQ_ST[eqState(e)].fr, c: EQ_ST[eqState(e)].c, fg: EQ_ST[eqState(e)].fg }, eqState(e) === 'overdue')) },
     { k: 'evinv', t: 'Formations et réunions où je suis invité', c: '#6A1B9A', icon: 'megaphone', rows: evInv.map(e => R('#/event/' + e.id, '', `${(EVENT_TYPES[e.type] || EVENT_TYPES.comm).l} · ${e.title || ''}`, [e.time ? 'à ' + e.time : '', e.zone ? 'zone ' + e.zone : '', e.presenter ? 'par ' + e.presenter : ''].filter(Boolean).join(' · '), e.date, { t: e.date === todayISO() ? 'Aujourd’hui' : 'Invité', c: '#6A1B9A' })) },
+    { k: 'scert', t: 'Certificats du personnel à renouveler', c: '#0B7285', icon: 'users', rows: (admin ? Object.values(subs) : []).filter(x => !x.archived).flatMap(x => staffAlerts(x).map(({ w, c }) => R('#/sub/' + x.id, '', `${w.name} · ${c.type}`, x.name, c.expiry, { t: docState(c).fr, c: docState(c).c }, docState(c).k === 'expired'))) },
     { k: 'sdoc', t: 'Documents d’entreprise à renouveler', c: '#6D4C41', icon: 'file', rows: (admin ? Object.values(subs) : []).filter(x => !x.archived).flatMap(x => subDocAlerts(x).map(d => R('#/sub/' + x.id, '', `${x.name} · ${d.type}`, d.label || '', d.expiry, { t: docState(d).fr, c: docState(d).c }, docState(d).k === 'expired'))) },
     { k: 'kb', t: 'À lire et confirmer', c: '#1565C0', icon: 'file', rows: kb.map(a => R('#/kb/' + a.id, '', a.name, a.category || '', null, null)) },
   ].filter(b => team || ['todo'].includes(b.k) || (b.rows && b.rows.length));
@@ -4995,7 +4996,8 @@ async function vSubs() {
           ${s.addedBy && !(PROJECT?.companyIds || []).includes(s.id) ? `<div class="small" style="color:var(--brand-2);font-weight:600">Ajoutée par ${esc(s.addedBy)}</div>` : ''}
           <div class="small muted">${n ? `${n} audit${n > 1 ? 's' : ''} · dernier le ${dateFR(last.date).slice(0, 5)}` : 'Pas encore audité'}${trend !== null && trend !== 0 ? ` · <span class="trend ${trend > 0 ? 'up' : 'down'}">${trend > 0 ? '▲ +' : '▼ '}${trend} pts</span>` : ''}</div>
           ${open ? `<div class="small ${late ? 'late' : 'muted'}">${open} action${open > 1 ? 's' : ''} ouverte${open > 1 ? 's' : ''}${late ? ` · ${late} en retard` : ''}</div>` : ''}
-          ${subDocAlerts(s).length ? `<div class="small late">${ic('alert', 14)} ${subDocAlerts(s).map(d => `${esc(d.type.split(' (')[0])} : ${docState(d).fr.toLowerCase()}`).join(' · ')}</div>` : ''}</div>
+          ${subDocAlerts(s).length ? `<div class="small late">${ic('alert', 14)} ${subDocAlerts(s).map(d => `${esc(d.type.split(' (')[0])} : ${docState(d).fr.toLowerCase()}`).join(' · ')}</div>` : ''}
+          ${staffAlerts(s).length ? `<div class="small late">${ic('users', 14)} ${staffAlerts(s).length} certificat${staffAlerts(s).length > 1 ? 's' : ''} du personnel à renouveler</div>` : ''}</div>
         ${pct === null ? '' : badge(pct)}</a>`).join('') || '<div class="empty">Aucune entreprise</div>'}
     <div class="row" style="justify-content:space-between;margin:14px 4px">
       <label class="row small" style="gap:8px"><input type="checkbox" id="arch" ${showArchived ? 'checked' : ''} style="width:22px;height:22px"> Archivés</label>
@@ -5096,6 +5098,58 @@ function subDocsHTML(s, canEdit) {
     ${canEdit ? `<button type="button" class="btn block" id="sd-add" style="margin:8px">${ic('plus', 18)} Ajouter un document</button>` : ''}</div>
     ${docs.length && missing.length ? `<p class="muted small" style="margin:6px 4px 0">Pas encore enregistré : ${missing.map(esc).join(', ')}.</p>` : ''}`;
 }
+// ---- v4.54 : personnel des sous-traitants (formations et certificats, avec expiration) ----
+const CERT_TYPES = ['VCA / SCC (base)', 'VCA VOL (cadre)', 'BA4 / BA5 (électricité)', 'Travail en hauteur / harnais', 'Nacelle (IPAF)', 'Chariot élévateur', 'Grue / pontier', 'Élingueur', 'Échafaudage (monteur)', 'Secouriste / premiers soins', 'Espace confiné', 'Permis feu / travaux à chaud', 'Autre'];
+const staffWorst = w => { const st = (w.certs || []).map(docState); return st.find(x => x.k === 'expired') || st.find(x => x.k === 'soon') || (st.length ? { k: 'ok', fr: `${st.length} certificat${st.length > 1 ? 's' : ''}`, c: '#2E7D32' } : { k: 'none', fr: 'Aucun certificat', c: '#78909C' }); };
+const staffAlerts = s => (s.staff || []).flatMap(w => (w.certs || []).filter(c => ['expired', 'soon'].includes(docState(c).k)).map(c => ({ w, c })));
+function staffHTML(s, canEdit) {
+  const staff = [...(s.staff || [])].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  return `<div class="section-head"><span>Personnel</span><span class="muted small">${staff.length || ''}</span></div>
+    <div class="card menu-list sub-docs">${staff.map(w => { const st = staffWorst(w); return `<button type="button" class="menu-row" data-staff="${w.id}">
+        <span class="p-av">${initialsOf(w.name)}</span><span class="grow"><b>${esc(w.name)}</b><small>${esc([w.job, w.badge ? 'badge ' + w.badge : '', (w.certs || []).map(c => c.type.split(' (')[0].split(' /')[0]).slice(0, 3).join(', ')].filter(Boolean).join(' · '))}</small></span>
+        <span class="stage-chip" style="--sc:${st.c};--sf:#fff">${esc(st.fr)}</span></button>`; }).join('')
+      || `<div class="empty-state">${ic('users', 32)}<b>Aucune personne enregistrée</b><span class="small">Notez les ouvriers et leurs formations (VCA, nacelle, BA4…) : l’app prévient avant qu’un certificat expire.</span></div>`}
+    ${canEdit ? `<button type="button" class="btn block" id="st-add" style="margin:8px 0 10px">${ic('plus', 18)} Ajouter une personne</button>` : ''}</div>`;
+}
+function staffSheet(s, w, canEdit, onDone) {
+  const isNew = !w; w = w ? { ...w, certs: (w.certs || []).map(c => ({ ...c })) } : { id: crypto.randomUUID(), name: '', job: '', badge: '', certs: [] };
+  const certRow = (c, i) => { const st = docState(c); return `<div class="pp-row"><span class="ib-dot" style="--c:${st.c}">${ic(st.k === 'ok' ? 'check' : st.k === 'none' ? 'file' : 'alert', 16)}</span><span class="grow"><b>${esc(c.type)}</b><small>${esc([c.obtained ? 'obtenu le ' + dateFR(c.obtained) : '', c.expiry ? 'jusqu’au ' + dateFR(c.expiry) : 'sans date de fin', c.fromEvent ? 'formation enregistrée dans l’app' : ''].filter(Boolean).join(' · '))}</small></span><span class="stage-chip" style="--sc:${st.c};--sf:#fff">${st.fr}</span>${canEdit ? `<button type="button" class="icon-btn" data-crm="${i}" aria-label="Retirer">${ic('x', 16)}</button>` : ''}</div>`; };
+  openSheet(`<h3>${isNew ? 'Nouvelle personne' : esc(w.name)}</h3><p class="muted small" style="margin-top:-6px">${esc(s.name)}</p>
+    <label class="f">Nom et prénom</label><input class="in" id="sw-n" value="${esc(w.name)}" autocomplete="off" ${canEdit ? '' : 'disabled'}>
+    <div class="btns" style="margin:0"><div><label class="f">Fonction</label><input class="in" id="sw-j" value="${esc(w.job || '')}" placeholder="ex. monteur, grutier" autocomplete="off" ${canEdit ? '' : 'disabled'}></div><div><label class="f">N° de badge</label><input class="in" id="sw-b" value="${esc(w.badge || '')}" autocomplete="off" ${canEdit ? '' : 'disabled'}></div></div>
+    <label class="f">Formations et certificats</label><div class="iv-list" id="sw-c"></div>
+    ${canEdit ? `<details class="more" id="sw-new"><summary>Ajouter un certificat</summary>
+      <label class="f">Formation</label><select class="in" id="sc-t">${CERT_TYPES.map(t => `<option>${esc(t)}</option>`).join('')}</select>
+      <div class="btns" style="margin:0"><div><label class="f">Obtenu le</label><input class="in" type="date" id="sc-o"></div><div><label class="f">Valable jusqu’au</label><input class="in" type="date" id="sc-e"></div></div>
+      <label class="btn block" style="margin-top:8px">${ic('camera', 18)} Photo du certificat<input type="file" accept="image/*" hidden id="sc-ph"></label><div id="sc-th"></div>
+      <button type="button" class="btn block" id="sc-add" style="margin-top:8px">${ic('plus', 18)} Ajouter ce certificat</button></details>` : ''}
+    <div style="display:grid;gap:10px;margin-top:14px">${canEdit ? `<button class="btn primary block" id="sw-ok">Enregistrer</button>${isNew ? '' : '<button class="btn block link" id="sw-del" style="color:#C62828">Retirer cette personne</button>'}` : '<button class="btn block" data-close>Fermer</button>'}</div>`, (el, close) => {
+    let ph = [];
+    const draw = () => { el.querySelector('#sw-c').innerHTML = (w.certs || []).sort((a, b) => (a.expiry || '9').localeCompare(b.expiry || '9')).map(certRow).join('') || '<p class="muted small" style="margin:4px 0">Aucun certificat pour l’instant.</p>'; };
+    draw();
+    el.querySelector('#sc-ph')?.addEventListener('change', async e => { ph.push(...await addPhotos(e.target.files)); el.querySelector('#sc-th').innerHTML = await thumbsHTML(ph); });
+    el.querySelector('#sc-add')?.addEventListener('click', () => { const type = el.querySelector('#sc-t').value, obtained = el.querySelector('#sc-o').value, expiry = el.querySelector('#sc-e').value;
+      w.certs.push({ id: crypto.randomUUID(), type, obtained, expiry, photos: ph }); ph = []; el.querySelector('#sc-th').innerHTML = ''; ['#sc-o', '#sc-e'].forEach(k => { el.querySelector(k).value = ''; }); draw(); toast('Certificat ajouté — pensez à enregistrer'); });
+    el.querySelector('#sw-c').addEventListener('click', e => { const b = e.target.closest('[data-crm]'); if (b) { w.certs.splice(+b.dataset.crm, 1); draw(); } });
+    el.querySelector('#sw-ok')?.addEventListener('click', async () => {
+      w.name = el.querySelector('#sw-n').value.trim(); if (!w.name) return el.querySelector('#sw-n').focus();
+      w.job = el.querySelector('#sw-j').value.trim(); w.badge = el.querySelector('#sw-b').value.trim(); w.updatedAt = new Date().toISOString();
+      s.staff = [...(s.staff || []).filter(x => x.id !== w.id), w]; await db.put('subs', s); close(); toast('Personnel enregistré'); onDone();
+    });
+    el.querySelector('#sw-del')?.addEventListener('click', async () => { if (!await confirmBox(`Retirer ${w.name} ?`, 'Ses certificats enregistrés seront retirés de l’app.', 'Retirer')) return; s.staff = (s.staff || []).filter(x => x.id !== w.id); await db.put('subs', s); close(); onDone(); });
+  });
+}
+/** Présence à une formation certifiante → certificat ajouté automatiquement à la fiche de la personne dans son entreprise */
+async function certFromEvent(ev, a) {
+  if (ev.certifying !== true || !a?.company) return;
+  const subsAll = await db.all('subs'), norm = t => String(t || '').trim().toLowerCase();
+  const s = subsAll.find(x => !x.deleted && norm(x.name) === norm(a.company)); if (!s) return;
+  s.staff ||= []; let w = s.staff.find(x => norm(x.name) === norm(a.name));
+  if (!w) { w = { id: crypto.randomUUID(), name: a.name.trim(), badge: a.badge || '', certs: [] }; s.staff.push(w); }
+  w.certs ||= []; if (w.certs.some(c => c.fromEvent === ev.id)) return;
+  w.certs.push({ id: crypto.randomUUID(), type: ev.certName || `Formation ${ev.title || ''}`.trim(), obtained: ev.date || todayISO(), expiry: evCertUntil(ev), fromEvent: ev.id, body: ev.certBody || '' });
+  await db.put('subs', s).catch(() => {}); toast(`Certificat ajouté à la fiche de ${a.name} (${s.name})`);
+}
 async function vSub(id) {
   const s = await db.get('subs', id);
   if (!s) return vNotFound();
@@ -5122,11 +5176,14 @@ async function vSub(id) {
     </div>
     <a class="btn primary big" href="#/new?sub=${id}" style="margin:6px 0 4px">${ic('plus')} Nouvel audit</a>
     <div id="sub-docs">${subDocsHTML(s, canDocs)}</div>
+    <div id="sub-staff">${staffHTML(s, canDocs)}</div>
     <div class="section-head"><span>Évolution du score</span></div>${scoreBars(pts)}
     <div class="section-head"><span>Actions ouvertes</span><span class="muted small">${open.length}</span></div>${open.map(a => actionCard(a, subs)).join('') || '<div class="empty">Aucune action ouverte</div>'}
     <div class="section-head"><span>Audits</span><span class="muted small">${insps.length}</span></div>${[...insps].reverse().map(i => inspCard(i, subs)).join('') || '<div class="empty">Aucun audit</div>'}`;
   if (s.logoId) { const u = await db.blobURL(s.logoId); if (u) $('#lg').src = u; }
   const redraw = () => { $('#sub-docs').innerHTML = subDocsHTML(s, canDocs); };
+  const redrawStaff = () => { $('#sub-staff').innerHTML = staffHTML(s, canDocs); };
+  $('#sub-staff').onclick = e => { if (e.target.closest('#st-add')) return staffSheet(s, null, canDocs, redrawStaff); const r = e.target.closest('[data-staff]'); if (r) staffSheet(s, (s.staff || []).find(w => w.id === r.dataset.staff), canDocs, redrawStaff); };
   $('#sub-docs').onclick = e => { if (!canDocs) return; if (e.target.closest('#sd-add')) return subDocSheet(s, null, redraw); const r = e.target.closest('[data-sdoc]'); if (r) subDocSheet(s, (s.docs || []).find(d => d.id === r.dataset.sdoc), redraw); };
 }
 /** Score de chaque audit en barres verticales colorées (plus lisible qu'une courbe) */
@@ -6613,4 +6670,10 @@ function drawSync(st = cloud.status) {
   let h = vv.height;
   vv.addEventListener('resize', () => { if (vv.height > h + 80) fix(); h = vv.height; });
   document.addEventListener('focusout', e => { if (e.target.matches?.('input, textarea, select')) setTimeout(fix, 120); });
+  // v4.53.2 : même problème au retour d'une autre app (Mail, appareil photo, dictée) ou quand l'iPhone se rallume
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { setTimeout(fix, 60); setTimeout(fix, 400); } });
+  window.addEventListener('pageshow', () => setTimeout(fix, 60));
+  window.addEventListener('orientationchange', () => setTimeout(fix, 300));
+  // filet de sécurité : la zone visible est décalée alors qu'aucun clavier n'est ouvert → on recale
+  vv.addEventListener('scroll', () => { if (vv.offsetTop > 2 && !document.activeElement?.matches?.('input, textarea, select')) fix(); });
 })();

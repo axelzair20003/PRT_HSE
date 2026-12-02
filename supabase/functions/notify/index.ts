@@ -90,6 +90,7 @@ async function daily(): Promise<Msg[]> {
   for (const d of subsD || []) {
     const s: any = d.data || {}; if (s.archived) continue;
     for (const x of s.docs || []) if (x.expiry && [today, in7, in30].includes(x.expiry)) (docP[d.project] ||= []).push(`${s.name} : ${String(x.type).split(' (')[0]} ${x.expiry === today ? 'expire aujourd’hui' : x.expiry === in7 ? 'dans 7 jours' : 'dans 30 jours'}`);
+    for (const w of s.staff || []) for (const c of w.certs || []) if (c.expiry && [today, in7, in30].includes(c.expiry)) (docP[d.project] ||= []).push(`${s.name} : certificat ${String(c.type).split(' (')[0]} ${c.expiry === today ? 'expire aujourd’hui' : c.expiry === in7 ? 'dans 7 jours' : 'dans 30 jours'}`);
   }
   for (const [project, l] of Object.entries(docP)) {
     const to = await admins(project); if (!to.length) continue;
