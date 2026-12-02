@@ -1361,3 +1361,6 @@ h1, h2, h3, .section-head { letter-spacing: -0.01em; text-wrap: balance; }
 .prio-High, .prio-Medium, .prio-Low { border-left: 0 !important; position: relative; }
 .prio-High::before, .prio-Medium::before, .prio-Low::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--c-red); }
 .prio-Medium::before { background: var(--c-orange); } .prio-Low::before { background: var(--c-blue); }
+.notice { gap: 10px; padding-left: var(--s3); }
+.notice > .small-btn { padding: 0 10px; }
+.notice > .notice-x { width: 36px; }
