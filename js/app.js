@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.52.1';
+export const APP_VERSION = '4.53.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -3473,10 +3473,10 @@ async function homePermits(subs) {
 }
 
 /** Signature d'une personne sur le téléphone (nom, n° de badge, signature au doigt) — sans compte */
-function personSignSheet({ title, intro, withCompany = false, onSave }) {
+function personSignSheet({ title, intro, withCompany = false, onSave, prefill = {} }) {
   openSheet(`<h3>${esc(title)}</h3><p class="muted small" style="margin-top:-6px">${intro}</p>
-    <div class="btns" style="margin:0"><div><label class="f" style="margin-top:0">Nom complet</label><input class="in" id="ws-n" autocomplete="off"></div><div><label class="f" style="margin-top:0">N° de badge</label><input class="in" id="ws-b" autocomplete="off" inputmode="numeric"></div></div>
-    ${withCompany ? `<label class="f">Entreprise</label><input class="in" id="ws-c2" autocomplete="off">` : ''}
+    <div class="btns" style="margin:0"><div><label class="f" style="margin-top:0">Nom complet</label><input class="in" id="ws-n" autocomplete="off" value="${esc(prefill.name || '')}"></div><div><label class="f" style="margin-top:0">N° de badge</label><input class="in" id="ws-b" autocomplete="off" inputmode="numeric"></div></div>
+    ${withCompany ? `<label class="f">Entreprise</label><input class="in" id="ws-c2" autocomplete="off" value="${esc(prefill.company || '')}">` : ''}
     <label class="f">Signature</label><canvas class="sig-pad" id="ws-c"></canvas>
     <div class="btns" style="margin-top:10px"><button class="btn" id="ws-x">Effacer</button><button class="btn primary" id="ws-ok">Valider</button></div>`,
   (el, close) => {
@@ -3534,6 +3534,63 @@ async function newEvent() {
     });
   });
 }
+// ---- v4.53 : invités d'une formation / réunion, mail groupé, calendrier ----
+const evDurMin = ev => { const d = String(ev.durationH || ''); const m = { '1/4 h': 15, '1/2 h': 30, '3/4 h': 45 }[d]; return m || (parseFloat(d) ? parseFloat(d) * 60 : 60); };
+function evICS(ev, T) {
+  const pad = n => String(n).padStart(2, '0'), [y, mo, d] = (ev.date || todayISO()).split('-').map(Number), [h, mi] = (ev.time || '08:00').split(':').map(Number);
+  const st = new Date(y, mo - 1, d, h, mi), en = new Date(st.getTime() + evDurMin(ev) * 60000);
+  const f = x => `${x.getFullYear()}${pad(x.getMonth() + 1)}${pad(x.getDate())}T${pad(x.getHours())}${pad(x.getMinutes())}00`;
+  const tx = t => String(t || '').replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n');
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Audit HSE//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT', `UID:${ev.id}@audit-hse`, `DTSTAMP:${f(new Date())}`, `DTSTART:${f(st)}`, `DTEND:${f(en)}`,
+    `SUMMARY:${tx(`${T.l} · ${ev.title || ''}`)}`, `LOCATION:${tx([PROJECT?.name, ev.zone ? 'zone ' + ev.zone : ''].filter(Boolean).join(' · '))}`, `DESCRIPTION:${tx([ev.topics, ev.presenter ? 'Animateur : ' + ev.presenter : ''].filter(Boolean).join('\n'))}`,
+    'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+}
+async function evMail(ev, T) {
+  const prof = (await db.getMeta('profiles')) || {};
+  const mails = [...new Set((ev.invitees || []).map(x => x.email || prof[x.uid]?.email).filter(Boolean))];
+  if (!mails.length) return toast('Aucune adresse email parmi les invités : ajoutez-les avec leur email');
+  const when = `${ev.date ? dateFR(ev.date) : ''}${ev.time ? ' à ' + ev.time : ''}`;
+  const subject = `${T.l} : ${ev.title || ''} — ${when}`;
+  const body = [`Bonjour,`, ``, `Vous êtes invité(e) : ${T.l.toLowerCase()} « ${ev.title || ''} ».`, `Quand : ${when}${ev.durationH ? ' (durée ' + ev.durationH + ')' : ''}`, `Où : ${[PROJECT?.name, ev.zone ? 'zone ' + ev.zone : ''].filter(Boolean).join(' · ')}`, ev.presenter ? `Animateur : ${ev.presenter}` : '', ev.topics ? `\nProgramme :\n${ev.topics}` : '', ``, `Merci de votre présence.`, cloud.enabled ? cloud.myName() : ''].filter(x => x !== '').join('\n');
+  const chunks = []; for (let i = 0; i < mails.length; i += 50) chunks.push(mails.slice(i, i + 50));
+  const open = c => { location.href = `mailto:?bcc=${encodeURIComponent(c.join(','))}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; };
+  if (chunks.length === 1) return open(chunks[0]);
+  openSheet(`<h3>Envoyer en ${chunks.length} mails</h3><p class="muted">${mails.length} adresses : l’app Mail accepte environ 50 destinataires par envoi.</p><div style="display:grid;gap:8px">${chunks.map((c, i) => `<button class="btn block" data-ch="${i}">Mail ${i + 1} · ${c.length} invités</button>`).join('')}<button class="btn block" data-close>Fermer</button></div>`,
+    el => el.addEventListener('click', e => { const b = e.target.closest('[data-ch]'); if (b) { open(chunks[+b.dataset.ch]); b.classList.add('on'); b.textContent += ' ✓'; } }));
+}
+function inviteesSheet(ev, onDone) {
+  const dir = DIR || {}, picked = new Map((ev.invitees || []).map(x => [x.uid || x.email || x.name, x]));
+  const people = Object.entries(dir).filter(([, p]) => p.name).map(([uid, p]) => ({ uid, name: p.name, company: p.company || '' })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const comps = [...new Set(people.map(p => p.company).filter(Boolean))].sort();
+  openSheet(`<h3>Inviter des personnes</h3>
+    <input class="in" id="iv-q" type="search" placeholder="Rechercher un nom, une entreprise…" autocomplete="off">
+    ${comps.length ? `<div class="chips-wrap" style="padding:8px 0 0">${comps.map(c => `<button type="button" class="pchip" data-comp="${esc(c)}">${ic('users', 14)} Toute l’entreprise ${esc(c)}</button>`).join('')}</div>` : ''}
+    <div class="iv-list" id="iv-l"></div>
+    <details class="more"><summary>Personne sans compte dans l’app</summary>
+      <div class="btns" style="margin:8px 0 0"><div><label class="f" style="margin-top:0">Nom</label><input class="in" id="iv-n" autocomplete="off"></div><div><label class="f" style="margin-top:0">Entreprise</label><input class="in" id="iv-c" autocomplete="off"></div></div>
+      <label class="f">Email</label><input class="in" id="iv-e" type="email" inputmode="email" autocomplete="off" placeholder="prenom.nom@…">
+      <button type="button" class="btn block" id="iv-add" style="margin-top:8px">${ic('plus', 18)} Ajouter</button></details>
+    <button class="btn primary block" id="iv-ok" style="margin-top:12px">Valider</button>`, (el, close) => {
+    const draw = () => { const q = (el.querySelector('#iv-q').value || '').toLowerCase();
+      el.querySelector('#iv-l').innerHTML = people.filter(p => !q || (p.name + ' ' + p.company).toLowerCase().includes(q)).map(p => `<label class="pp-row"><span class="p-av">${initialsOf(p.name)}</span><span class="grow"><b>${esc(p.name)}</b><small>${esc(p.company)}</small></span><input type="checkbox" class="switch" data-uid="${p.uid}" ${picked.has(p.uid) ? 'checked' : ''}></label>`).join('') || '<p class="muted small">Personne trouvée</p>'; };
+    draw(); el.querySelector('#iv-q').oninput = draw;
+    el.addEventListener('change', e => { const c = e.target.closest('[data-uid]'); if (!c) return; const p = people.find(x => x.uid === c.dataset.uid); c.checked ? picked.set(p.uid, { uid: p.uid, name: p.name, company: p.company }) : picked.delete(p.uid); });
+    el.addEventListener('click', e => { const b = e.target.closest('[data-comp]'); if (!b) return; people.filter(p => p.company === b.dataset.comp).forEach(p => picked.set(p.uid, { uid: p.uid, name: p.name, company: p.company })); b.classList.add('on'); draw(); toast(`Entreprise ${b.dataset.comp} ajoutée`); });
+    el.querySelector('#iv-add').onclick = () => { const n = el.querySelector('#iv-n').value.trim(), m = el.querySelector('#iv-e').value.trim(); if (!n) return el.querySelector('#iv-n').focus(); if (m && !/^\S+@\S+\.\S+$/.test(m)) return toast('Adresse email invalide');
+      picked.set(m || n, { name: n, email: m, company: el.querySelector('#iv-c').value.trim() }); ['#iv-n', '#iv-e', '#iv-c'].forEach(k => { el.querySelector(k).value = ''; }); toast(`${n} ajouté(e)`); };
+    el.querySelector('#iv-ok').onclick = () => { ev.invitees = [...picked.values()]; ev.participants = [...new Set(ev.invitees.map(x => x.uid).filter(Boolean))]; close(); onDone(); };
+  });
+}
+function inviteesHTML(ev, edit) {
+  const inv = ev.invitees || [], here = new Set((ev.attendees || []).map(a => (a.name || '').trim().toLowerCase()));
+  const present = x => here.has((x.name || '').trim().toLowerCase());
+  return `<div class="section-head"><span>Invités</span><span class="muted small">${inv.length ? `${inv.filter(present).length}/${inv.length} présent${inv.length > 1 ? 's' : ''}` : ''}</span></div>
+    <div class="card">${inv.length ? `<div class="iv-list">${inv.map((x, i) => `<div class="pp-row iv-row"><span class="p-av ${present(x) ? 'ok' : ''}">${present(x) ? ic('check', 16) : initialsOf(x.name)}</span><span class="grow"><b>${esc(x.name)}</b><small>${esc([x.company, x.uid ? 'compte dans l’app' : x.email || 'sans email'].filter(Boolean).join(' · '))}</small></span>
+        ${edit && !present(x) && (ev.askSign === true || ev.mode === 'register') ? `<button type="button" class="btn ghost-sm" data-isign="${i}">Faire signer</button>` : ''}${edit ? `<button type="button" class="icon-btn" data-irm="${i}" aria-label="Retirer ${esc(x.name)}">${ic('x', 18)}</button>` : ''}</div>`).join('')}</div>`
+      : `<p class="muted small" style="margin:0 0 8px">Invitez les personnes concernées : elles le verront dans l’app (À traiter) et vous pourrez leur envoyer un mail groupé.</p>`}
+      ${edit ? `<div class="iv-btns"><button type="button" class="btn block" id="iv-open">${ic('users', 18)} ${inv.length ? 'Modifier les invités' : 'Inviter des personnes'}</button>
+        ${inv.length ? `<div class="flow-2"><button type="button" class="btn" id="iv-mail">${ic('mail', 18)} Mail groupé</button><button type="button" class="btn" id="iv-ics">${ic('calendar', 18)} Calendrier</button></div>` : ''}</div>` : ''}</div>`;
+}
 async function vEvent(id) {
   const ev = await db.get('events', id);
   if (!ev || ev.deleted) return vNotFound();
@@ -3569,6 +3626,7 @@ async function vEvent(id) {
       <div id="e-f2">${F2.filter(f => f.k !== 'durationH' || ev.mode !== 'plan').map(f => fieldHTML(f, ev[f.k], !edit)).join('')}</div>
       <label class="f">Photos et documents</label>${edit ? `<label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="e-photo" multiple></label>` : ''}<div class="thumbs" id="e-thumbs"></div>
     </div>
+    <div id="e-inv">${inviteesHTML(ev, edit)}</div>
     <div class="section-head"><span>Lieu</span><span class="muted small">${evPlan ? esc(evPlan.name || '') : ''}</span></div>
     <div class="card">${placeHTML('e', ev, evPlan, { edit, ph: 'ex. base vie, zone B2', h: 28 })}</div>
     <div id="e-sec-sign" ${ev.askSign === true || (ev.attendees || []).length ? '' : 'hidden'}><div class="section-head"><span>Signatures des participants</span><span class="muted small">${n ? n + ' signature' + (n > 1 ? 's' : '') : ''}</span></div>
@@ -3590,6 +3648,11 @@ async function vEvent(id) {
     if (sb && !sb.disabled) { const s2 = new Set(ev.subIds || []); s2.has(sb.dataset.es) ? s2.delete(sb.dataset.es) : s2.add(sb.dataset.es); ev.subIds = [...s2]; sb.classList.toggle('on'); save.flush(); return; }
     const ph = e.target.closest('[data-photo]');
     if (ph) photoViewer(ph.dataset.photo, !edit ? null : async () => { ev.photos = ev.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#e-thumbs').innerHTML = await thumbsHTML(ev.photos); }, !edit ? null : async nid => { const old = ph.dataset.photo; ev.photos = ev.photos.map(p => p === old ? nid : p); save.flush(); db.deleteBlob(old).catch(() => {}); $('#e-thumbs').innerHTML = await thumbsHTML(ev.photos); });
+    if (e.target.closest('#iv-open')) { save.flush(); return inviteesSheet(ev, async () => { await db.put('events', ev); $('#e-inv').innerHTML = inviteesHTML(ev, edit); toast('Invités enregistrés'); }); }
+    if (e.target.closest('#iv-mail')) { save.flush(); return evMail(ev, T); }
+    if (e.target.closest('#iv-ics')) { save.flush(); return readySheet(new File([evICS(ev, T)], `${(ev.title || 'formation').replace(/[^a-z0-9]+/gi, '-').slice(0, 40)}.ics`, { type: 'text/calendar' })); }
+    { const rm = e.target.closest('[data-irm]'); if (rm) { ev.invitees.splice(+rm.dataset.irm, 1); ev.participants = [...new Set(ev.invitees.map(x => x.uid).filter(Boolean))]; save.flush(); $('#e-inv').innerHTML = inviteesHTML(ev, edit); return; } }
+    { const sg = e.target.closest('[data-isign]'); if (sg) { const x = ev.invitees[+sg.dataset.isign]; save.flush(); return personSignSheet({ title: 'Présence', intro: `${esc(x.name)} confirme avoir suivi « ${esc(ev.title || T.l)} ».`, withCompany: true, prefill: { name: x.name, company: x.company }, onSave: async a => { ev.attendees = [...(ev.attendees || []), a]; await db.put('events', ev); toast(`${a.name} : présence enregistrée`); render(); } }); } }
     if (e.target.closest('#e-sign')) { save.flush(); personSignSheet({ title: 'Présence', intro: `Le participant confirme avoir suivi « ${esc(ev.title || T.l)} ».`, withCompany: true, onSave: async a => { ev.attendees = [...(ev.attendees || []), a]; await db.put('events', ev); toast(`${a.name} : présence signée`); render(); } }); }
     if (e.target.closest('#e-del') && await confirmBox('Supprimer cette communication ?', '', 'Supprimer')) { await db.remove('events', ev.id); location.replace('#/events'); }
   });
@@ -4368,6 +4431,7 @@ async function homeInbox(acts, subs, prof) {
   const recent = x => (Date.now() - new Date(x || 0)) < 7 * 864e5;
   const mets = (await pAll('metrics')).filter(m => !m.deleted);
   const eqs = (await pAll('equipment')).filter(e => !e.deleted).map(eqNorm).filter(e => ['due', 'overdue'].includes(eqState(e)) && (admin || e.owner === u));
+  const evInv = (await pAll('events')).filter(e => !e.deleted && (e.participants || []).includes(u) && (e.date || '') >= todayISO()).sort((x, y) => (x.date + (x.time || '')).localeCompare(y.date + (y.time || '')));
   const kb = (await kbAll()).filter(kbToRead);
   const B = [
     { k: 'todo', t: 'Mes actions à faire', c: '#2E7D32', icon: 'action', acts: L.todo },
@@ -4382,6 +4446,7 @@ async function homeInbox(acts, subs, prof) {
     { k: 'met', t: 'Metrics HSE à valider ou à corriger', c: '#0B7285', icon: 'chart', rows: [...mets.filter(canValidate).map(m => R('#/metric/' + m.id, metRef(m), `Metrics ${metLabel(m)}`, `${nf(metHours(m))} h · par ${personFull(m.owner, m.reporterName || '—')}`, null, { t: 'À valider', c: '#F5B400', fg: '#1A1A1A' })),
       ...mets.filter(m => m.owner === u && m.status === 'returned').map(m => R('#/metric/' + m.id, metRef(m), `Metrics ${metLabel(m)}`, m.returned?.note || 'Renvoyé', null, { t: 'Renvoyé', c: '#C62828' }, true))] },
     { k: 'eq', t: 'Équipements à contrôler', c: '#AD1457', icon: 'extinguisher', rows: eqs.map(e => R('#/equip/' + e.id, eqRef(e), e.name || e.sub || eqType(e), [eqType(e), e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '), eqNext(e), { t: EQ_ST[eqState(e)].fr, c: EQ_ST[eqState(e)].c, fg: EQ_ST[eqState(e)].fg }, eqState(e) === 'overdue')) },
+    { k: 'evinv', t: 'Formations et réunions où je suis invité', c: '#6A1B9A', icon: 'megaphone', rows: evInv.map(e => R('#/event/' + e.id, '', `${(EVENT_TYPES[e.type] || EVENT_TYPES.comm).l} · ${e.title || ''}`, [e.time ? 'à ' + e.time : '', e.zone ? 'zone ' + e.zone : '', e.presenter ? 'par ' + e.presenter : ''].filter(Boolean).join(' · '), e.date, { t: e.date === todayISO() ? 'Aujourd’hui' : 'Invité', c: '#6A1B9A' })) },
     { k: 'sdoc', t: 'Documents d’entreprise à renouveler', c: '#6D4C41', icon: 'file', rows: (admin ? Object.values(subs) : []).filter(x => !x.archived).flatMap(x => subDocAlerts(x).map(d => R('#/sub/' + x.id, '', `${x.name} · ${d.type}`, d.label || '', d.expiry, { t: docState(d).fr, c: docState(d).c }, docState(d).k === 'expired'))) },
     { k: 'kb', t: 'À lire et confirmer', c: '#1565C0', icon: 'file', rows: kb.map(a => R('#/kb/' + a.id, '', a.name, a.category || '', null, null)) },
   ].filter(b => team || ['todo'].includes(b.k) || (b.rows && b.rows.length));
@@ -5423,7 +5488,7 @@ async function pushCard() {
       <button class="btn ${st === 'on' ? 'ghost-sm' : 'primary'}" id="push-tg">${st === 'on' ? 'Couper' : 'Activer'}</button></div>`;
   if (st === 'on') {
     const pr = await cloud.pushPrefs().catch(() => ({})) || {};
-    const C = [['inc', 'siren', '#C62828', 'Incidents graves', 'Majeurs et sérieux, enquêtes'], ['perm', 'permit', '#B45309', 'Permis et RAMS', 'À approuver, approuvés, refusés'], ['act', 'check', '#2E7D32', 'Actions', 'Assignées, à vérifier, refusées'], ['late', 'clock', '#0B2D5B', 'Rappel du matin', 'Mes actions en retard, à 7h30'],
+    const C = [['inc', 'siren', '#C62828', 'Incidents graves', 'Majeurs et sérieux, enquêtes'], ['perm', 'permit', '#B45309', 'Permis et RAMS', 'À approuver, approuvés, refusés'], ['act', 'check', '#2E7D32', 'Actions', 'Assignées, à vérifier, refusées'], ['late', 'clock', '#0B2D5B', 'Rappel du matin', 'Mes actions en retard, à 7h30'], ['ev', 'megaphone', '#6A1B9A', 'Invitations', 'Formations et réunions'],
       ...(cloud.isAdmin() ? [['eq', 'extinguisher', '#AD1457', 'Contrôles d’équipement', 'Le jour J et 7 jours avant'], ['doc', 'file', '#6D4C41', 'Documents d’entreprise', '30 j, 7 j et le jour de l’expiration']] : []), ['met', 'chart', '#0B7285', 'Metrics HSE', 'À valider ou renvoyées']];
     box.insertAdjacentHTML('beforeend', `<div class="push-prefs"><p class="push-sub">Ce que je reçois</p>${C.map(([k, icn, c, t, sub]) => `<label class="pp-row"><span class="help-ic" style="--mc:${c}">${ic(icn, 18)}</span><span class="grow"><b>${t}</b><small>${sub}</small></span><input type="checkbox" class="switch" data-pp="${k}" ${pr[k] === false ? '' : 'checked'} aria-label="${esc(t)}"></label>`).join('')}</div>`);
     box.querySelectorAll('[data-pp]').forEach(c => c.onchange = async () => { pr[c.dataset.pp] = c.checked; try { await cloud.setPushPrefs(pr); toast('Choix enregistré'); } catch (err) { toast('Enregistrement impossible : ' + (err?.message || err)); } });

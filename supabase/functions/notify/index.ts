@@ -11,7 +11,7 @@ async function cfg() {
   return CFG!;
 }
 
-// cat = catégorie que chacun peut couper dans Réglages → Notifications (inc, perm, act, met, late, eq, doc)
+// cat = catégorie que chacun peut couper dans Réglages → Notifications (inc, perm, act, met, late, eq, doc, ev)
 type Msg = { to: string[]; title: string; body: string; url: string; cat: string };
 
 async function admins(project: string): Promise<string[]> {
@@ -46,8 +46,12 @@ async function rules(e: any): Promise<Msg[]> {
     if (n.status === 'submitted' && o.status !== 'submitted') out.push({ to: n.validator ? [n.validator] : await admins(e.project), title: 'Metrics HSE à valider', body: `${n.month}/${n.year}`, url: `#/metric/${e.id}`, cat: 'met' });
     if (n.status === 'returned' && o.status !== 'returned') out.push({ to: [e.owner], title: 'Metrics HSE renvoyées', body: n.returned?.note || '', url: `#/metric/${e.id}`, cat: 'met' });
   }
+  if (e.kind === 'event') {
+    const before = new Set(o.participants || []), added = (n.participants || []).filter((u: string) => !before.has(u));
+    if (added.length && (n.date || '') >= new Date().toISOString().slice(0, 10)) out.push({ to: added, title: 'Invitation', body: '', url: `#/event/${e.id}`, cat: 'ev' });
+  }
   // choix du 02/12 : textes neutres (les notifications passent par Apple / Google et s'affichent sur l'écran verrouillé) — le détail est dans l'app
-  const NEUTRE: Record<string, string> = { inc: 'Un incident vous attend dans l’app', perm: 'Un permis ou une RAMS vous attend dans l’app', act: 'Une action vous attend dans l’app', met: 'Des metrics vous attendent dans l’app' };
+  const NEUTRE: Record<string, string> = { inc: 'Un incident vous attend dans l’app', perm: 'Un permis ou une RAMS vous attend dans l’app', act: 'Une action vous attend dans l’app', met: 'Des metrics vous attendent dans l’app', ev: 'Vous êtes invité à une formation ou une réunion' };
   // on ne se notifie jamais soi-même
   return out.map(m => ({ ...m, title: 'Nouvel élément à traiter', body: NEUTRE[m.cat] || 'Touchez pour ouvrir l’app', to: [...new Set(m.to.filter((u: string) => u && u !== e.by))] })).filter(m => m.to.length);
 }

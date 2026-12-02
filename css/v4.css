@@ -1221,3 +1221,10 @@ details.more[open] summary::before { content: '–'; }
 .signal-cta b { font-size: 16.5px; color: var(--ink); } .signal-cta small { font-size: 13px; color: var(--muted); opacity: 1; }
 .signal-cta > .ic:last-child { color: var(--muted); }
 :root[data-theme="dark"] .signal-cta { background: var(--surface); }
+/* v4.53 : invités d'une formation */
+.iv-list { display: grid; max-height: 50vh; overflow: auto; overscroll-behavior: contain; margin-top: 8px; }
+.iv-row .p-av.ok { background: #2E7D32; color: #fff; }
+.iv-row .btn.ghost-sm { flex: none; }
+.iv-btns { display: grid; gap: 8px; margin-top: 10px; }
+.iv-btns .flow-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.iv-list .pp-row:first-child { border-top: 0; }
