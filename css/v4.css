@@ -1228,3 +1228,11 @@ details.more[open] summary::before { content: '–'; }
 .iv-btns { display: grid; gap: 8px; margin-top: 10px; }
 .iv-btns .flow-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .iv-list .pp-row:first-child { border-top: 0; }
+/* v4.55 : zones bien visibles sur le plan (téléphone) — contour blanc cerné de noir, léger voile */
+.map-page .pv-area.k-zone { fill: #FFFFFF; fill-opacity: .10; stroke: #FFFFFF; stroke-width: 2.2px; stroke-opacity: 1; filter: drop-shadow(0 0 1.2px rgba(0,0,0,.95)) drop-shadow(0 0 2px rgba(0,0,0,.5)); }
+.map-page .pv-area.k-zone.pv-on { fill: #F5B400; fill-opacity: .22; stroke: #F5B400; stroke-width: 3px; }
+.map-page .pv-area.k-zone.pv-dim { fill: #07131F; fill-opacity: .55; stroke-opacity: 0; filter: none; }
+.map-page .pv-alabel.k-zone { font-size: 12px; padding: 1px 7px; font-weight: 700; }
+.map-hint { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 6; padding: 8px 14px; border-radius: 99px; background: rgba(7,19,31,.82); color: #fff; font-size: 13.5px; font-weight: 600; white-space: nowrap; pointer-events: none; transition: opacity 300ms ease; }
+.map-hint.out { opacity: 0; }
+#map { position: relative; }

@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.54.1';
+export const APP_VERSION = '4.55.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4762,6 +4762,9 @@ async function vMap(q) {
     } : null,
     onTap: (x, y) => newObservationHere(planId, { x, y }, subList, zoneName(x, y), mapF.view, mapF.el),
   });
+  // v4.55 : aide au premier passage — les zones apparaissent en zoomant
+  try { if (!localStorage.getItem('mapHint')) { const h = document.createElement('div'); h.className = 'map-hint'; h.textContent = 'Écartez deux doigts pour voir les zones'; $('#map').append(h); setTimeout(() => h.classList.add('out'), 4500); setTimeout(() => h.remove(), 5000); localStorage.setItem('mapHint', '1'); } } catch { /* ignore */ }
+
   onCleanup(() => pv.destroy());
   if (onlyInsp) { const ia = insps.find(i => i.id === onlyInsp)?.area?.pts; if (ia) setTimeout(() => pv.focusArea(ia), 150); }
   const redraw = () => { pv.setPins(computePins()); pv.setAreas(computeAreas()); drawKey(); drawChips(); };
