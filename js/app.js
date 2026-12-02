@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.47.0';
+export const APP_VERSION = '4.47.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1802,7 +1802,7 @@ document.addEventListener('click', e => {
     [...body.rows].filter(r => r.children.length > 1).sort((a, b) => key(a).localeCompare(key(b), 'fr', { numeric: true }) * d).forEach(r => body.appendChild(r));
     return;
   }
-  const tr = e.target.closest('.inc-table tr[data-href], .rank tr[data-href]'); if (tr && !e.target.closest('a, button, select, input')) location.hash = tr.dataset.href;
+  const tr = e.target.closest('.inc-table tr[data-href], .dash-rank tr[data-href]'); if (tr && !e.target.closest('a, button, select, input')) location.hash = tr.dataset.href;
 });
 // ---------- barre de liste commune : période (comme Oasis), recherche, export Excel de ce qui est affiché ----------
 const LT = { f: {}, last: {} };
@@ -1986,6 +1986,8 @@ function readySheet(file) {
 // ---------- actions ----------
 const actionFilters = { sub: '', view: 'todo', insp: '', mode: innerWidth < 1024 ? 'list' : 'grid', sort: { k: 'due', d: 1 }, sel: new Set() }; // téléphone : liste à onglets ; PC : tableau façon Smartsheet
 const isPC = () => matchMedia('(min-width: 1024px)').matches;
+// tableau PC : 150 lignes affichées d'abord (reste fluide avec des centaines d'actions), puis par paquets de 200
+document.addEventListener('click', e => { if (e.target.closest('[data-more-acts]')) { actionFilters.max = (actionFilters.max || 150) + 200; render(); } });
 async function vActions(q) {
   const editable = cloud.can('actions') || teamOn();
   const mine = q.get('mine') || ''; // depuis l'accueil : « à approuver » ou « assignés par moi »
@@ -2041,7 +2043,7 @@ async function vActions(q) {
         <div class="dg-bulk" ${f.sel.size ? '' : 'hidden'}><b>${f.sel.size} sélectionnée${f.sel.size > 1 ? 's' : ''}</b>${team ? '<button type="button" class="btn" data-bulk="assignee">Assigner à…</button>' : ''}<button type="button" class="btn" data-bulk="due">Échéance…</button><button type="button" class="btn" data-bulk="prio">Priorité…</button><button type="button" class="link" data-bulk="none">Désélectionner</button></div>
         <div class="card dg-wrap"><table class="dg"><thead><tr><th class="dg-c"><input type="checkbox" data-all ${list.length && list.every(a => f.sel.has(a.id)) ? 'checked' : ''} aria-label="Tout sélectionner"></th>
           ${th('ref', 'N°')}${th('obs', 'Constat')}${th('sub', 'Entreprise')}${th('zone', 'Zone')}${th('prio', 'Priorité')}${th('due', 'Échéance')}${team ? th('who', 'Assignée à') + th('ver', 'Vérificateur') : ''}${th('st', 'Statut')}</tr></thead>
-        <tbody>${list.map(a => `<tr class="${f.sel.has(a.id) ? 'sel' : ''} ${isLate(a) ? 'late' : ''}" data-row="${a.id}">
+        <tbody>${list.slice(0, f.max || 150).map(a => `<tr class="${f.sel.has(a.id) ? 'sel' : ''} ${isLate(a) ? 'late' : ''}" data-row="${a.id}">
           <td class="dg-c"><input type="checkbox" data-pick-row="${a.id}" ${f.sel.has(a.id) ? 'checked' : ''} aria-label="Sélectionner"></td>
           <td class="mono-s"><a href="#/action/${a.id}">${esc(actionRef(a) || '—')}</a></td>
           <td class="dg-txt"><a href="#/action/${a.id}">${esc(a.observation || 'À compléter')}</a></td>
@@ -2051,7 +2053,7 @@ async function vActions(q) {
           ${team ? `<td>${canW(a) && a.status !== 'To verify' ? `<button type="button" class="dg-who" data-who-g="assignee" data-id="${a.id}">${a.assignee ? esc(personName(a.assignee)) : '<span class="muted">Choisir</span>'}</button>` : esc(personName(a.assignee) || '—')}</td>
             <td>${canV(a) ? `<button type="button" class="dg-who" data-who-g="verifier" data-id="${a.id}">${a.verifier ? esc(personName(a.verifier)) : '<span class="muted">Choisir</span>'}</button>` : esc(personName(a.verifier) || '—')}</td>` : ''}
           <td>${editable && canWork(a) || canVerify(a) ? `<select class="dg-in st-${(a.status || 'Open').replace(' ', '')}" data-e="status" data-id="${a.id}">${STATUSES.filter(st => team || st !== 'To verify').map(st => `<option value="${st}" ${a.status === st ? 'selected' : ''}>${STATUS_FR[st]}</option>`).join('')}</select>` : `<span class="st-chip st-${(a.status || 'Open').replace(' ', '')}">${STATUS_FR[a.status || 'Open']}</span>`}</td></tr>`).join('')
-          || `<tr><td colspan="10" class="empty">Aucune action avec ces filtres.</td></tr>`}</tbody></table></div>`;
+          || `<tr><td colspan="10" class="empty">Aucune action avec ces filtres.</td></tr>`}</tbody></table></div>${list.length > (f.max || 150) ? `<button type="button" class="btn block" data-more-acts style="margin-top:10px">Afficher ${Math.min(200, list.length - (f.max || 150))} actions de plus (${list.length - (f.max || 150)} restantes)</button>` : ''}`;
     } else {
       const list = pool.filter(views[f.view]).sort(sorter);
       $('#abody').innerHTML = `
@@ -5771,7 +5773,7 @@ async function vStats() {
             : `<div class="empty-state">${ic('check', 32)}<b>Aucune action en retard</b></div>`}</div>
       </div>
       <div class="card dash-card"><div class="dash-h"><b>Classement des sous-traitants</b><span class="muted small">score PRT, écarts et retards sur la période</span></div>
-        ${ranking.length ? `<table class="rank"><thead><tr><th>#</th><th>Entreprise</th><th>Score PRT</th><th>Audits</th><th>Écarts</th><th>Bonnes pratiques</th><th>Retards</th></tr></thead><tbody>${ranking.map((x, k) => `<tr data-href="#/sub/${x.s.id}"><td class="rk">${k + 1}</td><td><b>${esc(x.s.name)}</b></td><td>${x.sc === null ? '<span class="muted">—</span>' : `<span class="sc" style="--c:${rating(x.sc).color}">${Math.round(x.sc * 100)} %</span>`}</td><td>${x.n}</td><td class="${x.bad ? 'warn' : ''}">${x.bad}</td><td>${x.good}</td><td class="${x.lt ? 'red' : ''}">${x.lt}</td></tr>`).join('')}</tbody></table>`
+        ${ranking.length ? `<table class="dash-rank"><thead><tr><th>#</th><th>Entreprise</th><th>Score PRT</th><th>Audits</th><th>Écarts</th><th>Bonnes pratiques</th><th>Retards</th></tr></thead><tbody>${ranking.map((x, k) => `<tr data-href="#/sub/${x.s.id}"><td class="rk">${k + 1}</td><td><b>${esc(x.s.name)}</b></td><td>${x.sc === null ? '<span class="muted">—</span>' : `<span class="sc" style="--c:${rating(x.sc).color}">${Math.round(x.sc * 100)} %</span>`}</td><td>${x.n}</td><td class="${x.bad ? 'warn' : ''}">${x.bad}</td><td>${x.good}</td><td class="${x.lt ? 'red' : ''}">${x.lt}</td></tr>`).join('')}</tbody></table>`
           : `<div class="empty-state">${ic('users', 32)}<b>Aucune entreprise sur la période</b></div>`}</div>`;
   };
   // infractions = critères notés 0, 1 ou 2 (comme les « constats prioritaires » du rapport), audits d'entreprise uniquement
