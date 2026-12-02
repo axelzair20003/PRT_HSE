@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.54.0';
+export const APP_VERSION = '4.54.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -607,7 +607,7 @@ async function resumeCard(subs) {
 const MODULES = [
   // une tuile ouvre directement la page du module (sélectionnée dans le menu de gauche sur PC), avec son bouton « nouveau »
   { k: 'observation', label: 'Observation', hint: 'Signaler ce que je vois', icon: 'eye', c: '#1565C0', href: '#/observations', perm: 'obs' },
-  { k: 'inspection', label: 'Inspection', hint: 'Audit PRT', icon: 'clipboard', c: '#0B2D5B', href: '#/audits' },
+  { k: 'inspection', label: 'Inspection', hint: 'Audit PRT', icon: 'clipboard', c: '#0B2D5B', href: '#/audits', perm: 'audit' },
   { k: 'incident', label: 'Incident', hint: 'Accident, presque-accident', icon: 'siren', c: '#C62828', href: '#/incidents' , perm: 'incident' },
   { k: 'action', label: 'Action', hint: 'À corriger', icon: 'action', c: '#2E7D32', href: '#/actions', perm: 'actions' },
   { k: 'communication', label: 'Communication', hint: 'Toolbox, briefing', icon: 'megaphone', c: '#6A1B9A', href: '#/events' , perm: 'event' },
@@ -620,9 +620,9 @@ const MODULES = [
 const modReady = m => !!(m.href || m.run) && (!m.perm || cloud.can(m.perm));
 function registerGrid() {
   return `<div class="section-head"><span>Que voulez-vous enregistrer ?</span></div>
-    <div class="reg-grid">${MODULES.map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
+    <div class="reg-grid">${MODULES.filter(m => !cloud.enabled || modReady(m)).map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
       <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-ic2">${ic(MOD_IC[m.k] || 'file', 22)}</span><span class="reg-txt"><span class="reg-l">${esc(m.label)}</span>${m.hint ? `<span class="reg-h">${esc(m.hint)}</span>` : ''}</span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}
-      <a class="reg-tile reg-extra" href="#/metrics"><span class="reg-ic2">${ic('chart', 22)}</span><span class="reg-txt"><span class="reg-l">Metrics HSE</span><span class="reg-h">Heures du mois</span></span></a>
+      ${!cloud.enabled || cloud.isAdmin() || cloud.canEdit('audit') ? `<a class="reg-tile reg-extra" href="#/metrics"><span class="reg-ic2">${ic('chart', 22)}</span><span class="reg-txt"><span class="reg-l">Metrics HSE</span><span class="reg-h">Heures du mois</span></span></a>` : ''}
       <a class="reg-tile reg-extra" href="#/kb"><span class="reg-ic2">${ic('file', 22)}</span><span class="reg-txt"><span class="reg-l">Knowledge base</span><span class="reg-h">Consignes à lire</span></span></a></div>
     <div class="reg-links pc-block"><a href="#/kb">${ic('file', 20)}<span>Knowledge base</span>${ic('chevron', 16)}</a><a href="#/metrics">${ic('chart', 20)}<span>Metrics HSE</span>${ic('chevron', 16)}</a></div>`;
 }
