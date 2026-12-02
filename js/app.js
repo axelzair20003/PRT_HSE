@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.57.0';
+export const APP_VERSION = '4.58.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -143,7 +143,7 @@ function inkStrong(hex) {
   for (let k = 0; k < 20 && 1.05 / (lum(r, g, b) + 0.05) < 4.6; k++) { r *= 0.93; g *= 0.93; b *= 0.93; }
   return '#' + [r, g, b].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
 }
-const subChip = s => s ? `<span class="chip sub" title="${esc(s.name || '')}" style="background:${esc(inkStrong(s.color || '#1A56A8') || s.color || '#1A56A8')};color:${inkStrong(s.color || '#1A56A8') ? '#fff' : inkOn(s.color || '#1A56A8')}">${esc(s.name || 'Sans nom')}</span>` : '<span class="chip" style="background:#9E9E9E">—</span>';
+const subChip = s => s ? `<span class="chip sub" title="${esc(s.name || '')}" style="--sc:${esc(s.color || '#1A56A8')}">${esc(s.name || 'Sans nom')}</span>` : '<span class="chip sub none">—</span>';
 
 /** Sauvegarde complète (JSON) : à garder hors du téléphone (mail, OneDrive…) */
 async function backupNow() {
@@ -862,7 +862,7 @@ async function vHome() {
     <div class="greet-row"><section class="greet"><small>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</small><h1>${hello}${fn ? ' ' + esc(fn) : ''}</h1></section></div>
     ${(() => { const incO = incsH.filter(i => !i.deleted && !['closed', 'cancelled', 'draft'].includes(i.stage)), grave = incO.filter(i => ['Major', 'Serious'].includes(i.severity)).length, permP = permsH.filter(p => !p.deleted && p.status === 'pending').length;
       const k = (href, n, l, warn) => `<a class="hk ${warn && n ? 'warn' : ''}" href="${href}"><b>${n}</b><span>${l}</span></a>`;
-      return `<nav class="home-kpi" aria-label="Chantier en bref">${k('#/incidents', incO.length, grave ? `incidents · ${grave} grave${grave > 1 ? 's' : ''}` : 'incidents ouverts', grave)}${k('#/actions', late.length, 'actions en retard', true)}${k('#/permits', permP, 'permis à approuver', false)}</nav>`; })()}
+      return `<nav class="home-kpi" aria-label="Chantier en bref">${k('#/incidents', incO.length, grave ? `incident${incO.length > 1 ? 's' : ''} · ${grave} grave${grave > 1 ? 's' : ''}` : `incident${incO.length > 1 ? 's' : ''} ouvert${incO.length > 1 ? 's' : ''}`, grave)}${k('#/actions', late.length, `action${late.length > 1 ? 's' : ''} en retard`, true)}${k('#/permits', permP, 'permis à approuver', false)}</nav>`; })()}
     <a class="todo-banner" id="todo-banner" href="#/todo" hidden></a>
     ${notices}
     <section class="home-hero">
@@ -2560,7 +2560,7 @@ async function vObs(id) {
   const planId = o.planId && plans[o.planId] ? o.planId : planList[0]?.id || null;
   const tScore = () => theme ? themeScore(theme, o.scores || {}) : null;
   view.innerHTML = `
-    <div class="card obs-head" style="--oc:${OBS_TYPES[o.type]?.c || 'var(--line-2)'}">
+    <div class="card obs-head ${o.type ? 'typed' : ''}" style="--oc:${OBS_TYPES[o.type]?.c || 'transparent'}">
       <div class="muted small">${dateFR(o.date)}${o.owner || o.inspectors ? ' · ' + esc(personFull(o.owner, o.inspectors || '')) : ''}</div>
       <label class="f" style="margin-top:8px">Type d’observation</label>
       <div class="obs-types">${Object.entries(OBS_TYPES).map(([k, t]) => `<button type="button" data-type="${k}" class="${o.type === k ? 'on' : ''}" style="--oc:${t.c}">${ic(t.icon, 18)}<span>${t.l}</span></button>`).join('')}</div>
@@ -2612,7 +2612,7 @@ async function vObs(id) {
     if (t && !t.disabled) {
       o.type = t.dataset.type; save.flush(); navigator.vibrate?.(10);
       view.querySelectorAll('[data-type]').forEach(b => b.classList.toggle('on', b === t));
-      const head = view.querySelector('.obs-head'); head.style.setProperty('--oc', OBS_TYPES[o.type].c); head.querySelector('.obs-need')?.remove();
+      const head = view.querySelector('.obs-head'); head.style.setProperty('--oc', OBS_TYPES[o.type].c); head.classList.add('typed'); head.querySelector('.obs-need')?.remove();
       return;
     }
     const sb = e.target.closest('.o-crit [data-v]');
@@ -4573,7 +4573,7 @@ async function vMap(q) {
   view.classList.add('full', 'map-page');
   const { subs, subList, plans, planList } = await maps();
   setTop({ title: 'Plan', sub: plans[await db.getMeta('lastPlan')]?.name || '' });
-  if (!planList.length) { view.classList.remove('full', 'map-page'); view.innerHTML = `<div class="empty">Aucun plan.<br><br><a class="btn primary" href="#/plans">Importer un plan</a></div>`; return; }
+  if (!planList.length) { view.classList.remove('full', 'map-page'); view.innerHTML = `<div class="empty-state card">${ic('map', 32)}<b>Aucun plan pour ce chantier</b><span>Importez le plan du site (image ou PDF) pour placer les zones, les observations et les permis.</span><a class="btn primary" href="#/plans">${ic('upload', 18)} Importer un plan</a></div>`; return; }
   const planId = q.get('plan') && plans[q.get('plan')] ? q.get('plan') : (plans[await db.getMeta('lastPlan')] ? await db.getMeta('lastPlan') : planList[0].id);
   await db.setMeta('lastPlan', planId);
   const onlyInsp = q.get('insp'), onlyTeam = q.get('team');
@@ -6349,7 +6349,7 @@ async function vPrivacy() {
       <li>Ce qui est saisi doit être exact : les fiches servent au suivi HSE et peuvent être exportées pour les rapports du chantier.</li>
       <li>Un administrateur peut modifier vos droits, bloquer ou supprimer un compte, notamment en cas d’usage contraire à ces règles ou à la fin de votre mission.</li>
       <li>L’app est fournie telle quelle ; elle ne remplace ni les procédures HSE du chantier ni l’alerte des secours en cas d’urgence.</li></ul>
-    <h3>Licences</h3><p class="small">Police IBM Plex (SIL Open Font License). Bibliothèques : Supabase JS (MIT), jsPDF et jspdf-autotable (MIT), SheetJS (Apache 2.0), ExcelJS (MIT), PDF.js (Apache 2.0), qrcode-generator (MIT), jsQR (Apache 2.0). Icônes et illustrations créées pour l’application.</p></div>`;
+    <h3>Licences</h3><p class="small">Police système de l’appareil. Bibliothèques : Supabase JS (MIT), jsPDF et jspdf-autotable (MIT), SheetJS (Apache 2.0), ExcelJS (MIT), PDF.js (Apache 2.0), qrcode-generator (MIT), jsQR (Apache 2.0). Icônes et illustrations créées pour l’application.</p></div>`;
 }
 function vNotFound() { setTop({ title: 'Introuvable', back: '#/' }); view.innerHTML = '<div class="empty">Élément introuvable ou supprimé.</div>'; }
 
