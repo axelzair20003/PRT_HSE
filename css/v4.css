@@ -1180,3 +1180,14 @@ button.who-row:active { background: var(--surface-2); }
 .set-foot { margin: 18px 4px 6px; line-height: 1.5; text-align: center; }
 /* aperçu des droits : options en minuscules propres */
 .btn { font-size: 16px; line-height: 1.25; text-wrap: balance; } .btn.big { font-size: 17.5px; }
+/* v4.50 : accès facile pour tous */
+.signal-cta { display: flex; align-items: center; gap: 14px; width: 100%; margin: 4px 0 6px; padding: 16px; border: 0; border-radius: 20px; text-align: left; font: inherit; color: #fff; cursor: pointer;
+  background: linear-gradient(135deg, #1A56A8, #0B2D5B); box-shadow: 0 2px 4px rgba(11,45,91,.18), 0 12px 28px rgba(11,45,91,.22); transition: transform 160ms var(--ease-out, ease); -webkit-tap-highlight-color: transparent; }
+.signal-cta:active { transform: scale(.98); }
+.signal-cta .sc-ic { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background: rgba(255,255,255,.16); }
+.signal-cta b { display: block; font-size: 18px; } .signal-cta small { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.35; opacity: .85; }
+.signal-cta .grow { min-width: 0; } .signal-cta > .ic:last-child { opacity: .8; }
+.reg-h { display: block; margin-top: 1px; font-size: 11.5px; line-height: 1.2; font-weight: 500; color: var(--muted); }
+.guide { display: grid; gap: 12px; margin: 12px 0 4px; }
+.guide-row { display: flex; gap: 12px; align-items: flex-start; } .guide-row b { display: block; font-size: 15.5px; } .guide-row small { display: block; color: var(--muted); font-size: 13.5px; line-height: 1.4; margin-top: 2px; }
+.guide-row .help-ic { flex: none; }

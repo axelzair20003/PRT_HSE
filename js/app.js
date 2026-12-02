@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.49.1';
+export const APP_VERSION = '4.50.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -606,27 +606,44 @@ async function resumeCard(subs) {
 /** Modules façon Oasis : « Que voulez-vous enregistrer ? » (ready = disponible aujourd'hui) */
 const MODULES = [
   // une tuile ouvre directement la page du module (sélectionnée dans le menu de gauche sur PC), avec son bouton « nouveau »
-  { k: 'observation', label: 'Observation', icon: 'eye', c: '#1565C0', href: '#/observations', perm: 'obs' },
-  { k: 'inspection', label: 'Inspection', icon: 'clipboard', c: '#0B2D5B', href: '#/audits' },
-  { k: 'incident', label: 'Incident', icon: 'siren', c: '#C62828', href: '#/incidents' , perm: 'incident' },
-  { k: 'action', label: 'Action', icon: 'action', c: '#2E7D32', href: '#/actions', perm: 'actions' },
-  { k: 'communication', label: 'Communication', icon: 'megaphone', c: '#6A1B9A', href: '#/events' , perm: 'event' },
-  { k: 'subs', ill: 'subs', label: 'Sous-traitants', icon: 'users', c: '#00695C', href: '#/subs' },
-  { k: 'permit', label: 'Permis', icon: 'permit', c: '#B45309', href: '#/permits' , perm: 'permit' },
-  { k: 'rams', label: 'RAMS', icon: 'rams', c: '#37474F', href: '#/rams' , perm: 'permit' },
-  { k: 'equipment', label: 'Équipement QHSE', icon: 'extinguisher', c: '#AD1457', href: '#/equipment' , perm: 'registers' },
-  { k: 'hazard', label: 'Produits dangereux', icon: 'flask', c: '#E65100', href: '#/chemicals' , perm: 'registers' },
+  { k: 'observation', label: 'Observation', hint: 'Ce que je vois', icon: 'eye', c: '#1565C0', href: '#/observations', perm: 'obs' },
+  { k: 'inspection', label: 'Inspection', hint: 'Audit PRT', icon: 'clipboard', c: '#0B2D5B', href: '#/audits' },
+  { k: 'incident', label: 'Incident', hint: 'Accident, presque-accident', icon: 'siren', c: '#C62828', href: '#/incidents' , perm: 'incident' },
+  { k: 'action', label: 'Action', hint: 'À corriger', icon: 'action', c: '#2E7D32', href: '#/actions', perm: 'actions' },
+  { k: 'communication', label: 'Communication', hint: 'Toolbox, briefing', icon: 'megaphone', c: '#6A1B9A', href: '#/events' , perm: 'event' },
+  { k: 'subs', ill: 'subs', label: 'Sous-traitants', hint: 'Les entreprises', icon: 'users', c: '#00695C', href: '#/subs' },
+  { k: 'permit', label: 'Permis', hint: 'Travail à risque', icon: 'permit', c: '#B45309', href: '#/permits' , perm: 'permit' },
+  { k: 'rams', label: 'RAMS', hint: 'Analyse de risques', icon: 'rams', c: '#37474F', href: '#/rams' , perm: 'permit' },
+  { k: 'equipment', label: 'Équipement QHSE', hint: 'Extincteurs, harnais…', icon: 'extinguisher', c: '#AD1457', href: '#/equipment' , perm: 'registers' },
+  { k: 'hazard', label: 'Produits dangereux', hint: 'Produits chimiques', icon: 'flask', c: '#E65100', href: '#/chemicals' , perm: 'registers' },
 ];
 const modReady = m => !!(m.href || m.run) && (!m.perm || cloud.can(m.perm));
 function registerGrid() {
-  return `<div class="section-head"><span>Que voulez-vous enregistrer ?</span></div>
+  return `${cloud.canEdit('obs') ? `<button type="button" class="signal-cta" id="h-signal"><span class="sc-ic">${ic('camera', 26)}</span><span class="grow"><b>Signaler quelque chose</b><small>Un danger ou une bonne pratique : une photo et deux mots suffisent</small></span>${ic('chevron', 20)}</button>` : ''}
+  <div class="section-head"><span>Que voulez-vous enregistrer ?</span></div>
     <div class="reg-grid">${MODULES.map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
-      <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-ic2">${ic(MOD_IC[m.k] || 'file', 22)}</span><span class="reg-txt"><span class="reg-l">${esc(m.label)}</span></span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}
-      <a class="reg-tile reg-extra" href="#/metrics"><span class="reg-ic2">${ic('chart', 22)}</span><span class="reg-txt"><span class="reg-l">Metrics HSE</span></span></a>
-      <a class="reg-tile reg-extra" href="#/kb"><span class="reg-ic2">${ic('file', 22)}</span><span class="reg-txt"><span class="reg-l">Knowledge base</span></span></a></div>
+      <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-ic2">${ic(MOD_IC[m.k] || 'file', 22)}</span><span class="reg-txt"><span class="reg-l">${esc(m.label)}</span>${m.hint ? `<span class="reg-h">${esc(m.hint)}</span>` : ''}</span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}
+      <a class="reg-tile reg-extra" href="#/metrics"><span class="reg-ic2">${ic('chart', 22)}</span><span class="reg-txt"><span class="reg-l">Metrics HSE</span><span class="reg-h">Heures du mois</span></span></a>
+      <a class="reg-tile reg-extra" href="#/kb"><span class="reg-ic2">${ic('file', 22)}</span><span class="reg-txt"><span class="reg-l">Knowledge base</span><span class="reg-h">Consignes à lire</span></span></a></div>
     <div class="reg-links pc-block"><a href="#/kb">${ic('file', 20)}<span>Knowledge base</span>${ic('chevron', 16)}</a><a href="#/metrics">${ic('chart', 20)}<span>Metrics HSE</span>${ic('chevron', 16)}</a></div>`;
 }
+// v4.50 : petit guide de démarrage (une seule fois, puis dans Réglages)
+function guideSheet() {
+  const steps = [
+    ['home', '#0B2D5B', 'Enregistrer', 'Le premier onglet : touchez une tuile pour signaler, déclarer ou demander. Le gros bouton « Signaler » sert pour tout ce que vous voyez sur le chantier.'],
+    ['check', '#2E7D32', 'À faire', 'Ce qui vous attend : actions à traiter, éléments à vérifier ou à approuver. La pastille rouge indique combien.'],
+    ['map', '#AD1457', 'Plan', 'Le chantier vu d’en haut : chaque observation, incident ou équipement y est placé.'],
+    ['grid', '#6A1B9A', 'Suivi', 'Toutes les listes : retrouver, filtrer et exporter ce qui a été enregistré.'],
+  ];
+  openSheet(`<h3>Bienvenue dans ${esc(BRAND.name)}</h3><p class="muted" style="margin-top:-4px">4 onglets en bas de l’écran, c’est tout :</p>
+    <div class="guide">${steps.map(([icn, c, t, d]) => `<div class="guide-row"><span class="help-ic" style="--mc:${c}">${ic(icn, 22)}</span><span><b>${t}</b><small>${d}</small></span></div>`).join('')}</div>
+    <p class="muted small" style="margin:10px 2px">Une question ? Le bouton ${ic('lifebuoy', 14)} en haut de l’accueil écrit directement au responsable HSE.</p>
+    <button class="btn primary block" data-close>J’ai compris</button>`, () => {});
+  try { localStorage.setItem('guideSeen', '1'); } catch { /* stockage indisponible */ }
+}
 function bindRegisterGrid() {
+  try { if (!localStorage.getItem('guideSeen') && (!cloud.enabled || cloud.session)) setTimeout(guideSheet, 700); } catch { /* ignore */ }
+  $('#h-signal')?.addEventListener('click', () => createObservation({}));
   view.querySelectorAll('[data-mod]').forEach(b => b.onclick = () => {
     const m = MODULES.find(x => x.k === b.dataset.mod);
     if (!modReady(m)) { toast(`« ${m.label} » arrive bientôt dans l’app`); return; }
@@ -2428,11 +2445,12 @@ async function vAction(id) {
 
 const themeLabel = ref => { const t = THEMES.find(x => x.ref === ref); return t ? `${parseInt(ref, 10)}. ${THEME_FR[ref] || t.name}` : ''; };
 async function newObservationSheet(at = {}) {
+  if (cloud.enabled && !cloud.canEdit('audit')) return createObservation(at); // compte simple : pas de choix PRT, on va droit au but
   const mine = (await pAll('observations')).filter(isMine).length;
   const row = (k, icon, c, title, sub) => `<button type="button" class="obs-choice" data-o="${k}"><span class="help-ic" style="--mc:${c}">${ic(icon, 24)}</span><span class="grow"><b>${title}</b><small>${sub}</small></span>${ic('chevron', 18)}</button>`;
   openSheet(`<h3>Nouvelle observation</h3>${at.zone ? `<p class="muted">Zone ${esc(at.zone)}</p>` : ''}
     <div class="obs-choices">
-      ${row('general', 'eye', '#1565C0', 'Observation générale', 'Ce que vous voyez : type, photo, entreprise')}
+      ${row('general', 'eye', '#1565C0', 'Observation générale', 'Un danger ou une bonne pratique, avec photo')}
       ${row('theme', 'clipboard', '#6A1B9A', 'Sur un thème PRT', 'Décrite, et si vous voulez notée critère par critère')}
       ${cloud.can('audit') ? row('audit', 'shield', '#0B2D5B', 'Audit complet', 'Les 13 thèmes PRT d’une entreprise') : ''}
     </div>
@@ -5439,6 +5457,10 @@ async function vSettings() {
       <a href="#/companies">${ic('building')}<span class="grow"><b>Annuaire des entreprises</b><small>Sous-traitants et prestataires</small></span>${ic('chevron')}</a>
       ${cloud.enabled ? `<a href="#/team">${ic('list')}<span class="grow"><b>Équipe et accès</b><small>Invitations, droits, projets autorisés</small></span>${ic('chevron')}</a>` : ''}
     </div>` : ''}
+    <div class="section-head"><span>Aide</span></div>
+    <div class="menu-list set-list">
+      <button type="button" id="guide">${ic('lifebuoy')}<span class="grow"><b>Guide de démarrage</b><small>Les 4 onglets de l’app en 30 secondes</small></span>${ic('chevron')}</button>
+    </div>
     <div class="section-head"><span>Audits PRT</span></div>
     <div class="menu-list set-list">
       <button type="button" id="scale">${ic('list')}<span class="grow"><b>Barème de notation</b><small>Notes et couleurs du PRT</small></span>${ic('chevron')}</button>
@@ -5497,6 +5519,7 @@ async function vSettings() {
   $('#b-reset')?.addEventListener('click', async () => { await setBrand({ appLogoId: null }); toast('Logo d’origine'); render(); });
   $('#bk').onclick = backupNow;
   if ($('#rs')) $('#rs').onchange = e => restoreFile(e.target.files[0]);
+  $('#guide')?.addEventListener('click', guideSheet);
 }
 /** Restaure une sauvegarde ou un kit de démarrage (.json) */
 async function restoreFile(f, kit = false) {
