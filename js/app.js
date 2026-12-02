@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.55.0';
+export const APP_VERSION = '4.55.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -2288,7 +2288,7 @@ function historyHTML(a) {
 async function vAction(id) {
   const a = await db.get('actions', id);
   if (!a || a.deleted) return vNotFound();
-  const { subs, subList, plans } = await maps();
+  const { subs, subList, plans, planList } = await maps();
   const insp = a.inspectionId ? await db.get('inspections', a.inspectionId) : null;
   setTop({ title: 'Action corrective', sub: PRIO_FR[a.priority] ? 'Priorité ' + PRIO_FR[a.priority].toLowerCase() : '', back: true });
   await loadDir();
@@ -2337,7 +2337,7 @@ async function vAction(id) {
     <div class="section-head"><span>Emplacement</span><span class="muted small">${a.planId ? esc(plans[a.planId]?.name || '') : ''}</span></div>
     ${a.planId && plans[a.planId] ? `<div id="a-plan" class="pv plan-box" style="height:38vh"></div>
       <div class="plan-legend"><span><i class="lg-zone"></i>Zone auditée${insp?.zone ? ' · ' + esc(insp.zone) : ''}</span><span><i class="lg-act">!</i>Cette action</span></div>
-      <button class="btn block" id="mv" style="margin-top:8px">${a.pin ? 'Déplacer l’épingle' : 'Placer l’épingle'}</button>` : '<div class="muted">Aucun plan lié</div>'}
+      <button class="btn block" id="mv" style="margin-top:8px">${a.pin ? 'Déplacer l’épingle' : 'Placer l’épingle'}</button>` : `<div class="card">${placeHTML('ac', a, planList?.[0] || null, { edit: work, ph: 'ex. FSA, niveau +1' })}</div>`}
     <div class="section-head"><span>Historique</span></div>
     <div class="card">${historyHTML(a)}</div>
     ${roleOn(a).owner || roleOn(a).admin ? `<button class="btn danger block" id="del" style="margin-top:20px">${ic('trash')} Supprimer l’action</button>` : ''}
@@ -2424,6 +2424,7 @@ async function vAction(id) {
   // avait été ouverte directement, l'écran restait sur l'action supprimée)
   if ($('#del')) $('#del').onclick = async () => { if (await confirmBox('Supprimer cette action ?', 'Elle disparaîtra de la liste et des rapports.', 'Supprimer')) { await db.remove('actions', id); toast('Action supprimée'); location.replace('#/actions'); } };
 
+  if (!(a.planId && plans[a.planId])) await bindPlace('ac', a, planList?.[0] || null, { edit: work, color: '#2E7D32', label: 'A', onChange: fl => fl ? save.flush() : save() });
   if (a.planId && plans[a.planId]) {
     let moving = false;
     const color = subs[a.subId]?.color;
