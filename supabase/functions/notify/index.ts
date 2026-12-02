@@ -11,7 +11,7 @@ async function cfg() {
   return CFG!;
 }
 
-// cat = catégorie que chacun peut couper dans Réglages → Notifications (inc, perm, act, met, late)
+// cat = catégorie que chacun peut couper dans Réglages → Notifications (inc, perm, act, met, late, eq)
 type Msg = { to: string[]; title: string; body: string; url: string; cat: string };
 
 async function admins(project: string): Promise<string[]> {
@@ -60,7 +60,24 @@ async function daily(): Promise<Msg[]> {
     if (a.status === 'Closed' || !a.dueDate || a.dueDate >= today) continue;
     const who = a.assignee || d.owner; if (who) per[who] = (per[who] || 0) + 1;
   }
-  return Object.entries(per).map(([u, n]) => ({ to: [u], title: n > 1 ? `${n} actions en retard` : '1 action en retard', body: 'Touchez pour voir vos actions en retard', url: '#/actions', cat: 'late' }));
+  const out: Msg[] = Object.entries(per).map(([u, n]) => ({ to: [u], title: n > 1 ? `${n} actions en retard` : '1 action en retard', body: 'Touchez pour voir vos actions en retard', url: '#/actions', cat: 'late' }));
+  // contrôles d'équipement : prévenir les admins du chantier le jour J et 7 jours avant (le lundi : rappel des contrôles en retard)
+  const in7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10), monday = new Date().getUTCDay() === 1;
+  const { data: eqs } = await sb.from('docs').select('project, data').eq('kind', 'equipment').eq('deleted', false);
+  const byP: Record<string, { now: number; soon: number; late: number }> = {};
+  for (const d of eqs || []) {
+    const e: any = d.data || {}; if (e.outOfService) continue;
+    const next = (e.reqs || []).map((r: string) => e.next?.[r]).filter(Boolean).sort()[0]; if (!next) continue;
+    const c = byP[d.project] ||= { now: 0, soon: 0, late: 0 };
+    if (next === today) c.now++; else if (next === in7) c.soon++; else if (next < today) c.late++;
+  }
+  for (const [project, c] of Object.entries(byP)) {
+    const parts = [c.now ? `${c.now} aujourd’hui` : '', c.soon ? `${c.soon} dans 7 jours` : '', monday && c.late ? `${c.late} en retard` : ''].filter(Boolean);
+    if (!parts.length) continue;
+    const to = await admins(project); if (!to.length) continue;
+    out.push({ to, title: 'Contrôles d’équipement', body: parts.join(' · ') + ' — touchez pour voir la liste', url: '#/equipment', cat: 'eq' });
+  }
+  return out;
 }
 
 Deno.serve(async req => {
@@ -73,7 +90,7 @@ Deno.serve(async req => {
     const subs = (all || []).filter((s: any) => s.prefs?.[m.cat] !== false); // catégorie coupée par la personne sur ce téléphone
     for (const s of subs) {
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: m.title, body: m.body, url: m.url, tag: e.op === 'daily' ? 'retard' : `${e.kind}-${e.id}` }), { TTL: 86400 });
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: m.title, body: m.body, url: m.url, tag: e.op === 'daily' ? (m.cat === 'eq' ? 'controles' : 'retard') : `${e.kind}-${e.id}` }), { TTL: 86400 });
         sent++;
       } catch (err: any) { if ([404, 410].includes(err?.statusCode)) await sb.from('push_subs').delete().eq('id', s.id); }
     }

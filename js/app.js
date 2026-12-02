@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.46.0';
+export const APP_VERSION = '4.47.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -822,7 +822,7 @@ async function firstName() {
 }
 async function vHome() {
   setTimeout(homePush, 300);
-  setTop({ title: PROJECT?.name || 'Audit HSE', sub: PROJECT?.site || 'Changer de projet', onTitle: projectSheet, actions: [{ icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }] });
+  setTop({ title: PROJECT?.name || 'Audit HSE', sub: PROJECT?.site || 'Changer de projet', onTitle: projectSheet, actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }] });
   const [{ subs, subList }, insps, acts, incsH, permsH] = await Promise.all([maps(), pAll('inspections'), pAll('actions'), pAll('incidents'), pAll('permits')]);
   const late = acts.filter(isLate).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const today = new Date().toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -3551,7 +3551,7 @@ async function vEvent(id) {
     const sb = e.target.closest('[data-es]');
     if (sb && !sb.disabled) { const s2 = new Set(ev.subIds || []); s2.has(sb.dataset.es) ? s2.delete(sb.dataset.es) : s2.add(sb.dataset.es); ev.subIds = [...s2]; sb.classList.toggle('on'); save.flush(); return; }
     const ph = e.target.closest('[data-photo]');
-    if (ph) photoViewer(ph.dataset.photo, !edit ? null : async () => { ev.photos = ev.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#e-thumbs').innerHTML = await thumbsHTML(ev.photos); }, null);
+    if (ph) photoViewer(ph.dataset.photo, !edit ? null : async () => { ev.photos = ev.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#e-thumbs').innerHTML = await thumbsHTML(ev.photos); }, !edit ? null : async nid => { const old = ph.dataset.photo; ev.photos = ev.photos.map(p => p === old ? nid : p); save.flush(); db.deleteBlob(old).catch(() => {}); $('#e-thumbs').innerHTML = await thumbsHTML(ev.photos); });
     if (e.target.closest('#e-sign')) { save.flush(); personSignSheet({ title: 'Présence', intro: `Le participant confirme avoir suivi « ${esc(ev.title || T.l)} ».`, withCompany: true, onSave: async a => { ev.attendees = [...(ev.attendees || []), a]; await db.put('events', ev); toast(`${a.name} : présence signée`); render(); } }); }
     if (e.target.closest('#e-del') && await confirmBox('Supprimer cette communication ?', '', 'Supprimer')) { await db.remove('events', ev.id); location.replace('#/events'); }
   });
@@ -3734,7 +3734,7 @@ async function vRegItem(kind, id) {
     const g = e.target.closest('[data-ghs]');
     if (g) { const s2 = new Set(x.ghs || []); s2.has(g.dataset.ghs) ? s2.delete(g.dataset.ghs) : s2.add(g.dataset.ghs); x.ghs = Object.keys(GHS).filter(k => s2.has(k)); g.classList.toggle('on'); save.flush(); return; }
     const ph = e.target.closest('[data-photo]');
-    if (ph) photoViewer(ph.dataset.photo, async () => { x.photos = x.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#q-thumbs').innerHTML = await thumbsHTML(x.photos); }, null);
+    if (ph) photoViewer(ph.dataset.photo, async () => { x.photos = x.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#q-thumbs').innerHTML = await thumbsHTML(x.photos); }, async nid => { const old = ph.dataset.photo; x.photos = x.photos.map(p => p === old ? nid : p); save.flush(); db.deleteBlob(old).catch(() => {}); $('#q-thumbs').innerHTML = await thumbsHTML(x.photos); });
     if (e.target.closest('#q-ko')) { x.outOfService = !x.outOfService; save.flush(); toast(x.outOfService ? 'Équipement mis hors service' : 'Équipement remis en service'); render(); }
     if (e.target.closest('#q-check')) {
       save.flush();
@@ -3856,7 +3856,7 @@ async function vMetric(id) {
     const sc = e.target.closest('[data-s]');
     if (sc && edit) { m.scope = sc.dataset.s; save.flush(); render(); return; }
     const ph = e.target.closest('[data-photo]');
-    if (ph) photoViewer(ph.dataset.photo, !edit ? null : async () => { m.photos = m.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#m-thumbs').innerHTML = await thumbsHTML(m.photos); }, null);
+    if (ph) photoViewer(ph.dataset.photo, !edit ? null : async () => { m.photos = m.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#m-thumbs').innerHTML = await thumbsHTML(m.photos); }, !edit ? null : async nid => { const old = ph.dataset.photo; m.photos = m.photos.map(p => p === old ? nid : p); save.flush(); db.deleteBlob(old).catch(() => {}); $('#m-thumbs').innerHTML = await thumbsHTML(m.photos); });
     if (e.target.closest('#m-send')) {
       save.flush();
       if (!m.year || !m.month || !m.country || (m.scope === 'office' && !m.office)) { toast('Complétez la période, le pays et le bureau'); return; }
@@ -4164,7 +4164,7 @@ async function vEquip(id) {
     const rq = ev.target.closest('[data-ereq]');
     if (rq) { const r = rq.dataset.ereq; e.reqs = r === 'none' ? [] : eqReqs(e).includes(r) ? eqReqs(e).filter(x => x !== r) : [...eqReqs(e), r]; save.flush(); render(); return; }
     const ph = ev.target.closest('[data-photo]');
-    if (ph) photoViewer(ph.dataset.photo, async () => { e.photos = e.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#q-thumbs').innerHTML = await thumbsHTML(e.photos); }, null);
+    if (ph) photoViewer(ph.dataset.photo, async () => { e.photos = e.photos.filter(p => p !== ph.dataset.photo); await db.deleteBlob(ph.dataset.photo); save.flush(); $('#q-thumbs').innerHTML = await thumbsHTML(e.photos); }, async nid => { const old = ph.dataset.photo; e.photos = e.photos.map(p => p === old ? nid : p); save.flush(); db.deleteBlob(old).catch(() => {}); $('#q-thumbs').innerHTML = await thumbsHTML(e.photos); });
     if (ev.target.closest('#q-ko')) { e.outOfService = !e.outOfService; save.flush(); toast(e.outOfService ? 'Équipement mis hors service' : 'Équipement remis en service'); render(); }
     if (ev.target.closest('#q-label')) { save.flush(); eqLabelsPDF([e]); return; }
     if (ev.target.closest('#q-check')) {
@@ -4195,6 +4195,40 @@ async function vEquip(id) {
   });
 }
 const eqF = { st: '', cat: '', sub: '' };
+// ---- v4.47 : recherche globale (tous les modules du chantier) ----
+async function globalSearch() {
+  const nz = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const { subs } = await maps();
+  const sn = x => [subs[x.subId]?.name, ...(x.subIds || []).map(i => subs[i]?.name)].filter(Boolean).join(' ');
+  const SRC = [
+    ['observations', 'Observation', 'eye', '#1565C0', '#/obs/', x => x.description || 'Observation', x => [x.date ? dateFR(x.date) : '', x.zone || x.location].filter(Boolean).join(' · ')],
+    ['actions', 'Action', 'check', '#2E7D32', '#/action/', x => x.observation || x.title || 'Action', x => [x.actId, x.dueDate ? 'échéance ' + dateFR(x.dueDate) : ''].filter(Boolean).join(' · ')],
+    ['incidents', 'Incident', 'alert', '#C62828', '#/incident/', x => x.title || 'Incident', x => [x.ref, x.date ? dateFR(x.date) : ''].filter(Boolean).join(' · ')],
+    ['permits', 'Permis', 'file', '#6A1B9A', '#/permit/', x => x.title || PERMIT_TYPES[x.type]?.fr || 'Permis', x => [x.ref, x.startDate ? dateFR(x.startDate) : ''].filter(Boolean).join(' · ')],
+    ['rams', 'RAMS', 'file', '#4527A0', '#/rams/', x => x.title || 'RAMS', x => x.ref || ''],
+    ['equipment', 'Équipement', 'extinguisher', '#AD1457', '#/equip/', x => x.name || EQ_FR[x.sub] || x.sub || 'Équipement', x => [eqRef(x), x.serial ? 'N° ' + x.serial : '', x.zone].filter(Boolean).join(' · ')],
+    ['chemicals', 'Produit', 'flask', '#E65100', '#/chem/', x => x.name || 'Produit', x => x.manufacturer || ''],
+    ['events', 'Communication', 'megaphone', '#00838F', '#/event/', x => x.title || 'Communication', x => x.date ? dateFR(x.date) : ''],
+    ['inspections', 'Audit PRT', 'clipboard', '#0B2D5B', '#/insp/', x => 'Audit ' + (sn(x) || ''), x => x.date ? dateFR(x.date) : ''],
+  ];
+  const data = (await Promise.all(SRC.map(async ([st, ...r]) => (await pAll(st).catch(() => [])).filter(x => !x.deleted).map(x => ({ x, r, t: nz([r[4](x), r[5](x), sn(x), x.notes, x.zone, x.serial, x.ref, x.id].join(' ')) }))))).flat();
+  const subRows = Object.values(subs).filter(s => !s.archived).map(s => ({ x: s, r: ['Entreprise', 'users', '#37474F', '#/sub/', y => y.name, y => y.company && y.company !== y.name ? y.company : ''], t: nz([s.name, s.company, s.vat].join(' ')) }));
+  const all = [...subRows, ...data];
+  openSheet(`<h3>Rechercher</h3><input class="in" id="gs-q" type="search" placeholder="Nom, référence, entreprise, zone…" autocomplete="off" enterkeyhint="search"><div id="gs-r" class="gs-r"></div>`, (el, close) => {
+    const q = el.querySelector('#gs-q'), out = el.querySelector('#gs-r');
+    const draw = () => {
+      const w = nz(q.value).split(/\s+/).filter(Boolean);
+      if (!w.length) { out.innerHTML = `<p class="muted small" style="margin:12px 2px">${all.length} dossiers sur ce chantier. Tapez au moins un mot.</p>`; return; }
+      const hits = all.filter(h => w.every(k => h.t.includes(k))).slice(0, 60);
+      out.innerHTML = hits.length ? hits.map(({ x, r: [l, icn, c, href, ti, sub] }) => `<a class="gs-row" href="${href}${x.id}"><span class="help-ic" style="--mc:${c}">${ic(icn, 20)}</span><span class="grow"><b class="ellip">${esc(ti(x))}</b><small class="ellip">${esc([l, sub(x)].filter(Boolean).join(' · '))}</small></span>${ic('chevron', 18)}</a>`).join('')
+        : `<div class="empty-state">${ic('search', 32)}<b>Aucun résultat</b><span class="small">Essayez un autre mot ou une référence (INC-, PTW-, QEP-…).</span></div>`;
+    };
+    q.addEventListener('input', debounce(draw, 120)); out.addEventListener('click', e => { if (e.target.closest('a')) close(); });
+    draw(); setTimeout(() => q.focus(), 60);
+  });
+}
+document.addEventListener('keydown', e => { if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !e.target.closest('input, textarea, select, [contenteditable]'))) { e.preventDefault(); globalSearch(); } });
+
 // ---- v4.46 : étiquettes QR des équipements + scanner ----
 const eqLink = e => location.origin + location.pathname + '#/equip/' + e.id;
 async function qrCanvas(text, px = 600) {
@@ -5306,7 +5340,7 @@ async function pushCard() {
       <button class="btn ${st === 'on' ? '' : 'primary'}" id="push-tg">${st === 'on' ? 'Désactiver' : 'Activer'}</button></div>`;
   if (st === 'on') {
     const pr = await cloud.pushPrefs().catch(() => ({})) || {};
-    const C = [['inc', 'Incidents majeurs et sérieux, enquêtes'], ['perm', 'Permis et RAMS : à approuver, approuvés, refusés'], ['act', 'Actions : assignées, à vérifier, refusées'], ['late', 'Rappel du matin : mes actions en retard'], ['met', 'Metrics HSE à valider ou renvoyées']];
+    const C = [['inc', 'Incidents majeurs et sérieux, enquêtes'], ['perm', 'Permis et RAMS : à approuver, approuvés, refusés'], ['act', 'Actions : assignées, à vérifier, refusées'], ['late', 'Rappel du matin : mes actions en retard'], ...(cloud.isAdmin() ? [['eq', 'Contrôles d’équipement : le jour J et 7 jours avant']] : []), ['met', 'Metrics HSE à valider ou renvoyées']];
     box.insertAdjacentHTML('beforeend', `<div class="push-prefs"><p class="muted small" style="margin:14px 0 4px">Ce que je veux recevoir sur ce téléphone</p>${C.map(([k, l]) => `<label class="perm-row"><span class="grow">${l}</span><input type="checkbox" class="switch" data-pp="${k}" ${pr[k] === false ? '' : 'checked'}></label>`).join('')}</div>`);
     box.querySelectorAll('[data-pp]').forEach(c => c.onchange = async () => { pr[c.dataset.pp] = c.checked; try { await cloud.setPushPrefs(pr); toast('Choix enregistré'); } catch (err) { toast('Enregistrement impossible : ' + (err?.message || err)); } });
   }
