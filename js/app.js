@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.72.0';
+export const APP_VERSION = '4.73.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -48,9 +48,12 @@ function openSheet(html, onMount) {
   const root = $('#sheet-root');
   const bg = document.createElement('div');
   bg.className = 'sheet-bg';
-  bg.innerHTML = `<div class="sheet" role="dialog">${html}</div>`;
+  bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
   root.appendChild(bg);
-  const close = () => bg.remove();
+  // v4.73 : la feuille se ferme avec Échap (PC) et quand on change d'écran (retour iPhone), pour ne pas rester ouverte sur une autre page
+  const h0 = location.hash, onHash = () => { if (location.hash !== h0) close(); }, onKey = e => { if (e.key === 'Escape' && root.lastElementChild === bg) close(); };
+  const close = () => { bg.remove(); window.removeEventListener('hashchange', onHash); document.removeEventListener('keydown', onKey); };
+  window.addEventListener('hashchange', onHash); document.addEventListener('keydown', onKey);
   bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-close]')) close(); });
   onMount?.(bg.firstElementChild, close);
   return close;
@@ -4895,7 +4898,7 @@ async function vEquipAsk() {
   const others = all.filter(e => !(e.stock === 'out' && e.holder === u)).sort((x, y) => isFree(y) - isFree(x) || eqName(x).localeCompare(eqName(y), 'fr'));
   const typ = e => EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr || '';
   const info = e => [typ(e), e.serial ? 'N° ' + e.serial : ''].filter(Boolean).join(' · ');
-  const dispo = e => isFree(e) ? 'Au magasin' : e.stock === 'out' ? `Chez ${eqHolder(e)}${e.due ? ' · libre vers le ' + dateFR(e.due) : ''}` : e.stock === 'repair' ? 'En réparation' : 'Pas encore prêt (contrôle)';
+  const dispo = e => isFree(e) ? 'Au magasin' : e.stock === 'out' ? `Chez ${eqHolder(e)}${!e.due ? '' : e.due < todayISO() ? ' · retour en retard' : ' · libre vers le ' + dateFR(e.due)}` : e.stock === 'repair' ? 'En réparation' : 'Pas encore prêt (contrôle)';
   const btn = e => !isFree(e) || !canAsk ? '' : asked.has(e.id) ? '<span class="eqr-tag">Demandé</span>' : `<button type="button" class="btn small primary" data-ask="${e.id}">Demander</button>`;
   const cats = Object.keys(EQ_CATS).filter(k => others.some(e => e.cat === k));
   const draw = () => {
@@ -4920,7 +4923,7 @@ async function vEquipAsk() {
   view.innerHTML = `<p class="eq-intro">Cherchez le matériel et touchez <b>Demander</b> : le magasinier vous l’attribue.</p>
     <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>Mes demandes</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div>
     ${mine.length ? `<section class="eqb"><div class="eqb-h"><b>Mon matériel</b><span class="eqb-n">${mine.length}</span></div><div class="card eqb-c">${mine.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:${eqLate(e) ? '#C62828' : '#1565C0'}"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc([info(e), e.due ? (eqLate(e) ? 'retour en retard · ' : 'à rendre le ') + dateFR(e.due) : ''].filter(Boolean).join(' · '))}</small></span></a>${e.received ? '<span class="eqr-tag">Reçu</span>' : `<button type="button" class="btn small primary" data-rcv="${e.id}">Bien reçu</button>`}</div>`).join('')}</div></section>` : ''}
-    <div class="lt-wrap eq-ask-s"><label class="lt-s">${ic('search', 18)}<input class="lt-q" id="ak-q" type="search" placeholder="Rechercher : nacelle, élingue, Manitou, n° de série…" value="${esc(askF.q)}" aria-label="Rechercher" enterkeyhint="search" autocomplete="off"></label></div>
+    <div class="lt-wrap eq-ask-s"><label class="lt-s">${ic('search', 18)}<input class="lt-q" id="ak-q" type="search" placeholder="Nom, type ou n° de série…" value="${esc(askF.q)}" aria-label="Rechercher" enterkeyhint="search" autocomplete="off"></label></div>
     <div class="glance ev-glance"><a data-ast="free"><b>0</b><span>Disponible</span></a><a data-ast="busy"><b>0</b><span>Déjà pris</span></a><a data-ast="all"><b>0</b><span>Tout</span></a></div>
     <div class="btns" style="margin:0 0 12px"><select class="in" id="ak-cat"><option value="">Tous les types</option>${cats.map(k => `<option value="${k}" ${askF.cat === k ? 'selected' : ''}>${esc(EQ_CATS[k].fr || EQ_CATS[k].l)}</option>`).join('')}</select></div>
     <div id="ak-body"></div>
@@ -4969,7 +4972,7 @@ function newEqReq(pre = {}) {
   openSheet(`<h3>Demande de matériel</h3>
     ${pre.eqId ? `<p class="muted small" style="margin-top:0">${esc(pre.what)}</p>` : `<label class="f" style="margin-top:0">Type</label><div class="chips-wrap" id="rq-c">${cats.map(([k, c]) => `<button type="button" class="pchip ${cat === k ? 'on' : ''}" data-c="${k}">${esc(c.fr)}</button>`).join('')}</div>
     <label class="f">Quoi ?</label><input class="in" id="rq-w" placeholder="ex. 2 élingues chaîne 2 t, 3 m" autocomplete="off" value="${esc(pre.what0 || '')}">`}
-    <label class="f">Quantité</label><input class="in" id="rq-q" type="number" inputmode="numeric" min="1" value="1">
+    ${pre.eqId ? '' : `<label class="f">Quantité</label><input class="in" id="rq-q" type="number" inputmode="numeric" min="1" value="1">`}
     <div class="row" style="gap:8px"><label class="grow"><span class="f">Du</span><input class="in" type="date" id="rq-from" value="${todayISO()}"></label><label class="grow"><span class="f">Au</span><input class="in" type="date" id="rq-to"></label></div>
     <label class="f">Zone / travail prévu</label><input class="in" id="rq-z" placeholder="ex. bâtiment B, pose des gaines" autocomplete="off">
     <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="rq-ok">${ic('send', 18)} Envoyer au magasin</button><button class="btn block" data-close>Annuler</button></div>`,
@@ -4978,7 +4981,7 @@ function newEqReq(pre = {}) {
     el.querySelector('#rq-ok').onclick = async () => {
       const what = pre.eqId ? pre.what : el.querySelector('#rq-w').value.trim();
       if (!what) { toast('Écrivez ce dont vous avez besoin'); return; }
-      const r = await db.put('eqreqs', { owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, status: 'pending', what, cat, eqId: pre.eqId || null, qty: Math.max(1, +el.querySelector('#rq-q').value || 1),
+      const r = await db.put('eqreqs', { owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, status: 'pending', what, cat, eqId: pre.eqId || null, qty: Math.max(1, +el.querySelector('#rq-q')?.value || 1),
         from: el.querySelector('#rq-from').value || todayISO(), to: el.querySelector('#rq-to').value || null, zone: el.querySelector('#rq-z').value.trim(), byName: cloud.enabled ? cloud.myName() : '' });
       close(); toast('Demande envoyée au magasin'); location.hash = '#/eqreq/' + r.id;
     };
