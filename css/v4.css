@@ -1365,20 +1365,15 @@ h1, h2, h3, .section-head { letter-spacing: -0.01em; text-wrap: balance; }
 .notice > .small-btn { padding: 0 10px; }
 .notice > .notice-x { width: 36px; }
 
-/* v4.59 — points clés de l'audit (lecture direction) */
+/* v4.59 — points clés de l'audit (lecture direction) : 3 chiffres + 3 pires constats, rien de plus */
 .kp { padding: var(--s4); }
-.kp-h { font-size: var(--t-cap); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: var(--s3); }
-.kp-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); padding-bottom: var(--s4); border-bottom: 1px solid var(--line); }
+.kp-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
 .kp-stats div { display: grid; gap: 2px; }
 .kp-stats b { font-size: var(--t-title); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .kp-stats b.up { color: var(--green-tx); } .kp-stats b.down { color: var(--red-tx); }
-.kp-stats span { font-size: var(--t-cap); color: var(--muted); line-height: 1.3; }
-.kp-sub { font-size: var(--t-cap); font-weight: 600; color: var(--muted); margin: var(--s4) 0 var(--s2); }
-.kp-risks { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
-.kp-risks a { display: grid; gap: 2px; padding: var(--s3); border-radius: var(--r-s); background: var(--surface-2); color: inherit; text-decoration: none; }
-.kp-risks a:active { transform: scale(.99); }
-.kp-risks b { font-size: var(--t-sec); font-weight: 600; }
-.kp-lv { font-size: 12px; font-weight: 600; color: var(--orange-tx); }
-.kp-lv.v0, .kp-lv.v1 { color: var(--red-tx); }
-.kp-c { font-size: var(--t-cap); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.kp-ok { margin: var(--s3) 0 0; display: flex; gap: 6px; align-items: center; color: var(--green-tx); font-size: var(--t-sec); }
+.kp-stats span { font-size: var(--t-cap); color: var(--muted); }
+.kp-risks { list-style: none; margin: var(--s4) 0 0; padding: var(--s2) 0 0; border-top: 1px solid var(--line); }
+.kp-risks a { display: flex; align-items: center; gap: var(--s3); min-height: 44px; color: inherit; text-decoration: none; font-size: var(--t-sec); }
+.kp-risks li + li a { border-top: 1px solid var(--line); }
+.kp-v { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 600; background: var(--orange-soft); color: var(--orange-tx); }
+.kp-v.v0, .kp-v.v1 { background: var(--red-soft); color: var(--red-tx); }

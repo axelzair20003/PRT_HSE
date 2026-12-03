@@ -1736,16 +1736,13 @@ function keyPointsHTML(insp, o, ctx) {
   if (o.pct === null) return '';
   const risks = THEMES.flatMap(th => th.criteria.map(c => ({ th, c, sc: insp.scores?.[c.ref] }))).filter(x => typeof x.sc?.v === 'number' && x.sc.v <= 2).sort((a, b) => a.sc.v - b.sc.v).slice(0, 3);
   const d = ctx.prevPct === null ? null : Math.round((o.pct - ctx.prevPct) * 100);
-  const lv = v => v === 0 ? 'Risque mortel' : v === 1 ? 'Risque grave' : 'À risque';
   return `<div class="card kp">
-    <div class="kp-h">Points clés</div>
     <div class="kp-stats">
-      <div><b class="${d === null ? '' : d >= 0 ? 'up' : 'down'}">${d === null ? '—' : `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)} pts`}</b><span>${ctx.prev ? `vs audit du ${dateFR(ctx.prev.date)}` : 'premier audit'}</span></div>
-      <div><b>${ctx.open.length}</b><span>action${ctx.open.length > 1 ? 's' : ''} ouverte${ctx.open.length > 1 ? 's' : ''}</span></div>
+      <div><b class="${d === null ? '' : d >= 0 ? 'up' : 'down'}">${d === null ? '—' : `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)} pts`}</b><span>${ctx.prev ? 'vs dernier audit' : '1er audit'}</span></div>
+      <div><b>${ctx.open.length}</b><span>action${ctx.open.length > 1 ? 's' : ''}</span></div>
       <div><b class="${ctx.late.length ? 'down' : ''}">${ctx.late.length}</b><span>en retard</span></div>
     </div>
-    ${risks.length ? `<div class="kp-sub">Les ${risks.length} constats les plus graves</div><ol class="kp-risks">${risks.map(x => `<li><a href="#/insp/${insp.id}/t/${x.th.ref}"><span class="kp-lv v${x.sc.v}">${x.sc.v}/5 · ${lv(x.sc.v)}</span><b>${esc(x.th.name)} — ${esc(x.c.name)}</b>${x.sc.c ? `<span class="kp-c">${esc(x.sc.c)}</span>` : ''}</a></li>`).join('')}</ol>`
-      : `<p class="kp-ok">${ic('check', 16)} Aucun constat grave (note 2 ou moins).</p>`}
+    ${risks.length ? `<ol class="kp-risks">${risks.map(x => `<li><a href="#/insp/${insp.id}/t/${x.th.ref}"><span class="kp-v v${x.sc.v}">${x.sc.v}</span><span class="ellip">${esc(x.c.name)}</span></a></li>`).join('')}</ol>` : ''}
   </div>`;
 }
 async function vSummary(id) {
