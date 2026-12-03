@@ -9,3 +9,4 @@
 -- v4.63 (03/12/2026) : guard_equipment étendu — date de retour (due), quantités (qty, issues) réservées au magasinier ;
 -- « received » (bien reçu) seulement par la personne qui a le matériel ou le magasinier ; attribution possible à un nom sans compte.
 -- notify daily : rappel au conducteur le jour du retour (et chaque lundi s'il est en retard), résumé du lundi au magasinier. Tests : 7 cas OK.
+-- v4.65 (03/12/2026) : ISO 45001 — guard_equipment refuse l'attribution si data.recheck est posé (modification, réparation, incident) ; test OK.

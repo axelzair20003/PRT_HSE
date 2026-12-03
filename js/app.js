@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.64.0';
+export const APP_VERSION = '4.65.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4300,7 +4300,7 @@ const EQ_TOOL = ['Power tool', 'Cordless tool', 'Angle grinder', 'Cut-off saw'];
 const eqProfile = e => e.cat === 'lifting' ? 'lift' : e.cat === 'accessory' ? 'acc'
   : e.cat === 'plant' ? (EQ_MOBILE.includes(e.sub) ? 'mobile' : EQ_TOOL.includes(e.sub) ? 'tool' : e.sub === 'Hand tool' ? 'hand' : 'machine')
   : e.cat === 'height' ? (['Scaffold', 'Mobile scaffold tower'].includes(e.sub) ? 'scaffold' : e.sub === 'Rope access kit' ? 'rope' : 'ladder')
-  : e.cat === 'ppe' ? 'ppe' : 'basic';
+  : e.cat === 'ppe' ? 'ppe' : e.cat === 'monitoring' ? 'measure' : 'basic';
 const EQ_DOCS = { ce: 'Déclaration CE de conformité', manual: 'Notice d’utilisation en FR ou NL', sectPv: 'PV SECT de mise en service avec la charge maximale (RGPT art. 280)', report: 'Dernier rapport de contrôle (machine louée ou d’occasion)',
   cert: 'Certificat du fabricant avec la CMU', calc: 'Note de calcul de résistance et de stabilité (IV.5-8)', plan: 'Plan de montage (IV.5-9)', notice: 'Notice d’utilisation de l’échafaudeur (IV.5-10)', en131: 'Marquage EN 131', en: 'Marquage CE et norme EN de l’EPI' };
 const EQ_CK_BASE = ['Aucun dommage visible', 'Arrêt et arrêt d’urgence fonctionnent (annexe IV.2-2, 3.3-3.4)', 'Protecteurs en place (annexe IV.2-2, 3.8)', 'Avertissements et signalisation présents (annexe IV.2-2, 3.15)', 'Coupure des énergies identifiable (annexe IV.2-2, 3.14)'];
@@ -4319,6 +4319,7 @@ const EQ_PROF = {
   tool: { l: 'Outillage électroportatif', reqs: ['ii'], lock: [], docs: ['ce', 'manual'],
     checks: ['Marquage CE présent', 'Câble, prise ou batterie en bon état', 'Carter et protections en place (annexe IV.2-2, 3.8)', 'Interrupteur fonctionne (annexe IV.2-2, 3.2-3.3)'],
     law: ['Marquage CE : les feux 2 et 3 ne portent que sur ce que le marquage ne couvre pas (IV.2-10).'] },
+  measure: { l: 'Appareil de mesure', gated: false, reqs: ['ec'], lock: ['ec'], docs: [], checks: [], law: ['Appareil de mesure : étalonné ou vérifié, preuve conservée (ISO 45001 § 9.1.1).', 'Rangé et entretenu selon la notice du fabricant.'] },
   hand: { l: 'Outillage à main', gated: false, reqs: [], lock: [], docs: [], checks: ['Outil en bon état (manche, tête, lame)'], law: ['Équipement adapté au travail à réaliser (IV.2-1).'] },
   scaffold: { l: 'Échafaudage', reqs: ['scaf'], lock: [], docs: ['manual', 'calc', 'plan', 'notice'],
     checks: ['Appuis sur un sol résistant (IV.5-11 §1)', 'Ancrages ou amarrages en place', 'Garde-corps, lisse intermédiaire et plinthes (IV.5-11 §5)', 'Planchers complets et fixés (IV.5-11 §2)', 'Pas de vide dangereux côté façade (IV.5-11 §3)', 'Accès sûr entre les niveaux (IV.5-11 §4)', 'Étiquette de réception posée'],
@@ -4335,18 +4336,19 @@ const eqStocked = e => !!eqP(e) || e.cat === 'ppe';
 const eqNorm = e => { if (!e.cat) { const o = EQ_OLD[e.type] || ['other', '']; e.cat = o[0]; e.sub = o[1]; } e.reqs ||= e.nextCheck ? ['ii'] : []; e.next ||= e.nextCheck ? { ii: e.nextCheck } : {}; e.last ||= e.lastCheck ? { ii: e.lastCheck } : {};
   if (eqP(e) && eqP(e).gated !== false && !e.gates) e.gates = { g1: { st: '' }, g2: { st: '' }, g3: { st: '' } };
   if (eqStocked(e)) e.stock ||= 'store';
+  const lk = eqP(e)?.lock || []; if (lk.some(r => !(e.reqs || []).includes(r))) e.reqs = [...new Set([...(e.reqs || []), ...lk])];
   return e; };
 const eqGatesOk = e => !e.gates || ['g1', 'g2', 'g3'].every(g => ['ok', 'na'].includes(e.gates[g]?.st));
 const eqReqs = e => (e.reqs || []).filter(r => EQ_REQ[r]);
 const eqNext = e => eqReqs(e).map(r => e.next?.[r]).filter(Boolean).sort()[0] || null;
 const eqLast = e => eqReqs(e).map(r => e.last?.[r]).filter(Boolean).sort().pop() || null;
-const eqState = e => { eqNorm(e); if (e.stock === 'scrap') return 'scrap'; if (e.outOfService) return 'out'; if (e.stock === 'repair') return 'repair'; if (!eqGatesOk(e)) return 'gates';
+const eqState = e => { eqNorm(e); if (e.stock === 'scrap') return 'scrap'; if (e.outOfService) return 'out'; if (e.stock === 'repair') return 'repair'; if (e.recheck) return 'recheck'; if (!eqGatesOk(e)) return 'gates';
   const n = eqNext(e); if (!n) return 'registered'; if (n < todayISO()) return 'overdue'; return (new Date(n) - Date.now()) / 864e5 <= 30 ? 'due' : 'registered'; };
 const eqUsable = e => ['registered', 'due'].includes(eqState(e));
 const eqHolder = e => e.stock === 'out' ? personFull(e.holder, e.holderName || '—') : '';
 const eqLate = e => e.stock === 'out' && !!e.due && e.due < todayISO();
 const eqStockFR = e => e.stock === 'out' ? 'Attribué à ' + eqHolder(e) + (e.due ? (eqLate(e) ? ' · retour en retard' : ' · retour le ' + dateFR(e.due)) : '') : e.stock === 'repair' ? 'En réparation' : e.stock === 'scrap' ? 'Rebut' : 'Au magasin';
-const eqWhyNot = e => { const s = eqState(e); return s === 'gates' ? 'Les 3 feux verts ne sont pas tous verts.' : s === 'overdue' ? 'Un contrôle est en retard.' : s === 'out' ? 'L’équipement est hors service.' : s === 'repair' ? 'L’équipement est en réparation.' : s === 'scrap' ? 'L’équipement est au rebut.' : ''; };
+const eqWhyNot = e => { const s = eqState(e); return s === 'gates' ? 'Les 3 feux verts ne sont pas tous verts.' : s === 'overdue' ? 'Un contrôle est en retard.' : s === 'out' ? 'L’équipement est hors service.' : s === 'repair' ? 'L’équipement est en réparation.' : s === 'scrap' ? 'L’équipement est au rebut.' : s === 'recheck' ? 'Il doit être revérifié (modification, réparation ou incident) : faites un contrôle.' : ''; };
 const eqAddPeriod = (e, r, d) => { const q = EQ_REQ[r]; if (q?.[2]) { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + q[2]); return x.toISOString().slice(0, 10); } return addMonths(d, e.cat === 'plant' && r === 'ii' ? 3 : q[1]); };
 const eqType = e => [EQ_CATS[e.cat]?.fr, EQ_FR[e.sub] || e.sub || e.subOther].filter(Boolean).join(' | ');
 const eqRef = e => 'QEP-' + String(e.id || '').replace(/[^a-z0-9]/gi, '').slice(-6).toUpperCase();
@@ -4412,7 +4414,10 @@ function eqAssignSheet(list, { to = '', req = null, due = '', onDone } = {}) {
   openSheet(`<h3>Attribuer ${list.length > 1 ? list.length + ' équipements' : esc(list[0].name || EQ_FR[list[0].sub] || eqRef(list[0]))}</h3>
     <label class="f" style="margin-top:0">À qui ?</label>${people.length ? `<select class="in" id="as-u"><option value="">— Choisir —</option>${people.map(([id, p]) => `<option value="${esc(id)}" ${id === to ? 'selected' : ''}>${esc(p?.name || p?.email || id)}</option>`).join('')}</select>` : `<input class="in" id="as-n" placeholder="Nom du conducteur" autocomplete="off">`}
     ${op ? `<label class="f">Opérateur / machiniste</label><input class="in" id="as-op" placeholder="Nom de la personne qui conduit" autocomplete="off">
-      <label class="perm-row" style="margin-top:8px"><span class="grow"><b>Formation de conduite vérifiée</b><small class="muted"> · obligatoire (IV.3-7 1°)</small></span><input type="checkbox" class="switch" id="as-tr"></label>` : ''}
+      <div class="row" style="gap:8px"><label class="grow"><span class="f">Formation</span><select class="in" id="as-tt">${['Chariot télescopique', 'Chariot élévateur', 'Nacelle (IPAF)', 'Grue / pontier', 'Engins de terrassement', 'Élingueur', 'Autre'].map(x => `<option>${x}</option>`).join('')}</select></label>
+        <label class="grow"><span class="f">Valable jusqu’au</span><input class="in" type="date" id="as-tu" min="${todayISO()}"></label></div>
+      <p class="muted small" style="margin:4px 0 0">Preuve de la formation de conduite, obligatoire (IV.3-7 1° · ISO 45001 § 7.2).</p>` : ''}
+    <label class="perm-row" style="margin-top:10px"><span class="grow"><b>Notice et consignes de sécurité expliquées</b></span><input type="checkbox" class="switch" id="as-br"></label>
     <label class="f">Retour prévu le <span class="muted small">(facultatif)</span></label><input class="in" type="date" id="as-due" value="${esc(due || '')}" min="${todayISO()}">
     <label class="f">Remarque</label><input class="in" id="as-t" placeholder="ex. zone B, pose des gaines" autocomplete="off">
     <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="as-ok">Attribuer</button><button class="btn block" data-close>Annuler</button></div>`,
@@ -4421,15 +4426,18 @@ function eqAssignSheet(list, { to = '', req = null, due = '', onDone } = {}) {
       const uid = el.querySelector('#as-u')?.value || '', name = uid ? personFull(uid) : (el.querySelector('#as-n')?.value || '').trim();
       if (!uid && !name) { toast('Choisissez la personne'); return; }
       const operator = (el.querySelector('#as-op')?.value || '').trim();
-      if (op && (!operator || !el.querySelector('#as-tr').checked)) { toast('Indiquez l’opérateur et confirmez sa formation'); return; }
+      const tu = el.querySelector('#as-tu')?.value || '', training = op ? { type: el.querySelector('#as-tt').value, until: tu } : null;
+      if (op && (!operator || !tu)) { toast('Indiquez l’opérateur et la validité de sa formation'); return; }
+      if (op && tu < todayISO()) { toast('Formation expirée : attribution impossible'); return; }
+      if (!el.querySelector('#as-br').checked) { toast('Expliquez la notice et les consignes, puis cochez'); return; }
       const note = el.querySelector('#as-t').value.trim(), me = eqMe();
       for (const e of list) {
         const dueD = el.querySelector('#as-due').value || null;
-        Object.assign(e, { stock: 'out', holder: uid || null, holderName: name, operator: operator || '', since: me.date, due: dueD, received: null });
-        e.moves = [...(e.moves || []), { t: 'out', to: uid || null, toName: name, operator, note, req, due: dueD, ...me }];
+        Object.assign(e, { stock: 'out', holder: uid || null, holderName: name, operator: operator || '', training, since: me.date, due: dueD, received: null });
+        e.moves = [...(e.moves || []), { t: 'out', to: uid || null, toName: name, operator, training, brief: true, note, req, due: dueD, ...me }];
         await db.put('equipment', e);
       }
-      close(); toast(list.length > 1 ? `${list.length} équipements attribués` : 'Équipement attribué'); onDone?.(uid || null, name, { operator, due: el.querySelector('#as-due').value || null });
+      close(); toast(list.length > 1 ? `${list.length} équipements attribués` : 'Équipement attribué'); onDone?.(uid || null, name, { operator, training, due: el.querySelector('#as-due').value || null });
     };
   });
 }
@@ -4481,15 +4489,18 @@ async function vEquip(id) {
       <div class="muted small">${esc(eqType(e))}${P ? ' · ' + esc(P.l) : ''}</div>
       ${e.stock === 'out' ? `<div class="muted small">${esc([e.operator ? 'Opérateur : ' + e.operator : '', e.since ? 'depuis le ' + dateFR(e.since) : '', e.received ? 'reçu le ' + dateFR(e.received.date) : 'réception pas encore confirmée'].filter(Boolean).join(' · '))}</div>` : ''}
       ${eqLate(e) ? `<div class="notice warn small" style="margin-top:8px">Retour prévu le ${dateFR(e.due)} : en retard.</div>` : ''}
-      ${!usable && stocked && e.stock !== 'scrap' ? `<div class="notice warn small" style="margin-top:8px">${esc(eqWhyNot(e))} Il ne peut pas être attribué.</div>` : ''}
+      ${e.recheck ? `<div class="eq-warn"><b>À revérifier · ${esc(e.recheck.why || '')}</b><span>Faites un contrôle${eqP(e)?.lock?.includes('sect') ? ' (nouvel essai SECT après transformation, RGPT art. 280)' : ''} : l’équipement redevient utilisable s’il est conforme.</span></div>`
+        : !usable && stocked && e.stock !== 'scrap' ? `<div class="notice warn small" style="margin-top:8px">${esc(eqWhyNot(e))} Il ne peut pas être attribué.</div>` : ''}
       <div class="ev-stats"><span><b>${eqLast(e) ? dateFR(eqLast(e)).slice(0, 5) : '—'}</b><small>dernier contrôle</small></span><span><b>${eqNext(e) ? dateFR(eqNext(e)).slice(0, 5) : '—'}</b><small>prochain</small></span><span><b>${(e.checks || []).length}</b><small>contrôles</small></span></div>
       <div class="flow-btns">${e.stock === 'out' && !e.received && e.holder && e.holder === cloud.uid() ? `<div style="display:grid;margin-bottom:8px"><button class="btn primary" id="q-rcv">${ic('check', 18)} J’ai bien reçu ce matériel</button></div>` : ''}${stockBtns ? `<div class="flow-1" style="display:grid;margin-bottom:8px">${stockBtns}</div>` : ''}
-        <div class="${e.stock === 'repair' ? 'flow-1' : 'flow-2'}" style="${e.stock === 'repair' ? 'display:grid' : ''}">${e.stock === 'repair' ? '' : `<button class="btn ${e.outOfService ? 'primary' : 'danger'}" id="q-ko" ${e.outOfService && !(ehs || store) ? 'disabled' : ''}>${e.outOfService ? 'Remettre en service' : 'Hors service'}</button>`}<button class="btn ${e.stock === 'repair' ? '' : 'primary'}" id="q-check" ${eqReqs(e).length ? '' : 'disabled'}>${ic('check', 18)} Contrôler</button></div>
-        <div class="flow-2" style="margin-top:8px"><button class="btn" id="q-share">${ic('share', 18)} Envoyer la fiche</button><button class="btn" id="q-label">${ic('qr', 18)} Étiquette QR</button></div></div>
+        <div class="${e.stock === 'repair' ? 'flow-1' : 'flow-2'}" style="${e.stock === 'repair' ? 'display:grid' : ''}">${e.stock === 'repair' ? '' : `<button class="btn ${e.outOfService ? 'primary' : 'danger'}" id="q-ko" ${e.outOfService && !(ehs || store) ? 'disabled' : ''}>${e.outOfService ? 'Remettre en service' : 'Hors service'}</button>`}<button class="btn ${e.stock === 'repair' ? '' : 'primary'}" id="q-check" ${eqReqs(e).length || e.recheck ? '' : 'disabled'}>${ic('check', 18)} Contrôler</button></div>
+        <div class="flow-2" style="margin-top:8px"><button class="btn" id="q-share">${ic('share', 18)} Envoyer la fiche</button><button class="btn" id="q-label">${ic('qr', 18)} Étiquette QR</button></div>
+        ${e.stock !== 'scrap' && edit ? `<button class="btn block ghost" id="q-sig" style="margin-top:4px">${ic('alert', 18)} Signaler une modification ou un incident</button>` : ''}</div>
     </div>
     ${e.outOfService && e.stock !== 'repair' && !(ehs || store) ? '<p class="muted small" style="margin:-4px 4px 12px">Seul l’EHS ou le magasinier peut le remettre en service.</p>' : ''}
     ${eqLawHTML(e)}
     ${e.gates ? eqGatesHTML(e, ehs, edit) : ''}
+    ${(e.incidents || []).length ? `<div class="section-head"><span>Incidents liés</span></div><div class="card">${e.incidents.map(i => `<a class="row eq-inc" href="#/incident/${esc(i.id)}"><span class="grow"><b>${esc(i.ref || 'Incident')}</b> <span class="muted small">${esc(i.title || '')}</span></span><small class="muted">${i.date ? dateFR(i.date) : ''}</small>${ic('chevron', 16)}</a>`).join('')}</div>` : ''}
     <div class="section-head"><span>Type d’équipement</span></div>
     <div class="card"><div class="chips-wrap">${Object.entries(EQ_CATS).map(([k, c]) => `<button type="button" class="pchip ${e.cat === k ? 'on' : ''}" data-ecat="${k}">${esc(c.fr || c.l)}</button>`).join('')}</div>
       ${C.sub.length ? `<label class="f">Précision</label><select class="in" id="q-sub"><option value="">— Choisir —</option>${C.sub.map(s => `<option value="${esc(s)}" ${s === e.sub ? 'selected' : ''}>${esc(EQ_FR[s] || s)}</option>`).join('')}</select>`
@@ -4508,7 +4519,7 @@ async function vEquip(id) {
       ${fieldHTML({ k: 'notes', l: 'Informations complémentaires', t: 'area' }, e.notes)}
     </div>
     <div class="section-head"><span>Inspection et étalonnage</span></div>
-    <div class="card"><div class="chips-wrap">${Object.entries(EQ_REQ).map(([k, [l]]) => `<button type="button" class="pchip ${eqReqs(e).includes(k) ? 'on' : ''}" data-ereq="${k}" ${lock.includes(k) ? 'disabled title="Obligatoire (RGPT art. 281)"' : ''}>${lock.includes(k) ? '🔒 ' : ''}${esc(l)}</button>`).join('')}${lock.length ? '' : `<button type="button" class="pchip ${!eqReqs(e).length ? 'on' : ''}" data-ereq="none">Nothing required</button>`}</div>
+    <div class="card"><div class="chips-wrap">${Object.entries(EQ_REQ).filter(([k]) => eqReqs(e).includes(k) || (['sect', 'sect3'].includes(k) ? ['lift', 'acc'].includes(eqProfile(e)) : k === 'scaf' ? eqProfile(e) === 'scaffold' : true)).map(([k, [l]]) => `<button type="button" class="pchip ${eqReqs(e).includes(k) ? 'on' : ''}" data-ereq="${k}" ${lock.includes(k) ? 'disabled title="Obligatoire (RGPT art. 281)"' : ''}>${lock.includes(k) ? '🔒 ' : ''}${esc(l)}</button>`).join('')}${lock.length ? '' : `<button type="button" class="pchip ${!eqReqs(e).length ? 'on' : ''}" data-ereq="none">Nothing required</button>`}</div>
       ${lock.length ? '<p class="muted small" style="margin:6px 0 0">🔒 Contrôles imposés par la loi pour ce type : ils ne peuvent pas être retirés.</p>' : ''}
       ${eqReqs(e).map(r => `<div class="eq-req"><b>${esc(EQ_REQ[r][0])}</b><span class="muted small">dernier : ${e.last?.[r] ? dateFR(e.last[r]) : '—'}</span><label><span class="muted small">prochain avant</span><input class="in" type="date" data-enext="${r}" value="${esc(e.next?.[r] || '')}"></label></div>`).join('')}</div>
     <div class="section-head"><span>Emplacement</span><span class="muted small">${plan ? esc(plan.name || '') : ''}</span></div>
@@ -4516,9 +4527,10 @@ async function vEquip(id) {
     <div class="section-head"><span>Historique des contrôles</span></div>
     <div class="card">${(e.checks || []).length ? `<ol class="history">${[...e.checks].reverse().map(c => `<li class="${c.ok ? 'h-approve' : 'h-refuse'}"><span><b>${esc(EQ_REQ[c.req]?.[0] || (c.req === 'init' ? 'Vérification initiale' : 'Contrôle'))} · ${c.ok ? 'conforme' : 'non conforme'}</b> <span class="muted">par ${esc(personFull(c.by, c.byName || '—'))}</span>${c.note ? `<q>${esc(c.note)}</q>` : ''}</span><small>${dateFR(c.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de contrôle.</p>'}</div>
     ${stocked ? `<div class="section-head"><span>Mouvements du magasin</span></div>
-    <div class="card">${(e.moves || []).length ? `<ol class="history">${[...e.moves].reverse().map(m => `<li class="${m.t === 'in' && m.ok === false || m.t === 'scrap' ? 'h-refuse' : 'h-approve'}"><span><b>${esc(EQ_MOVE[m.t] || m.t)}${m.t === 'out' ? ' à ' + esc(personFull(m.to, m.toName || '—')) : ''}${m.t === 'in' && m.ok === false ? ' · endommagé' : ''}</b> <span class="muted">par ${esc(personFull(m.by, m.byName || '—'))}</span>${m.operator ? `<q>Opérateur : ${esc(m.operator)}</q>` : ''}${m.due ? `<q>Retour prévu le ${dateFR(m.due)}</q>` : ''}${m.note ? `<q>${esc(m.note)}</q>` : ''}${m.sig ? `<span class="eq-sig"><img class="sig-mini" data-sig="${esc(m.sig.blobId)}" alt="Signature de ${esc(m.sig.name)}"><small>Signé par ${esc(m.sig.name)}</small><button type="button" class="btn small ghost" data-slip="${e.moves.indexOf(m)}">${ic('download', 14)} Bon PDF</button></span>` : ''}</span><small>${dateFR(m.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de mouvement.</p>'}
+    <div class="card">${(e.moves || []).length ? `<ol class="history">${[...e.moves].reverse().map(m => `<li class="${m.t === 'in' && m.ok === false || m.t === 'scrap' ? 'h-refuse' : 'h-approve'}"><span><b>${esc(EQ_MOVE[m.t] || m.t)}${m.t === 'out' ? ' à ' + esc(personFull(m.to, m.toName || '—')) : ''}${m.t === 'in' && m.ok === false ? ' · endommagé' : ''}</b> <span class="muted">par ${esc(personFull(m.by, m.byName || '—'))}</span>${m.operator ? `<q>Opérateur : ${esc(m.operator)}${m.training ? ` · formation ${esc(m.training.type)} valable jusqu’au ${dateFR(m.training.until)}` : ''}</q>` : ''}${m.due ? `<q>Retour prévu le ${dateFR(m.due)}</q>` : ''}${m.note ? `<q>${esc(m.note)}</q>` : ''}${m.sig ? `<span class="eq-sig"><img class="sig-mini" data-sig="${esc(m.sig.blobId)}" alt="Signature de ${esc(m.sig.name)}"><small>Signé par ${esc(m.sig.name)}</small><button type="button" class="btn small ghost" data-slip="${e.moves.indexOf(m)}">${ic('download', 14)} Bon PDF</button></span>` : ''}</span><small>${dateFR(m.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de mouvement.</p>'}
       ${store && e.stock !== 'scrap' ? `<div class="flow-2" style="margin-top:12px">${e.stock === 'store' ? `<button class="btn" id="q-rep">Envoyer en réparation</button>` : '<span></span>'}<button class="btn danger" id="q-scrap">Mettre au rebut</button></div>` : ''}</div>` : ''}
-    <div class="flow-2" style="margin-top:16px"><button class="btn" id="q-dup">${ic('copy', 18)} Dupliquer</button>${isMine(e) || cloud.isAdmin() ? `<button class="btn danger" id="q-del">${ic('trash')} Supprimer</button>` : '<span></span>'}</div>`;
+    <div class="flow-2" style="margin-top:16px"><button class="btn" id="q-dup">${ic('copy', 18)} Dupliquer</button>${cloud.isAdmin() && !(e.moves || []).length && !(e.checks || []).length ? `<button class="btn danger" id="q-del">${ic('trash')} Supprimer</button>` : '<span></span>'}</div>
+    ${cloud.isAdmin() && ((e.moves || []).length || (e.checks || []).length) ? '<p class="muted small" style="margin:8px 4px 0">L’historique est une preuve (ISO 45001 § 7.5) : un équipement qui a servi ne se supprime pas, on le met au rebut.</p>' : ''}`;
   bindFields($('#q-f'), e, fl => fl ? save.flush() : save());
   $('#q-thumbs').innerHTML = await thumbsHTML(e.photos);
   for (const im of view.querySelectorAll('[data-sig]')) im.src = await db.blobURL(im.dataset.sig).catch(() => '');
@@ -4569,11 +4581,31 @@ async function vEquip(id) {
     if (ev.target.closest('#q-as')) { save.flush(); if (!usable) { toast(eqWhyNot(e), 4000); return; } eqGive([e], [], { onDone: () => render() }); return; }
     if (ev.target.closest('#q-ret')) { save.flush(); eqReturnSheet(e, () => render()); return; }
     const sl = ev.target.closest('[data-slip]');
-    if (sl) { const m = e.moves[+sl.dataset.slip]; eqSlipPDF({ kind: m.t === 'out' ? 'out' : 'in', items: [e], name: m.t === 'out' ? personFull(m.to, m.toName) : m.sig.name, operator: m.operator || '', due: m.due || null, sig: m.sig, date: m.date, by: personFull(m.by, m.byName || '') }); return; }
+    if (sl) { const m = e.moves[+sl.dataset.slip]; eqSlipPDF({ kind: m.t === 'out' ? 'out' : 'in', items: [e], name: m.t === 'out' ? personFull(m.to, m.toName) : m.sig.name, operator: m.operator || '', training: m.training || null, due: m.due || null, sig: m.sig, date: m.date, by: personFull(m.by, m.byName || '') }); return; }
+    if (ev.target.closest('#q-sig')) {
+      save.flush();
+      const incs = (await pAll('incidents')).filter(i => !i.deleted && i.stage !== 'draft').sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 30);
+      let kind = 'mod';
+      openSheet(`<h3>Signaler</h3><div class="seg" id="sg-k"><button type="button" data-k="mod" class="on">Modifié ou réparé</button><button type="button" data-k="inc">Impliqué dans un incident</button></div>
+        <div id="sg-b"></div>
+        <p class="muted small">L’équipement passe « À revérifier » : il ne peut plus être attribué jusqu’au prochain contrôle conforme (IV.2-14 · ISO 45001 § 8.1.3 et § 10.2).</p>
+        <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="sg-ok">Enregistrer</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+        const body = () => { el.querySelector('#sg-b').innerHTML = kind === 'mod' ? '<label class="f">Ce qui a changé</label><input class="in" id="sg-t" placeholder="ex. flèche rallongée, chaîne réparée par soudure, nouveau godet" autocomplete="off">'
+          : incs.length ? `<label class="f">Quel incident ?</label><select class="in" id="sg-i">${incs.map(i => `<option value="${esc(i.id)}">${esc([i.ref, i.title, i.date ? dateFR(i.date) : ''].filter(Boolean).join(' · '))}</option>`).join('')}</select>` : '<p class="muted small">Aucun incident déclaré pour le moment : déclarez-le d’abord dans Incidents.</p>'; };
+        body();
+        el.querySelector('#sg-k').onclick = x => { const b = x.target.closest('[data-k]'); if (!b) return; kind = b.dataset.k; el.querySelectorAll('#sg-k button').forEach(z => z.classList.toggle('on', z === b)); body(); };
+        el.querySelector('#sg-ok').onclick = async () => {
+          if (kind === 'mod') { const t = el.querySelector('#sg-t').value.trim(); if (!t) { toast('Décrivez la modification'); return; } e.recheck = { date: todayISO(), why: 'Modification : ' + t, ...eqMe() }; e.mods = [...(e.mods || []), { note: t, ...eqMe() }]; }
+          else { const i = incs.find(x => x.id === el.querySelector('#sg-i')?.value); if (!i) return; e.incidents = [...(e.incidents || []).filter(x => x.id !== i.id), { id: i.id, ref: i.ref, title: i.title || '', date: i.date }]; e.recheck = { date: todayISO(), why: 'Incident ' + (i.ref || ''), ...eqMe() }; }
+          await db.put('equipment', e); close(); toast('Équipement à revérifier'); render();
+        };
+      });
+      return;
+    }
     if (ev.target.closest('#q-rcv')) { e.received = { date: todayISO(), by: cloud.uid() }; await db.put('equipment', e); toast('Réception confirmée'); render(); return; }
     if (ev.target.closest('#q-req')) { save.flush(); newEqReq({ eqId: e.id, cat: e.cat, what: e.name || EQ_FR[e.sub] || e.sub || eqRef(e) }); return; }
     if (ev.target.closest('#q-rep')) { e.stock = 'repair'; e.moves = [...(e.moves || []), { t: 'repair', ...eqMe() }]; await db.put('equipment', e); toast('Envoyé en réparation'); render(); return; }
-    if (ev.target.closest('#q-back')) { if (!await confirmBox('Réparé ?', 'L’équipement revient au magasin et en service. Faites un contrôle si la réparation touche la sécurité.', 'Oui, réparé')) return; e.stock = 'store'; e.outOfService = false; e.moves = [...(e.moves || []), { t: 'store', ...eqMe() }]; await db.put('equipment', e); toast('Remis au magasin et en service'); render(); return; }
+    if (ev.target.closest('#q-back')) { if (!await confirmBox('Réparé ?', 'L’équipement revient au magasin. Il faudra un contrôle avant de l’attribuer (vérification après réparation, IV.2-14).', 'Oui, réparé')) return; e.stock = 'store'; e.outOfService = false; e.recheck = { date: todayISO(), why: 'Après réparation', ...eqMe() }; e.moves = [...(e.moves || []), { t: 'store', ...eqMe() }]; await db.put('equipment', e); toast('Remis au magasin · faites le contrôle après réparation'); render(); return; }
     if (ev.target.closest('#q-scrap') && await confirmBox('Mettre au rebut ?', 'L’équipement ne pourra plus être utilisé ni attribué.', 'Mettre au rebut')) { Object.assign(e, { stock: 'scrap', holder: null, holderName: '', operator: '', due: null, received: null }); e.moves = [...(e.moves || []), { t: 'scrap', ...eqMe() }]; await db.put('equipment', e); toast('Mis au rebut'); render(); return; }
     if (ev.target.closest('#q-dup')) {
       save.flush();
@@ -4588,7 +4620,7 @@ async function vEquip(id) {
     }
     if (ev.target.closest('#q-check')) {
       save.flush();
-      const reqs = eqReqs(e); let req = reqs.find(r => e.next?.[r] === eqNext(e)) || reqs[0], ok = true;
+      const reqs = eqReqs(e).length ? eqReqs(e) : ['ii']; let req = reqs.find(r => e.next?.[r] === eqNext(e)) || reqs[0], ok = true;
       const nextOf = (r, d) => eqAddPeriod(e, r, d);
       openSheet(`<h3>Contrôle · ${esc(e.name || EQ_FR[e.sub] || e.sub || 'équipement')}</h3>
         <label class="f" style="margin-top:0">Quel contrôle ?</label><div class="chips-wrap" id="qc-q">${reqs.map(r => `<button type="button" class="pchip ${r === req ? 'on' : ''}" data-r="${r}">${esc(EQ_REQ[r][0])}</button>`).join('')}</div>
@@ -4605,15 +4637,15 @@ async function vEquip(id) {
         el.querySelector('#qc-ok').onclick = async () => {
           const date = el.querySelector('#qc-d').value || todayISO(), next = el.querySelector('#qc-n').value || null;
           e.checks = [...(e.checks || []), { req, date, ok, next, note: el.querySelector('#qc-t').value.trim(), by: cloud.uid(), byName: cloud.enabled ? cloud.myName() : '' }];
-          e.last = { ...e.last, [req]: date }; e.next = { ...e.next, [req]: next }; if (!ok) e.outOfService = true;
+          e.last = { ...e.last, [req]: date }; e.next = { ...e.next, [req]: next }; if (!ok) e.outOfService = true; else if (e.recheck) e.recheck = null;
           await db.put('equipment', e); close(); toast(ok ? 'Contrôle enregistré' : 'Non conforme : équipement mis hors service'); render();
         };
       });
     }
-    if (ev.target.closest('#q-del') && await confirmBox('Supprimer cet équipement ?', '', 'Supprimer')) { await db.remove('equipment', e.id); location.replace('#/equipment'); }
+    if (ev.target.closest('#q-del') && await confirmBox('Supprimer cet équipement ?', 'Seulement en cas d’erreur de saisie.', 'Supprimer')) { await db.remove('equipment', e.id); location.replace('#/equipment'); }
   });
 }
-const eqF = { st: '', cat: '', sub: '', view: '' };
+const eqF = { st: '', cat: '', sub: '', view: '', scrap: false };
 // ---- v4.47 : recherche globale (tous les modules du chantier) ----
 async function globalSearch() {
   const nz = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -4707,7 +4739,8 @@ async function vEquipList() {
   const { subs, subList } = await maps();
   const raw = await pAll('equipment'), bulkL = raw.filter(e => e.bulk && !e.deleted).sort((a, b) => stLow(b) - stLow(a) || a.name.localeCompare(b.name, 'fr'));
   eqF.view ||= 'list';
-  const all = raw.filter(e => !e.bulk).map(eqNorm).filter(e => e.stock !== 'scrap').sort((a, b) => (eqNext(a) || '9').localeCompare(eqNext(b) || '9'));
+  const scrapL = raw.filter(e => !e.bulk && !e.deleted && e.stock === 'scrap');
+  const all = raw.filter(e => !e.bulk).map(eqNorm).filter(e => eqF.scrap ? e.stock === 'scrap' : e.stock !== 'scrap').sort((a, b) => (eqNext(a) || '9').localeCompare(eqNext(b) || '9'));
   const n = k => all.filter(e => eqState(e) === k).length;
   const mgr = cloud.hasPerm('store') || cloud.hasPerm('eqEhs');
   const nReq = (await pAll('eqreqs')).filter(r => !r.deleted && r.status === 'pending' && (cloud.hasPerm('store') || r.owner === cloud.uid())).length;
@@ -4739,12 +4772,14 @@ async function vEquipList() {
     <div class="btns" style="margin:0 0 12px"><select class="in" id="q-fcat"><option value="">Tous les types</option>${Object.entries(EQ_CATS).map(([k, c]) => `<option value="${k}" ${eqF.cat === k ? 'selected' : ''}>${esc(c.fr || c.l)}</option>`).join('')}</select>
       <select class="in" id="q-fsub"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${eqF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>` : ''}
     <div id="qbody"></div>
+    ${eqF.view === 'list' && (scrapL.length || eqF.scrap) ? `<button class="btn block ghost" id="q-scr" style="margin-top:12px">${eqF.scrap ? 'Revenir au matériel en service' : `Voir le matériel au rebut (${scrapL.length})`}</button>` : ''}
     ${!mgr && cloud.canEdit('registers') ? `<button class="btn block ghost" id="q-reg" style="margin-top:12px">${ic('plus', 18)} Enregistrer un équipement (ex. machine d’un sous-traitant)</button>` : ''}`;
   draw(); if (eqF.view === 'list') ltBind('equip', draw, 'Equipements');
   view.querySelectorAll('[data-qv]').forEach(b => b.onclick = () => { eqF.view = b.dataset.qv; render(); });
   $('#q-new')?.addEventListener('click', () => newEquip());
   $('#q-ask')?.addEventListener('click', () => newEqReq());
   $('#q-reg')?.addEventListener('click', () => newEquip());
+  $('#q-scr')?.addEventListener('click', () => { eqF.scrap = !eqF.scrap; render(); });
   $('#q-qr').onclick = () => eqLabelsPDF(eqF.shown || []);
   $('#q-fcat')?.addEventListener('change', x => { eqF.cat = x.target.value; draw(); });
   $('#q-fsub')?.addEventListener('change', x => { eqF.sub = x.target.value; draw(); });
@@ -4811,7 +4846,7 @@ async function stOut(lines, uid, name, req = null) {
 }
 /** attribution complète : équipements (avec la feuille d'attribution) + articles, puis signature du conducteur */
 function eqGive(items, lines, { to = '', req = null, due = '', onSaved, onDone } = {}) {
-  const finish = async (uid, name, info = {}) => { await stOut(lines, uid, name, req); await onSaved?.(uid, name); eqSignHandover({ kind: 'out', items, lines, uid, name, operator: info.operator || '', due: info.due || null, req, onDone: () => onDone?.(uid, name) }); };
+  const finish = async (uid, name, info = {}) => { await stOut(lines, uid, name, req); await onSaved?.(uid, name); eqSignHandover({ kind: 'out', items, lines, uid, name, operator: info.operator || '', training: info.training || null, due: info.due || null, req, onDone: () => onDone?.(uid, name) }); };
   if (items.length) return eqAssignSheet(items, { to, req, due, onDone: finish });
   const people = Object.entries(DIR).filter(([, p]) => p?.active !== false).sort((a, b) => String(a[1]?.name || '').localeCompare(String(b[1]?.name || ''), 'fr'));
   openSheet(`<h3>Sortie de stock</h3><p class="muted small" style="margin-top:0">${esc(lines.map(l => `${l.n} ${l.a.unit || 'pièces'} · ${l.a.name}`).join(' · '))}</p>
@@ -4827,7 +4862,7 @@ function eqGive(items, lines, { to = '', req = null, due = '', onSaved, onDone }
 // ---------- v4.64 : signature du conducteur à la remise et au retour + bon PDF ----------
 const eqSlipRows = (items, lines) => [...items.map(e => [eqName(e), eqRef(e), e.serial || '', '1']), ...lines.map(l => [l.a?.name || l.name, eqRef(l.a || l), '', `${l.n} ${(l.a?.unit || l.unit || '')}`])];
 /** bon de sortie ou de retour signé (PDF) */
-async function eqSlipPDF({ kind = 'out', items = [], lines = [], name = '', operator = '', due = null, sig = null, date = todayISO(), by = '' }) {
+async function eqSlipPDF({ kind = 'out', items = [], lines = [], name = '', operator = '', training = null, due = null, sig = null, date = todayISO(), by = '' }) {
   toast('Préparation du bon…');
   const { jsPDF } = await lib('pdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4' }), W = 210, M = 14, BR = [11, 45, 91], INK = [15, 27, 45], MU = [85, 97, 112];
@@ -4836,12 +4871,12 @@ async function eqSlipPDF({ kind = 'out', items = [], lines = [], name = '', oper
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.text(PROJECT?.name || '', W - M, 9.2, { align: 'right' });
   doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(title, M, 28);
   doc.autoTable({ startY: 34, theme: 'plain', margin: { left: M, right: M }, styles: { fontSize: 9.5, cellPadding: 1.6, textColor: INK }, columnStyles: { 0: { cellWidth: 48, textColor: MU }, 1: { fontStyle: 'bold' } },
-    body: [[kind === 'out' ? 'Remis à' : 'Rendu par', name || '—'], ...(operator ? [['Opérateur / machiniste', operator]] : []), ['Date', dateFR(date)], ...(due ? [['Retour prévu le', dateFR(due)]] : []), ['Magasinier', by || '—']] });
+    body: [[kind === 'out' ? 'Remis à' : 'Rendu par', name || '—'], ...(operator ? [['Opérateur / machiniste', operator]] : []), ...(training ? [['Formation de conduite', `${training.type} · valable jusqu’au ${dateFR(training.until)}`]] : []), ...(kind === 'out' ? [['Notice et consignes', 'expliquées à la remise']] : []), ['Date', dateFR(date)], ...(due ? [['Retour prévu le', dateFR(due)]] : []), ['Magasinier', by || '—']] });
   doc.autoTable({ startY: doc.lastAutoTable.finalY + 6, theme: 'grid', margin: { left: M, right: M }, styles: { fontSize: 9, cellPadding: 2, textColor: INK, lineColor: [210, 216, 224], lineWidth: 0.2 }, headStyles: { fillColor: BR, textColor: 255 },
     head: [['Matériel', 'Réf.', 'N° de série', 'Quantité']], body: eqSlipRows(items, lines) });
   let y = doc.lastAutoTable.finalY + 10;
   doc.setFontSize(9); doc.setTextColor(...MU);
-  doc.text(doc.splitTextToSize(kind === 'out' ? 'Je reconnais avoir reçu le matériel ci-dessus en bon état et m’engage à l’utiliser conformément aux consignes de sécurité et à le rendre à la date prévue.' : 'Matériel rendu au magasin à la date ci-dessus.', W - 2 * M), M, y);
+  doc.text(doc.splitTextToSize(kind === 'out' ? 'Je reconnais avoir reçu le matériel ci-dessus en bon état, avec sa notice et les consignes de sécurité, et m’engage à l’utiliser conformément à ces consignes et à le rendre à la date prévue.' : 'Matériel rendu au magasin à la date ci-dessus.', W - 2 * M), M, y);
   y += 12; doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text('Signature', M, y); doc.setFont('helvetica', 'normal');
   if (sig?.blobId) { try { const bl = await db.getBlob(sig.blobId); if (bl) { const url = await new Promise(rs => { const r = new FileReader(); r.onload = () => rs(r.result); r.readAsDataURL(bl); }); doc.addImage(url, 'JPEG', M, y + 3, 70, 28); } } catch { /* signature indisponible */ }
     doc.setFontSize(8.5); doc.setTextColor(...MU); doc.text(`${sig.name}${sig.badge ? ' · badge ' + sig.badge : ''} · ${dtFR(sig.at)}`, M, y + 36); }
@@ -4851,10 +4886,10 @@ async function eqSlipPDF({ kind = 'out', items = [], lines = [], name = '', oper
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 /** fait signer la personne sur le téléphone du magasinier, puis propose le bon PDF */
-function eqSignHandover({ kind = 'out', items = [], lines = [], uid = null, name = '', operator = '', due = null, req = null, onDone }) {
+function eqSignHandover({ kind = 'out', items = [], lines = [], uid = null, name = '', operator = '', training = null, due = null, req = null, onDone }) {
   const what = eqSlipRows(items, lines).map(r => `${r[3] !== '1' ? r[3] + ' · ' : ''}${r[0]}`).join(' · ');
   setTimeout(() => personSignSheet({ title: kind === 'out' ? 'Signature à la remise' : 'Signature au retour', prefill: { name },
-    intro: `${esc(what)}${due ? ` · retour prévu le ${dateFR(due)}` : ''}. ${kind === 'out' ? 'Le conducteur signe pour confirmer qu’il a reçu ce matériel en bon état.' : 'La personne signe le retour du matériel.'}`, onSkip: () => onDone?.(),
+    intro: `${esc(what)}${due ? ` · retour prévu le ${dateFR(due)}` : ''}. ${kind === 'out' ? 'Le conducteur signe pour confirmer qu’il a reçu ce matériel en bon état, avec sa notice et les consignes de sécurité.' : 'La personne signe le retour du matériel.'}`, onSkip: () => onDone?.(),
     onSave: async sig => {
       const s = { name: sig.name, badge: sig.badge, blobId: sig.blobId, at: sig.at };
       // on modifie l'objet affiché lui-même : la fiche ouverte le réenregistre en la quittant
@@ -4872,7 +4907,7 @@ function eqSignHandover({ kind = 'out', items = [], lines = [], uid = null, name
       const by = cloud.enabled ? cloud.myName() : '';
       openSheet(`<h3>${kind === 'out' ? 'Remise signée' : 'Retour signé'}</h3><p class="muted small" style="margin-top:0">Signé par ${esc(s.name)}. Le bon PDF peut être envoyé par mail ou Teams ; il reste aussi dans l’historique de chaque équipement.</p>
         <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="sl-pdf">${ic('download', 18)} Bon ${kind === 'out' ? 'de sortie' : 'de retour'} (PDF)</button><button class="btn block" data-close>Fermer</button></div>`, (el, close) => {
-        el.querySelector('#sl-pdf').onclick = () => eqSlipPDF({ kind, items, lines, name: s.name, operator, due, sig: s, by });
+        el.querySelector('#sl-pdf').onclick = () => eqSlipPDF({ kind, items, lines, name: s.name, operator, training, due, sig: s, by });
         el.querySelector('[data-close]').addEventListener('click', () => onDone?.());
       });
     } }), 380);
@@ -6663,6 +6698,8 @@ async function vStats() {
   const ranking = rankIds.map(id => { const l = insps.filter(i => hasSub(i, id)), sc = avg(l);
     const bad = obsP.filter(o => o.subId === id && o.type !== 'good').length, good = obsP.filter(o => o.subId === id && o.type === 'good').length, lt = late.filter(a => a.subId === id).length;
     return { s: subs[id], sc, n: l.length, bad, good, lt, k: (sc ?? .7) * 100 - lt * 5 - bad * 2 + good }; }).sort((x, y) => y.k - x.k);
+  const eqAllK = (await pAll('equipment')).filter(e => !e.deleted && !e.bulk).map(eqNorm).filter(e => e.stock !== 'scrap');
+  const eqKpi = { n: eqAllK.length, ok: eqAllK.filter(eqUsable).length }; eqKpi.pct = eqKpi.n ? Math.round(eqKpi.ok / eqKpi.n * 100) : null;
   const dashHTML = () => {
     const maxT = Math.max(1, ...months.map((_, k) => trend.inc[k] + trend.bad[k] + trend.good[k])), maxL = Math.max(1, ...lateBySub.map(x => x.n));
     const any = trend.inc.some(Boolean) || trend.bad.some(Boolean) || trend.good.some(Boolean);
@@ -6671,6 +6708,7 @@ async function vStats() {
         <a href="#/observations"><b>${obsP.length}</b><span>Observations</span><small>${obsP.filter(o => o.type === 'good').length} bonnes pratiques</small></a>
         <a href="#/actions"><b class="${late.length ? 'red' : ''}">${late.length}</b><span>Actions en retard</span><small>sur ${open.length} ouvertes</small></a>
         <a href="#/audits"><b>${avg(insps) === null ? '—' : Math.round(avg(insps) * 100) + ' %'}</b><span>Score PRT moyen</span><small>${insps.length} audit${insps.length > 1 ? 's' : ''}</small></a>
+        <a href="#/equipment"><b class="${eqKpi.pct !== null && eqKpi.pct < 90 ? 'red' : ''}">${eqKpi.pct === null ? '—' : eqKpi.pct + ' %'}</b><span>Équipements conformes</span><small>${eqKpi.ok}/${eqKpi.n} · feux verts et contrôles à jour</small></a>
       </div>
       <div class="dash-grid">
         <div class="card dash-card"><div class="dash-h"><b>Tendance par mois</b><span class="dash-leg"><i class="l-inc"></i>Incidents<i class="l-bad"></i>Écarts<i class="l-good"></i>Bonnes pratiques</span></div>

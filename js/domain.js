@@ -198,7 +198,7 @@ export const EQ_CATS = {
   other: { l: 'Other', fr: 'Autre', sub: [] },
 };
 
-export const EQ_ST = { gates: { fr: 'Mise en service en cours', c: '#5C6B7A', fg: '#fff' }, repair: { fr: 'En réparation', c: '#8D5A00', fg: '#fff' }, scrap: { fr: 'Rebut', c: '#424242', fg: '#fff' }, registered: { fr: 'Utilisable', c: '#2E7D32', fg: '#fff' }, due: { fr: 'Contrôle à faire bientôt', c: '#F5B400', fg: '#1A1A1A' }, overdue: { fr: 'Contrôle en retard', c: '#C62828', fg: '#fff' }, out: { fr: 'Hors service', c: '#7A1010', fg: '#fff' } };
+export const EQ_ST = { recheck: { fr: 'À revérifier', c: '#B45309', fg: '#fff' }, gates: { fr: 'Mise en service en cours', c: '#5C6B7A', fg: '#fff' }, repair: { fr: 'En réparation', c: '#8D5A00', fg: '#fff' }, scrap: { fr: 'Rebut', c: '#424242', fg: '#fff' }, registered: { fr: 'Utilisable', c: '#2E7D32', fg: '#fff' }, due: { fr: 'Contrôle à faire bientôt', c: '#F5B400', fg: '#1A1A1A' }, overdue: { fr: 'Contrôle en retard', c: '#C62828', fg: '#fff' }, out: { fr: 'Hors service', c: '#7A1010', fg: '#fff' } };
 
 export const EQ_OWN = { jv: 'BESIX/JV', rented: 'Loué', sub: 'Sous-traitant' };
 
@@ -211,7 +211,7 @@ export const INC_STAGE_FR = { validate: 'À valider', investigation: 'Enquête',
 
 export const PERM_ST_FR = { pending: 'À approuver', approved: 'Approuvé', refused: 'Refusé', closed: 'Clôturé' };
 
-export const EQ_PST = { registered: PST.ok, due: PST.watch, overdue: PST.bad, out: PST.off, gates: PST.watch, repair: PST.off, scrap: PST.off };
+export const EQ_PST = { registered: PST.ok, due: PST.watch, overdue: PST.bad, out: PST.off, gates: PST.watch, repair: PST.off, scrap: PST.off, recheck: PST.watch };
 
 export const EQ_IC = { 'Fire extinguisher': 'extinguisher', 'First aid material': 'plus', AED: 'plus', 'Fire hose reel': 'extinguisher', 'Fire blanket': 'extinguisher', Lifebuoy: 'lifebuoy' };
 
