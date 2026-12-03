@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.58.0';
+export const APP_VERSION = '4.59.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1731,6 +1731,23 @@ async function vTheme(id, ref) {
   });
 }
 
+/** Les 3 constats les plus graves (notes 0 à 2), puis l'évolution et les actions : ce qu'un directeur veut voir en 10 secondes */
+function keyPointsHTML(insp, o, ctx) {
+  if (o.pct === null) return '';
+  const risks = THEMES.flatMap(th => th.criteria.map(c => ({ th, c, sc: insp.scores?.[c.ref] }))).filter(x => typeof x.sc?.v === 'number' && x.sc.v <= 2).sort((a, b) => a.sc.v - b.sc.v).slice(0, 3);
+  const d = ctx.prevPct === null ? null : Math.round((o.pct - ctx.prevPct) * 100);
+  const lv = v => v === 0 ? 'Risque mortel' : v === 1 ? 'Risque grave' : 'À risque';
+  return `<div class="card kp">
+    <div class="kp-h">Points clés</div>
+    <div class="kp-stats">
+      <div><b class="${d === null ? '' : d >= 0 ? 'up' : 'down'}">${d === null ? '—' : `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)} pts`}</b><span>${ctx.prev ? `vs audit du ${dateFR(ctx.prev.date)}` : 'premier audit'}</span></div>
+      <div><b>${ctx.open.length}</b><span>action${ctx.open.length > 1 ? 's' : ''} ouverte${ctx.open.length > 1 ? 's' : ''}</span></div>
+      <div><b class="${ctx.late.length ? 'down' : ''}">${ctx.late.length}</b><span>en retard</span></div>
+    </div>
+    ${risks.length ? `<div class="kp-sub">Les ${risks.length} constats les plus graves</div><ol class="kp-risks">${risks.map(x => `<li><a href="#/insp/${insp.id}/t/${x.th.ref}"><span class="kp-lv v${x.sc.v}">${x.sc.v}/5 · ${lv(x.sc.v)}</span><b>${esc(x.th.name)} — ${esc(x.c.name)}</b>${x.sc.c ? `<span class="kp-c">${esc(x.sc.c)}</span>` : ''}</a></li>`).join('')}</ol>`
+      : `<p class="kp-ok">${ic('check', 16)} Aucun constat grave (note 2 ou moins).</p>`}
+  </div>`;
+}
 async function vSummary(id) {
   const insp = await db.get('inspections', id);
   if (!insp) return vNotFound();
@@ -1738,6 +1755,11 @@ async function vSummary(id) {
   const { subs } = await maps();
   setTop({ title: 'Résumé', sub: auditLabel(insp, subs), back: '#/insp/' + id, actions: [helpAction] });
   const fnName = await firstName(); let firstDraw = true;
+  // v4.59 : « points clés » pour la direction — évolution vs audit précédent de la même entreprise, actions liées
+  const sid = (insp.subIds || [insp.subId]).filter(Boolean);
+  const prev = (await db.all('inspections')).filter(x => !x.deleted && x.id !== insp.id && x.date && x.date < insp.date && (x.subIds || [x.subId]).some(v => sid.includes(v))).sort((a, b) => b.date.localeCompare(a.date))[0] || null;
+  const linked = (await db.all('actions')).filter(a => !a.deleted && a.inspectionId === insp.id);
+  const ctx = { prev, prevPct: prev ? overallScore(prev.scores || {}, prev.bonus, prev.penalty).pct : null, open: linked.filter(a => a.status !== 'Closed'), late: linked.filter(a => a.status !== 'Closed' && a.dueDate && a.dueDate < todayISO()) };
   const save = debounce(() => db.put('inspections', insp), 300);
   onCleanup(() => save.flush());
   view.innerHTML = `
@@ -1763,6 +1785,7 @@ async function vSummary(id) {
         <div class="sum-id"><span class="chip ${tnCls(o.pct)}">${o.pct === null ? 'Pas encore noté' : rName(o.rating)}</span><b>${esc(auditLabel(insp, subs))}</b><span class="muted">${[insp.zone ? esc(insp.zone) : '', dateFR(insp.date), `${o.countedThemes} / 19 thèmes notés`].filter(Boolean).join('<br>')}</span></div>
       </div>
       ${done && fnName ? `<div class="sum-thanks">${ic('check', 18)} Audit complet, merci ${esc(fnName)}.</div>` : ''}
+      ${keyPointsHTML(insp, o, ctx)}
       <div class="sum-list">${o.themes.map(t => {
         const w = t.pct === null ? 0 : Math.round(t.pct * 100), r = rating(t.pct);
         return `<a class="sum-row" href="#/insp/${id}/t/${t.theme.ref}">
