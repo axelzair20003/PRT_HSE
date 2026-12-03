@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.65.2';
+export const APP_VERSION = '4.66.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4332,6 +4332,8 @@ const EQ_PROF = {
     law: ['Interdit si systématique, seulement si l’analyse des risques le justifie.', 'Jamais seul, surveillance d’une personne compétente.'] },
 };
 const eqP = e => EQ_PROF[eqProfile(e)] || null;
+// choix d'Ahmed (03/12) : pas d'EPI ni d'outillage pour le moment — masqués à la saisie, les anciennes fiches restent lisibles
+const EQ_HIDE_CAT = ['ppe'], EQ_HIDE_SUB = [...EQ_TOOL, 'Hand tool'];
 const eqStocked = e => !!eqP(e) || e.cat === 'ppe';
 const eqNorm = e => { if (!e.cat) { const o = EQ_OLD[e.type] || ['other', '']; e.cat = o[0]; e.sub = o[1]; } e.reqs ||= e.nextCheck ? ['ii'] : []; e.next ||= e.nextCheck ? { ii: e.nextCheck } : {}; e.last ||= e.lastCheck ? { ii: e.lastCheck } : {};
   if (eqP(e) && eqP(e).gated !== false && !e.gates) e.gates = { g1: { st: '' }, g2: { st: '' }, g3: { st: '' } };
@@ -4502,8 +4504,8 @@ async function vEquip(id) {
     ${e.gates ? `<div id="eq-gw">${eqGatesHTML(e, ehs, edit)}</div>` : ''}
     ${(e.incidents || []).length ? `<div class="section-head"><span>Incidents liés</span></div><div class="card">${e.incidents.map(i => `<a class="row eq-inc" href="#/incident/${esc(i.id)}"><span class="grow"><b>${esc(i.ref || 'Incident')}</b> <span class="muted small">${esc(i.title || '')}</span></span><small class="muted">${i.date ? dateFR(i.date) : ''}</small>${ic('chevron', 16)}</a>`).join('')}</div>` : ''}
     <div class="section-head"><span>Type d’équipement</span></div>
-    <div class="card"><div class="chips-wrap">${Object.entries(EQ_CATS).map(([k, c]) => `<button type="button" class="pchip ${e.cat === k ? 'on' : ''}" data-ecat="${k}">${esc(c.fr || c.l)}</button>`).join('')}</div>
-      ${C.sub.length ? `<label class="f">Précision</label><select class="in" id="q-sub"><option value="">— Choisir —</option>${C.sub.map(s => `<option value="${esc(s)}" ${s === e.sub ? 'selected' : ''}>${esc(EQ_FR[s] || s)}</option>`).join('')}</select>`
+    <div class="card"><div class="chips-wrap">${Object.entries(EQ_CATS).filter(([k]) => !EQ_HIDE_CAT.includes(k) || e.cat === k).map(([k, c]) => `<button type="button" class="pchip ${e.cat === k ? 'on' : ''}" data-ecat="${k}">${esc(c.fr || c.l)}</button>`).join('')}</div>
+      ${C.sub.length ? `<label class="f">Précision</label><select class="in" id="q-sub"><option value="">— Choisir —</option>${C.sub.filter(s => !EQ_HIDE_SUB.includes(s) || s === e.sub).map(s => `<option value="${esc(s)}" ${s === e.sub ? 'selected' : ''}>${esc(EQ_FR[s] || s)}</option>`).join('')}</select>`
         : `<label class="f">Précision</label><input class="in" id="q-subo" value="${esc(e.subOther || '')}" placeholder="ex. groupe de pompage, nettoyeur haute pression…" autocomplete="off">`}</div>
     <div class="section-head"><span>Fiche</span></div>
     <div class="card" id="q-f">${F.map(f => fieldHTML(f, e[f.k])).join('')}
@@ -4742,7 +4744,7 @@ async function vEquipList() {
   await loadDir();
   const { subs, subList } = await maps();
   const raw = await pAll('equipment'), bulkL = raw.filter(e => e.bulk && !e.deleted).sort((a, b) => stLow(b) - stLow(a) || a.name.localeCompare(b.name, 'fr'));
-  eqF.view ||= 'list';
+  eqF.view ||= 'list'; if (eqF.view === 'stock' && !bulkL.length) eqF.view = 'list';
   const scrapL = raw.filter(e => !e.bulk && !e.deleted && e.stock === 'scrap');
   const all = raw.filter(e => !e.bulk).map(eqNorm).filter(e => eqF.scrap ? e.stock === 'scrap' : e.stock !== 'scrap').sort((a, b) => (eqNext(a) || '9').localeCompare(eqNext(b) || '9'));
   const n = k => all.filter(e => eqState(e) === k).length;
@@ -4770,10 +4772,10 @@ async function vEquipList() {
   view.innerHTML = `${mgr ? `<button class="btn primary big mod-new eq-cta" id="q-new">${ic('plus')}<span>Enregistrer un équipement<small>Nouveau matériel arrivé sur le chantier · il passe par les 3 feux verts</small></span></button>`
       : `<button class="btn primary big mod-new eq-cta" id="q-ask">${ic('send')}<span>Demander du matériel<small>Le magasinier choisit le matériel disponible et vous l’attribue</small></span></button>`}
     <div class="eq-tools"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>${mgr ? 'Demandes' : 'Mes demandes'}</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a><button class="btn" id="q-qr">${ic('qr', 18)}<span> Étiquettes QR</span></button><a class="btn" href="#/scan">${ic('scan', 18)}<span>Scanner</span></a></div>
-    <div class="inc-tabs eq-tabs">${[['list', 'Équipements'], ['people', 'Par conducteur'], ['stock', 'Stock']].map(([k, l]) => `<button type="button" class="${eqF.view === k ? 'on' : ''}" data-qv="${k}">${l}${k === 'people' && all.some(eqLate) ? ' <span class="eq-n">' + all.filter(eqLate).length + '</span>' : k === 'stock' && bulkL.some(stLow) ? ' <span class="eq-n">' + bulkL.filter(stLow).length + '</span>' : ''}</button>`).join('')}</div>
+    <div class="inc-tabs eq-tabs">${[['list', 'Équipements'], ['people', 'Par conducteur'], ...(bulkL.length ? [['stock', 'Stock']] : [])].map(([k, l]) => `<button type="button" class="${eqF.view === k ? 'on' : ''}" data-qv="${k}">${l}${k === 'people' && all.some(eqLate) ? ' <span class="eq-n">' + all.filter(eqLate).length + '</span>' : k === 'stock' && bulkL.some(stLow) ? ' <span class="eq-n">' + bulkL.filter(stLow).length + '</span>' : ''}</button>`).join('')}</div>
     ${eqF.view === 'list' ? ltBar('equip') : ''}
     ${eqF.view === 'list' ? `<div class="glance ev-glance"><a data-qst="store"><b>${all.filter(e => e.stock === 'store' && eqUsable(e)).length}</b><span>Disponible</span></a><a data-qst="assigned"><b>${all.filter(e => e.stock === 'out').length}</b><span>Attribué</span></a><a data-qst="todo" class="${n('overdue') + n('out') ? 'is-late' : ''}"><b>${n('gates') + n('overdue') + n('due') + n('out') + n('repair')}</b><span>À régler</span></a></div>
-    <div class="btns" style="margin:0 0 12px"><select class="in" id="q-fcat"><option value="">Tous les types</option>${Object.entries(EQ_CATS).map(([k, c]) => `<option value="${k}" ${eqF.cat === k ? 'selected' : ''}>${esc(c.fr || c.l)}</option>`).join('')}</select>
+    <div class="btns" style="margin:0 0 12px"><select class="in" id="q-fcat"><option value="">Tous les types</option>${Object.entries(EQ_CATS).filter(([k]) => !EQ_HIDE_CAT.includes(k) || all.some(e => e.cat === k)).map(([k, c]) => `<option value="${k}" ${eqF.cat === k ? 'selected' : ''}>${esc(c.fr || c.l)}</option>`).join('')}</select>
       <select class="in" id="q-fsub"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${eqF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>` : ''}
     <div id="qbody"></div>
     ${eqF.view === 'list' && (scrapL.length || eqF.scrap) ? `<button class="btn block ghost" id="q-scr" style="margin-top:12px">${eqF.scrap ? 'Revenir au matériel en service' : `Voir le matériel au rebut (${scrapL.length})`}</button>` : ''}
@@ -4794,7 +4796,7 @@ async function vEquipList() {
 const RQ_ST = { pending: { fr: 'À traiter', c: '#F5B400', fg: '#1A1A1A' }, approved: { fr: 'Attribué', c: '#2E7D32', fg: '#fff' }, refused: { fr: 'Refusé', c: '#C62828', fg: '#fff' }, returned: { fr: 'Rendu', c: '#5C6B7A', fg: '#fff' }, cancelled: { fr: 'Annulé', c: '#7A8794', fg: '#fff' } };
 const rqRef = r => 'DM-' + String(r.id || '').replace(/[^a-z0-9]/gi, '').slice(-5).toUpperCase();
 function newEqReq(pre = {}) {
-  const cats = Object.entries(EQ_CATS).filter(([k]) => ['plant', 'lifting', 'accessory', 'height', 'ppe', 'monitoring', 'other'].includes(k));
+  const cats = Object.entries(EQ_CATS).filter(([k]) => ['plant', 'lifting', 'accessory', 'height', 'monitoring', 'other'].includes(k));
   let cat = pre.cat || '';
   openSheet(`<h3>Demande de matériel</h3>
     ${pre.eqId ? `<p class="muted small" style="margin-top:0">${esc(pre.what)}</p>` : `<label class="f" style="margin-top:0">Type</label><div class="chips-wrap" id="rq-c">${cats.map(([k, c]) => `<button type="button" class="pchip ${cat === k ? 'on' : ''}" data-c="${k}">${esc(c.fr)}</button>`).join('')}</div>

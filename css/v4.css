@@ -1468,7 +1468,7 @@ h1, h2, h3, .section-head { letter-spacing: -0.01em; text-wrap: balance; }
 .eq-person-l a:last-child { border-bottom: 0; }
 .eq-person-l a small { color: var(--muted); flex: none; }
 .eq-person-l a.late small { color: #C62828; font-weight: 600; }
-.eq-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.eq-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .eq-tabs button { padding-inline: 4px; white-space: nowrap; font-size: 14px; }
 .eq-pick .perm-row .in.eq-qn { width: 76px; min-width: 76px; height: 44px; border-radius: 10px; font-size: 16px; }
 .eq-person .btn.small { padding: 6px 10px; font-size: 13px; min-height: 36px; }
