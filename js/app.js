@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.70.0';
+export const APP_VERSION = '4.70.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4799,7 +4799,7 @@ async function vEquipList() {
   };
   view.innerHTML = `<div class="eq-top">${mgr ? `<button class="btn primary big mod-new eq-cta" id="q-new">${ic('plus')}<span>Enregistrer un équipement<small>Nouveau matériel arrivé sur le chantier · il passe par les 3 feux verts</small></span></button>`
       : '<p class="eq-intro">Choisissez dans la liste le matériel « Utilisable · Au magasin » et touchez « Demander ». Si vous ne trouvez pas, faites une demande en bas de la liste.</p>'}
-    <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>${mgr ? 'Demandes' : 'Mes demandes'}</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div></div>
+    <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>${mgr ? 'Demandes reçues des conducteurs' : 'Mes demandes'}</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div></div>
     <div class="inc-tabs eq-tabs">${[['list', 'Équipements'], ['people', 'Par conducteur'], ...(bulkL.length ? [['stock', 'Stock']] : [])].map(([k, l]) => `<button type="button" class="${eqF.view === k ? 'on' : ''}" data-qv="${k}">${l}${k === 'people' && all.some(eqLate) ? ' <span class="eq-n">' + all.filter(eqLate).length + '</span>' : k === 'stock' && bulkL.some(stLow) ? ' <span class="eq-n">' + bulkL.filter(stLow).length + '</span>' : ''}</button>`).join('')}</div>
     ${eqF.view === 'list' ? ltBar('equip') : ''}
     ${eqF.view === 'list' ? `<div class="glance ev-glance"><a data-qst="store"><b>${all.filter(e => e.stock === 'store' && eqUsable(e)).length}</b><span>Disponible</span></a><a data-qst="assigned"><b>${all.filter(e => e.stock === 'out').length}</b><span>Attribué</span></a><a data-qst="todo" class="${n('overdue') + n('out') ? 'is-late' : ''}"><b>${n('gates') + n('overdue') + n('due') + n('out') + n('repair')}</b><span>À régler</span></a></div>
@@ -5131,13 +5131,13 @@ function eqPeopleBind(all, groupsRender) {
 const rqF = { tab: '' };
 async function vEqReqList() {
   const store = eqIsStore(), u = cloud.uid();
-  setTop({ title: store ? 'Demandes de matériel' : 'Mes demandes', sub: PROJECT?.name || '', back: '#/equipment' });
+  setTop({ title: store ? 'Demandes reçues' : 'Mes demandes', sub: PROJECT?.name || '', back: '#/equipment' });
   await loadDir();
   const all = (await pAll('eqreqs')).filter(r => !r.deleted && (store || r.owner === u)).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   rqF.tab ||= store ? 'pending' : 'mine';
   const tabs = store ? [['pending', 'À traiter'], ['approved', 'En cours'], ['all', 'Toutes']] : [['mine', 'Mes demandes']];
   const list = all.filter(r => rqF.tab === 'pending' ? r.status === 'pending' : rqF.tab === 'approved' ? r.status === 'approved' : true);
-  view.innerHTML = `${cloud.canEdit('registers') ? `<button class="btn primary big mod-new eq-cta" id="rq-new">${ic('send')}<span>Demander du matériel<small>Le magasinier choisit le matériel disponible et vous l’attribue</small></span></button>` : ''}
+  view.innerHTML = `${store ? '<p class="eq-intro">Les demandes des conducteurs arrivent ici : ouvrez-en une pour attribuer le matériel ou refuser.</p>' : ''}${!store && cloud.canEdit('registers') ? `<button class="btn primary big mod-new eq-cta" id="rq-new">${ic('send')}<span>Demander du matériel<small>Le magasinier choisit le matériel disponible et vous l’attribue</small></span></button>` : ''}
     ${tabs.length > 1 ? `<div class="inc-tabs" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button type="button" class="${rqF.tab === k ? 'on' : ''}" data-rt="${k}">${esc(l)} <b>${all.filter(r => k === 'pending' ? r.status === 'pending' : k === 'approved' ? r.status === 'approved' : true).length}</b></button>`).join('')}</div>` : ''}
     <div class="rq-cards">${list.map(r => { const S = RQ_ST[r.status] || RQ_ST.pending; return `<a class="card link inc-card" href="#/eqreq/${r.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
       <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${rqRef(r)}</span></div>
