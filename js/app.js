@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.70.1';
+export const APP_VERSION = '4.71.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4891,11 +4891,14 @@ async function vEquipAsk() {
   const info = e => [EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr, e.serial ? 'N° ' + e.serial : ''].filter(Boolean).join(' · ');
   const draw = () => {
     const q = askF.q.toLowerCase(), hit = e => !q || [eqName(e), EQ_FR[e.sub], e.sub, e.serial, EQ_CATS[e.cat]?.fr].join(' ').toLowerCase().includes(q);
-    const F = free.filter(hit);
+    const F = free.filter(hit), busy = all.filter(e => !free.includes(e) && !(e.stock === 'out' && e.holder === u)).filter(hit);
+    const groups = Object.keys(EQ_CATS).map(k => [k, F.filter(e => e.cat === k)]).filter(([, l]) => l.length);
+    const busyInfo = e => e.stock === 'out' ? `chez ${eqHolder(e)}${e.due ? ' · libre vers le ' + dateFR(e.due) : ''}` : e.stock === 'repair' ? 'en réparation' : 'pas encore disponible (contrôle ou mise en service)';
     $('#ak-body').innerHTML = `
       ${mine.length ? `<section class="eqb"><div class="eqb-h"><b>Mon matériel</b><span class="eqb-n">${mine.length}</span></div><div class="card eqb-c">${mine.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:${eqLate(e) ? '#C62828' : '#1565C0'}"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc([info(e), e.due ? (eqLate(e) ? 'retour en retard · ' : 'à rendre le ') + dateFR(e.due) : ''].filter(Boolean).join(' · '))}</small></span></a>${e.received ? '<span class="eqr-tag">Reçu</span>' : `<button type="button" class="btn small primary" data-rcv="${e.id}">Bien reçu</button>`}</div>`).join('')}</div></section>` : ''}
       <section class="eqb"><div class="eqb-h"><b>Disponible au magasin</b><span class="eqb-n">${F.length}</span></div>
-        <div class="card eqb-c">${F.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:#2E7D32"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc(info(e))}</small></span></a>${!canAsk ? '' : asked.has(e.id) ? '<span class="eqr-tag">Demandé</span>' : `<button type="button" class="btn small primary" data-ask="${e.id}">Demander</button>`}</div>`).join('') || `<p class="muted small" style="margin:10px 0">${q ? 'Rien ne correspond à votre recherche.' : 'Rien de disponible pour le moment.'}</p>`}</div></section>
+        ${groups.map(([k, l]) => `<div class="eqb-sub">${esc(EQ_CATS[k].fr)} · ${l.length}</div><div class="card eqb-c">${l.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:#2E7D32"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc(info(e))}</small></span></a>${!canAsk ? '' : asked.has(e.id) ? '<span class="eqr-tag">Demandé</span>' : `<button type="button" class="btn small primary" data-ask="${e.id}">Demander</button>`}</div>`).join('')}</div>`).join('') || `<div class="card eqb-c"><p class="muted small" style="margin:10px 0">${q ? 'Rien ne correspond à votre recherche.' : 'Rien de disponible pour le moment.'}</p></div>`}</section>
+      ${busy.length ? `<details class="eqb eq-busy"${q ? ' open' : ''}><summary class="eqb-h"><b>Déjà pris ou pas encore prêt</b><span class="eqb-n">${busy.length}</span></summary><div class="card eqb-c">${busy.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:#9AA5B1"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc(busyInfo(e))}</small></span></a></div>`).join('')}</div></details>` : ''}
       ${canAsk ? `<div class="card eq-ask"><b>Vous ne trouvez pas ce qu’il vous faut ?</b><span class="muted small">Décrivez votre besoin : le magasinier vous répond et vous attribue le matériel.</span><button type="button" class="btn primary block" id="ak-free">${ic('send', 18)} Faire une demande de matériel</button></div>` : ''}`;
   };
   view.innerHTML = `<p class="eq-intro">Trouvez le matériel et touchez <b>Demander</b> : le magasinier vous l’attribue.</p>

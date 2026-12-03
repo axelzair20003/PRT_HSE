@@ -1557,3 +1557,11 @@ body.has-selbar #viewas-bar { display: none; }
 body.has-selbar .view-pad-sel, body.has-selbar #view { padding-bottom: 140px; }
 @media (min-width: 1024px) { #eq-selbar { left: auto; right: 24px; bottom: 20px; width: 520px; } }
 body:has(.sheet-bg) #eq-selbar { display: none; }
+
+.eqb-sub { margin: 10px 4px 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.eq-busy > summary { list-style: none; cursor: pointer; }
+.eq-busy > summary::-webkit-details-marker { display: none; }
+.eq-busy > summary::after { content: '›'; margin-left: 6px; color: var(--muted); transition: transform 160ms ease-out; }
+.eq-busy[open] > summary::after { transform: rotate(90deg); }
+body.has-viewas main, body.has-viewas #view { padding-bottom: 96px; }
+.eqr-l b.ellip { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
