@@ -1387,3 +1387,6 @@ h1, h2, h3, .section-head { letter-spacing: -0.01em; text-wrap: balance; }
 .lift-warn b { font-weight: 600; }
 #p-lift a.set-row { color: inherit; text-decoration: none; padding: 10px 0; }
 #p-lift a.set-row b { font-weight: 600; }
+.lift-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.lift-tools .btn { flex: 1 1 140px; }
+#l-scale { display: flex; gap: 6px; align-items: flex-start; }

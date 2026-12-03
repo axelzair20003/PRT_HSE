@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.61.0';
+export const APP_VERSION = '4.61.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -62,6 +62,13 @@ function ask(title, text, buttons) {
     void close;
   });
 }
+/** demande un nombre (ex. distance en mètres) — renvoie null si annulé */
+const promptNumber = (title, text) => new Promise(res => {
+  let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+  openSheet(`<h3>${esc(title)}</h3><p class="muted small">${esc(text)}</p><input class="in" id="pn-v" type="number" inputmode="decimal" step="0.1" min="0" placeholder="ex. 85">
+    <div class="btns" style="margin-top:10px"><button class="btn" data-close>Annuler</button><button class="btn primary" id="pn-ok">Enregistrer</button></div>`,
+    (el, close) => { const i = el.querySelector('#pn-v'); setTimeout(() => i.focus(), 250); el.querySelector('#pn-ok').onclick = () => { const v = parseFloat(String(i.value).replace(',', '.')); if (!(v > 0)) { toast('Indiquez une distance en mètres'); return; } fin(v); close(); }; el.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => fin(null))); });
+});
 const confirmBox = (title, text, ok = 'Confirmer', cls = 'danger') => ask(title, text, [{ label: ok, value: true, cls }, { label: 'Annuler', value: false }]);
 
 function setTop({ title, sub = '', back = null, actions = [], onTitle = null }) {
@@ -4727,7 +4734,7 @@ async function vMap(q) {
       if (!zs.some(z => inPoly(at, z.pts))) at = centroid(zs.slice().sort((a, b) => ar(b) - ar(a))[0].pts);
       out.push({ id: 's:' + n, pts: zs[0].pts, at, kind: 'seclab', label: n, color: '#0B2D5B' });
     }
-    if (['lift', 'all'].includes(mapF.view) && !onlyInsp) for (const l of genRows('lift', false)) if (l.reach) out.push({ id: 'lc:' + l.id, circle: { x: l.pin.x, y: l.pin.y, r: l.reach }, kind: 'lift', color: liftCol(l), label: (l.crane?.model || 'Grue') + (l.radius ? ' · ' + l.radius + ' m' : '') });
+    if (['lift', 'all'].includes(mapF.view) && !onlyInsp) for (const l of genRows('lift', false)) if (liftReach(l, plans[planId])) out.push({ id: 'lc:' + l.id, circle: { x: l.pin.x, y: l.pin.y, r: liftReach(l, plans[planId]) }, kind: 'lift', color: liftCol(l), label: (l.crane?.model || 'Grue') + (l.radius ? ' · ' + l.radius + ' m' : '') });
     if (['actions', 'obs', ...Object.keys(GEN)].includes(mapF.view) && !onlyInsp) return out;
     for (const e of ps) if (e.area) {
       const one = e.list.length === 1 ? e.list[0] : null;
@@ -4809,8 +4816,8 @@ async function vMap(q) {
       : `<div class="mk-row">${(GEN[mapF.view]?.key || KEY[mapF.view] || KEY.all).map(dot).join('')}</div><div class="mk-foot"><span>${n} ${what}${mapF.el ? ' · ' + esc(mapF.el) : ''}${when}</span>${listBtn}</div>`;
     if (mapF.view !== 'lift' && $('#m-warn')) $('#m-warn').hidden = true;
     if (mapF.view === 'lift') {
-      const L = genRows('lift', false).filter(l => l.reach), sz = MAP_PV?.size?.() || { w: 1, h: 1 }, hits = [];
-      for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j]; if (Math.hypot(a.pin.x - b.pin.x, (a.pin.y - b.pin.y) * (sz.w ? sz.h / sz.w : 1)) < a.reach + b.reach) hits.push(`${a.crane?.model || a.ref || 'Grue'} ↔ ${b.crane?.model || b.ref || 'Grue'}`); }
+      const L = genRows('lift', false).filter(l => liftReach(l, plans[planId])), sz = MAP_PV?.size?.() || { w: 1, h: 1 }, hits = [];
+      for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j]; if (Math.hypot(a.pin.x - b.pin.x, (a.pin.y - b.pin.y) * (sz.w ? sz.h / sz.w : 1)) < liftReach(a, plans[planId]) + liftReach(b, plans[planId])) hits.push(`${a.crane?.model || a.ref || 'Grue'} ↔ ${b.crane?.model || b.ref || 'Grue'}`); }
       const w = $('#m-warn'); if (w) { w.hidden = !hits.length; w.innerHTML = hits.length ? `${ic('alert', 16)}<span><b>Portées qui se croisent aujourd’hui :</b> ${hits.map(esc).join(' · ')}. Vérifiez la coordination prévue dans les lifting plans.</span>` : ''; }
       k.innerHTML = `<div class="mk-row">${L.map(l => `<span><i style="background:${liftCol(l)}"></i>${esc(l.crane?.model || l.ref || 'Grue')}</span>`).join('') || '<span>Aucun levage validé aujourd’hui</span>'}</div><div class="mk-foot"><span>${n} levage${n > 1 ? 's' : ''} · aujourd’hui</span>${listBtn}</div>`;
     }
@@ -6420,6 +6427,7 @@ const liftActive = (l, d = todayISO()) => l.status === 'approved' && !l.deleted 
 const liftChip = l => { const [fr, c] = LIFT_ST[liftState(l)] || LIFT_ST.draft; return `<span class="stage-chip" style="--sc:${c}">${fr}</span>`; };
 /** taux d'utilisation de la grue au rayon prévu (charge brute / capacité) */
 const liftUse = l => l.maxLoad > 0 && l.capacity > 0 ? l.maxLoad / l.capacity : null;
+const liftReach = (l, plan) => plan?.scale?.mPerW && l.radius > 0 ? l.radius / plan.scale.mPerW : l.reach || null;
 const liftUseHTML = l => { const u = liftUse(l); if (u === null) return '<span class="muted">—</span>'; const p = Math.round(u * 100), c = u > 1 ? 'var(--red-tx)' : u > .9 ? 'var(--orange-tx)' : 'var(--green-tx)'; return `<b style="color:${c}">${p} %</b>`; };
 const LIFT_COLORS = ['#1565C0', '#C62828', '#6A1B9A', '#00838F', '#EF6C00', '#2E7D32'];
 const liftColor = l => LIFT_COLORS[[...String(l.crane?.model || l.id)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % LIFT_COLORS.length];
@@ -6534,10 +6542,12 @@ async function vLift(id) {
       <label class="f">Interférences, rotation interdite, autre grue</label><textarea class="in" data-x="interference" rows="2" placeholder="ex. Rotation interdite vers DCH1 (grue Borgel), la MK140 reste plus haute">${esc(l.interference || '')}</textarea>
       <label class="f">Remarques</label><textarea class="in" data-x="notes" rows="2">${esc(l.notes || '')}</textarea>
     </div>`;
+  const canCal = !cloud.enabled || cloud.isAdmin();
   const where = plan ? `<div class="section-head"><span>Grue sur le plan</span><span class="muted small">${esc(plan.name || '')}</span></div>
     <div class="card"><div id="l-plan" class="pv plan-box" style="height:44vh"></div>
-      ${edit ? `<div class="flow-2" style="margin-top:10px"><button class="btn" id="l-pin">${ic('pin', 18)} ${l.pin ? 'Déplacer la grue' : 'Placer la grue'}</button><button class="btn" id="l-reach" ${l.pin ? '' : 'disabled'}>${ic('target', 18)} Portée max</button></div>
-      <p class="muted small" id="l-hint" style="margin:8px 0 0">${l.pin ? (l.reach ? 'Le cercle montre la portée de la grue.' : 'Touchez « Portée max », puis l’endroit le plus loin que la flèche peut atteindre.') : 'Touchez « Placer la grue », puis son emplacement sur le plan.'}</p>` : !l.pin ? '<p class="muted small" style="margin:8px 0 0">Position de la grue pas encore indiquée.</p>' : ''}
+      <p class="muted small" id="l-scale" style="margin:8px 0 0"></p>
+      ${edit || canCal ? `<div class="lift-tools">${edit ? `<button class="btn" id="l-pin">${ic('pin', 18)} <span>${l.pin ? 'Déplacer la grue' : 'Placer la grue'}</span></button>` : ''}${edit && !plan.scale ? `<button class="btn" id="l-reach" ${l.pin ? '' : 'disabled'}>${ic('target', 18)} Portée max</button>` : ''}${canCal ? `<button class="btn" id="l-cal">${ic('fit', 18)} ${plan.scale ? 'Recalibrer l’échelle' : 'Régler l’échelle du plan'}</button>` : ''}</div>` : ''}
+      <p class="muted small" id="l-hint" style="margin:8px 0 0"></p>
     </div>` : '';
   view.innerHTML = head + (edit ? form : sum) + where;
   // champs
@@ -6548,29 +6558,51 @@ async function vLift(id) {
     root.addEventListener('change', e => { const k = e.target.dataset.x, c = e.target.dataset.c; if (e.target.tagName === 'SELECT') { if (k) l[k] = e.target.value || null; if (c) l.crane[c] = e.target.value; save.flush(); } });
     reqProgress(root);
   }
-  // plan : grue + cercle de portée
+  // plan : grue + cercle de portée. Avec l'échelle du plan réglée, le cercle suit exactement le rayon du lifting plan (en mètres)
   if (plan) {
-    let mode = null;
-    const pinOf = () => l.pin && l.planId === plan.id ? [{ id: 'crane', ...l.pin, color: liftColor(l), icon: 'crane' }] : [];
-    const areaOf = () => l.pin && l.reach && l.planId === plan.id ? [{ id: 'reach', circle: { x: l.pin.x, y: l.pin.y, r: l.reach }, kind: 'lift', color: liftColor(l), label: (l.crane.model || 'Grue') + (l.radius ? ' · ' + l.radius + ' m' : '') }] : [];
-    const pv = createPlanViewer($('#l-plan'), { imageURL: await db.blobURL(plan.blobId), pins: pinOf(), areas: [...planZonesOf(plan).map(z => ({ id: 'z:' + z.id, pts: z.pts, kind: 'zone', label: z.name, color: '#FFFFFF' })), ...areaOf()],
-      onTap: (x, y) => {
+    let mode = null, calA = null;
+    const reachNow = () => liftReach(l, plan);
+    const pinOf = () => l.pin && l.planId === plan.id ? [{ id: 'crane', ...l.pin, color: liftColor(l), icon: 'crane' }, ...(calA ? [{ id: 'calA', ...calA, color: '#0B2D5B', label: 'A' }] : [])] : calA ? [{ id: 'calA', ...calA, color: '#0B2D5B', label: 'A' }] : [];
+    const areaOf = () => l.pin && reachNow() && l.planId === plan.id ? [{ id: 'reach', circle: { x: l.pin.x, y: l.pin.y, r: reachNow() }, kind: 'lift', color: liftColor(l), label: (l.crane.model || 'Grue') + (l.radius ? ' · ' + l.radius + ' m' : '') }] : [];
+    const zones = planZonesOf(plan).map(z => ({ id: 'z:' + z.id, pts: z.pts, kind: 'zone', label: z.name, color: '#FFFFFF' }));
+    const info = () => {
+      const sc = $('#l-scale'), h = $('#l-hint');
+      if (sc) sc.innerHTML = plan.scale ? `${ic('check', 14)} Échelle du plan réglée (mesure de ${plan.scale.m} m) : le cercle correspond au rayon saisi${l.radius ? ` (${l.radius} m)` : ''}.` : `${ic('alert', 14)} Échelle du plan pas encore réglée : le cercle est indicatif. ${canCal ? 'Réglez-la une fois pour toutes avec « Régler l’échelle du plan ».' : 'Demandez à l’admin HSE de la régler.'}`;
+      if (h) h.textContent = mode === 'pin' ? 'Touchez l’emplacement de la grue sur le plan.' : mode === 'reach' ? 'Touchez le point le plus éloigné que la flèche peut atteindre.' : mode === 'calA' ? 'Échelle : touchez un premier point dont vous connaissez la distance (ex. un coin de bâtiment).' : mode === 'calB' ? 'Touchez maintenant le second point.' : edit ? (!l.pin ? 'Touchez « Placer la grue », puis son emplacement sur le plan.' : plan.scale ? (l.radius ? 'Le cercle suit le rayon saisi dans la fiche.' : 'Saisissez le rayon (m) dans la fiche : le cercle se dessine à la bonne taille.') : (l.reach ? 'Le cercle montre la portée de la grue.' : 'Touchez « Portée max », puis l’endroit le plus loin que la flèche peut atteindre.')) : '';
+      const pb = $('#l-pin span'); if (pb) pb.textContent = l.pin ? 'Déplacer la grue' : 'Placer la grue';
+      const rb = $('#l-reach'); if (rb) { rb.disabled = !l.pin; rb.hidden = !!plan.scale; }
+      const cb = $('#l-cal'); if (cb) cb.lastChild.textContent = plan.scale ? ' Recalibrer l’échelle' : ' Régler l’échelle du plan';
+    };
+    const pv = createPlanViewer($('#l-plan'), { imageURL: await db.blobURL(plan.blobId), pins: pinOf(), areas: [...zones, ...areaOf()],
+      onTap: async (x, y) => {
         if (!mode) return;
-        if (mode === 'pin') { l.planId = plan.id; l.pin = { x, y }; toast('Grue placée'); }
-        else if (mode === 'reach') { const sz = pv.size?.() || { w: 1, h: 1 }; l.reach = Math.hypot(x - l.pin.x, (y - l.pin.y) * sz.h / sz.w); toast('Portée enregistrée'); }
-        mode = null; save.flush(); render();
+        if (mode === 'pin') { l.planId = plan.id; l.pin = { x, y }; mode = null; toast('Grue placée'); }
+        else if (mode === 'reach') { const sz = pv.size(); l.reach = Math.hypot(x - l.pin.x, (y - l.pin.y) * sz.h / sz.w); mode = null; toast('Portée enregistrée'); }
+        else if (mode === 'calA') { calA = { x, y }; mode = 'calB'; }
+        else if (mode === 'calB') {
+          const sz = pv.size(), d = Math.hypot(x - calA.x, (y - calA.y) * sz.h / sz.w); calA = null; mode = null;
+          await new Promise(r => setTimeout(r, 380)); // le « clic » qui suit le toucher fermerait la fenêtre aussitôt
+          const m = await promptNumber('Distance réelle entre les 2 points', 'En mètres, lue sur le plan d’implantation (ex. longueur d’un bâtiment).');
+          if (m > 0 && d > 0) { plan.scale = { mPerW: m / d, m }; await db.put('plans', plan); toast('Échelle du plan enregistrée'); }
+        }
+        if (plan.scale && l.radius) l.reach = reachNow();
+        save.flush(); pv.setPins(pinOf()); pv.setAreas([...zones, ...areaOf()]); info();
       } });
-    if (l.pin && l.reach) setTimeout(() => pv.focusArea?.(areaOf()[0].pts || []), 300);
+    if (l.pin && reachNow()) setTimeout(() => pv.focusArea?.(areaOf()[0]?.pts || [l.pin]), 300);
     onCleanup(() => pv.destroy());
-    $('#l-pin')?.addEventListener('click', () => { mode = 'pin'; $('#l-hint').textContent = 'Touchez maintenant l’emplacement de la grue sur le plan.'; });
-    $('#l-reach')?.addEventListener('click', () => { mode = 'reach'; $('#l-hint').textContent = 'Touchez maintenant le point le plus éloigné que la flèche peut atteindre.'; });
+    info();
+    $('#l-pin')?.addEventListener('click', () => { mode = 'pin'; info(); });
+    $('#l-reach')?.addEventListener('click', () => { mode = 'reach'; info(); });
+    $('#l-cal')?.addEventListener('click', () => { mode = 'calA'; calA = null; info(); });
+    // le rayon tapé dans la fiche redessine le cercle tout de suite (sans recharger la page)
+    view.addEventListener('input', e => { if (e.target.dataset.x === 'radius' || e.target.dataset.c === 'model') { if (plan.scale && l.radius) l.reach = reachNow(); pv.setAreas([...zones, ...areaOf()]); info(); } });
   }
   view.addEventListener('click', async e => {
     const g = e.target.closest('[data-lgo]'); if (!g) return;
     save.flush(); const op = g.dataset.lgo;
     if (op === 'submit') {
       if (flagRequired(view)) { toast('Complétez les champs obligatoires'); return; }
-      if (!l.pin || !l.reach) { toast('Placez la grue et sa portée sur le plan'); $('#l-plan')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+      if (!l.pin || !liftReach(l, plans[l.planId] || planList[0])) { toast('Placez la grue et sa portée sur le plan'); $('#l-plan')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
       if (l.endDate < l.startDate) { toast('La fin est avant le début'); return; }
       if (!teamOn()) { l.status = 'approved'; l.approval = { by: null, at: new Date().toISOString() }; await db.put('lifts', l); render(); return; }
       return personSheet({ title: 'Qui valide ce lifting plan ?', hint: 'Le référent levage (ex. Icham) ou le HSE Manager.', onPick: async pid => { if (!pid) return; l.status = 'pending'; l.approver = pid; l.refusal = null; l.participants = [...new Set([l.owner || cloud.uid(), pid])]; l.submittedAt = new Date().toISOString(); await db.put('lifts', l); toast(`Envoyé à ${personFull(pid)} pour validation`); render(); } });
