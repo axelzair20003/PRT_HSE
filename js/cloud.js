@@ -30,16 +30,32 @@ export async function init() {
   if (!enabled) return;
   sb = window.supabase.createClient(CLOUD.url, CLOUD.anonKey, {
     auth: { persistSession: true, autoRefreshToken: true, storageKey: 'prt-hse-auth' },
+    global: { fetch: timedFetch },
   });
-  session = (await sb.auth.getSession()).data.session; // lu en local : marche hors ligne
-  sb.auth.onAuthStateChange((_e, s) => { session = s; });
-  if (session) await loadProfile();
+  // v4.59 : au démarrage sans réseau (ou réseau trop faible), on ne bloque pas et on ne déconnecte pas :
+  // la session enregistrée sur le téléphone suffit pour travailler ; elle se renouvelle quand le réseau revient
+  const got = await Promise.race([sb.auth.getSession().then(r => r.data.session).catch(() => null), new Promise(r => setTimeout(() => r(null), 5000))]);
+  session = got || storedSession();
+  sb.auth.onAuthStateChange((e, s) => { if (s || e === 'SIGNED_OUT' && !storedSession()) session = s; });
+  if (session) { profile = await db.getMeta('profile'); if (profile) loadProfile(); else await Promise.race([loadProfile(), new Promise(r => setTimeout(r, 6000))]); }
   db.setBlobResolver(fetchBlob);
   db.onWrite(store => { if (KIND[store]) syncSoon(); });
   window.addEventListener('online', () => syncSoon(300));
   window.addEventListener('prt:blob-deleted', async e => { const l = await db.getMeta('blobDeletes', []); if (!l.includes(e.detail)) { l.push(e.detail); await db.setMeta('blobDeletes', l); } });
   setInterval(() => syncSoon(0), 60_000);
   await refreshPending();
+}
+
+/** Session enregistrée sur le téléphone (même expirée) : permet de travailler hors ligne sans être renvoyé à l'écran de connexion */
+function storedSession() {
+  try { const x = JSON.parse(localStorage.getItem('prt-hse-auth') || 'null'); return x?.user?.id ? x : null; } catch { return null; }
+}
+/** v4.59 : aucune requête ne reste bloquée indéfiniment (signal faible en sous-sol) — sinon tout l'envoi restait figé jusqu'au redémarrage de l'app */
+function timedFetch(input, init = {}) {
+  const ms = init.body instanceof Blob || init.body instanceof ArrayBuffer || init.body instanceof FormData ? 60_000 : 25_000;
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(new DOMException('Délai dépassé', 'TimeoutError')), ms);
+  if (init.signal) { if (init.signal.aborted) ctl.abort(init.signal.reason); else init.signal.addEventListener('abort', () => ctl.abort(init.signal.reason), { once: true }); }
+  return fetch(input, { ...init, signal: ctl.signal }).finally(() => clearTimeout(t));
 }
 
 async function loadProfile() {
@@ -132,7 +148,8 @@ export function sync() {
       emit({ state: 'ok', last: new Date().toISOString() });
     } catch (e) {
       console.warn('sync', e);
-      emit({ state: navigator.onLine ? 'error' : 'offline', error: friendly(e).message });
+      const net = !navigator.onLine || /fetch|network|délai|timeout|abort|retryable|load failed/i.test(`${e?.name || ''} ${e?.message || ''}`); // réseau absent ou trop faible : pas une « erreur »
+      emit({ state: net ? 'offline' : 'error', error: net ? null : friendly(e).message });
     } finally { await refreshPending(); }
   })().finally(() => { running = null; });
   return running;
