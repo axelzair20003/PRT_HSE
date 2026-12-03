@@ -171,7 +171,7 @@ async function homeNotices(nAudits) {
     const last = await db.getMeta('lastBackup');
     const days = last ? Math.floor((now - new Date(last)) / 864e5) : null;
     if ((days === null || days >= 7) && !(snooze.backup > now)) out.push(`<div class="card notice warn" data-notice="backup"><span class="notice-ic">${ic('alert', 20)}</span>
-      <span class="grow"><b>${days === null ? 'Aucune sauvegarde pour le moment' : `Dernière sauvegarde il y a ${days} jours`}</b><span class="muted small">Vos audits ne sont que dans ce téléphone. Une sauvegarde par semaine suffit.</span></span>
+      <span class="grow"><b>${days === null ? 'Pas encore de sauvegarde' : `Dernière sauvegarde il y a ${days} jours`}</b><span class="muted small">Vos audits ne sont que dans ce téléphone. Une sauvegarde par semaine suffit.</span></span>
       <button class="btn primary small-btn" data-bk>Sauvegarder</button><button class="notice-x" data-snooze="backup" aria-label="Plus tard">${ic('x', 18)}</button></div>`);
   }
   return out.join('');
