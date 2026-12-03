@@ -1498,3 +1498,22 @@ h1, h2, h3, .section-head { letter-spacing: -0.01em; text-wrap: balance; }
 .eq-tools.eq-tools-1 { grid-template-columns: 1fr; }
 .eq-tools.eq-tools-1 .btn { flex-direction: row; gap: 8px; font-size: 14px; }
 .eq-tools.eq-tools-1 .eq-n { position: static; }
+
+/* v4.67 — une seule liste logique : à régler · chez les conducteurs · disponible · sur le chantier */
+.eq-intro { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.eqb { margin-bottom: 16px; }
+.eqb-h { display: flex; align-items: baseline; gap: 8px; margin: 0 4px 8px; }
+.eqb-h b { font-size: 17px; }
+.eqb-n { font-size: 13px; font-weight: 600; color: var(--muted); }
+.eqb-h small { margin-left: auto; }
+.eqb-c { padding: 2px 14px; }
+.eqr { display: flex; align-items: center; gap: 10px; min-height: 56px; border-bottom: 1px solid var(--line); }
+.eqr:last-child { border-bottom: 0; }
+.eqr-l { display: flex; align-items: center; gap: 10px; min-width: 0; color: inherit; text-decoration: none; padding: 8px 0; }
+.eqr-l .grow { display: grid; gap: 1px; min-width: 0; }
+.eqr-l small { color: var(--muted); font-size: 13px; }
+.eqr-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+.eqr .btn.small { flex: none; }
+.eqr-tag { flex: none; font-size: 12px; font-weight: 600; color: var(--muted); padding: 4px 8px; border-radius: 99px; background: var(--surface-2, #EEF1F4); }
+.eq-ask { display: grid; gap: 6px; padding: 16px; margin-bottom: 16px; }
+.eq-card-f { gap: 8px; margin-top: 4px; align-items: center; }
