@@ -1377,3 +1377,13 @@ h1, h2, h3, .section-head { letter-spacing: -0.01em; text-wrap: balance; }
 .kp-risks li + li a { border-top: 1px solid var(--line); }
 .kp-v { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 600; background: var(--orange-soft); color: var(--orange-tx); }
 .kp-v.v0, .kp-v.v1 { background: var(--red-soft); color: var(--red-tx); }
+
+/* v4.61 — levages : portée des grues sur le plan, état du jour */
+.pv-area.k-lift { fill: var(--c); stroke: var(--c); fill-opacity: .10; stroke-opacity: .95; stroke-width: 3px; stroke-dasharray: 10 6; }
+.pv-alabel.k-lift { background: var(--c); color: #fff; font-weight: 600; }
+.lift-ok { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; padding: 10px 12px; border-radius: var(--r-s); background: var(--green-soft); color: var(--green-tx); }
+.lift-ok span { display: grid; gap: 2px; } .lift-ok small { color: var(--muted); }
+.lift-warn { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 8px; padding: 8px 10px; border-radius: var(--r-s); background: var(--red-soft); color: var(--red-tx); font-size: 13px; line-height: 1.35; }
+.lift-warn b { font-weight: 600; }
+#p-lift a.set-row { color: inherit; text-decoration: none; padding: 10px 0; }
+#p-lift a.set-row b { font-weight: 600; }

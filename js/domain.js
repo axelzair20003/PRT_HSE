@@ -63,7 +63,7 @@ export const STATUSES = ['Open', 'In progress', 'To verify', 'Closed'];
 
 export const STATUS_FR = { Open: 'Ouverte', 'In progress': 'En cours', 'To verify': 'À vérifier', Closed: 'Clôturée' };
 
-export const MOD_IC = { observation: 'eye', inspection: 'clipboard', incident: 'alert', action: 'action', communication: 'megaphone', subs: 'users', permit: 'permit', rams: 'rams', equipment: 'extinguisher', hazard: 'flask' };
+export const MOD_IC = { observation: 'eye', inspection: 'clipboard', incident: 'alert', action: 'action', communication: 'megaphone', subs: 'users', permit: 'permit', rams: 'rams', lifts: 'crane', equipment: 'extinguisher', hazard: 'flask' };
 
 export const LT_P = [['', 'Toutes les dates'], ['today', 'Aujourd’hui'], ['7', '7 derniers jours'], ['30', '30 derniers jours'], ['365', '12 derniers mois'], ['week', 'Cette semaine'], ['month', 'Ce mois-ci'], ['year', 'Cette année'], ['y', 'Par année…'], ['range', 'Du… au…']];
 

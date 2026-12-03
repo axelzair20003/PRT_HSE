@@ -30,6 +30,10 @@ async function rules(e: any): Promise<Msg[]> {
     if (n.stage === 'investigation' && o.stage !== 'investigation')
       out.push({ to: [n.leader, ...(n.team || []), ...(n.qhse || [])].filter(Boolean), title: 'Enquête d’incident à mener', body: t, url: `#/incident/${e.id}`, cat: 'inc' });
   }
+  if (e.kind === 'lift') { // v4.61 : lifting plan à valider, puis réponse au conducteur
+    if (n.status === 'pending' && n.approver && (n.approver !== o.approver || o.status !== 'pending')) out.push({ to: [n.approver], title: 'Lifting plan à valider', body: t, url: `#/lift/${e.id}`, cat: 'perm' });
+    if (['approved', 'refused'].includes(n.status) && n.status !== o.status) out.push({ to: [e.owner], title: n.status === 'approved' ? 'Lifting plan validé' : 'Lifting plan refusé', body: t, url: `#/lift/${e.id}`, cat: 'perm' });
+  }
   if (e.kind === 'permit' || e.kind === 'rams') {
     const what = e.kind === 'permit' ? 'Permis' : 'RAMS';
     if (n.status === 'pending' && n.approver && n.approver !== o.approver)

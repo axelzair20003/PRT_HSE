@@ -64,6 +64,8 @@ export function createPlanViewer(container, opts) {
       edit.pts.forEach((p, i) => hd(p, '', i));
       edit.pts.forEach((p, i) => { const q = edit.pts[(i + 1) % edit.pts.length]; hd({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, 'mid', 'm' + i); });
     }
+    // v4.61 : cercles (portée d'une grue) — rayon exprimé en largeur de plan, corrigé pour rester rond quelle que soit l'image
+    for (const a of all) if (a.circle && W && H) { const { x, y, r } = a.circle; a.pts = Array.from({ length: 64 }, (_, i) => { const t = i / 64 * 2 * Math.PI; return { x: x + r * Math.cos(t), y: y + r * Math.sin(t) * W / H }; }); a.at ||= { x, y: y - r * W / H * 0.82 }; }
     for (const a of all) {
       if (!a.pts || a.pts.length < 3) continue;
       if (a.kind !== 'seclab') { // seclab = nom de secteur seul (pas de forme)
@@ -280,6 +282,7 @@ export function createPlanViewer(container, opts) {
   ro.observe(container);
 
   const api = {
+    size() { return { w: W, h: H }; },
     setPins(p) { pins = p; renderPins(); },
     setAreas(a) { areas = a || []; if (W > 1) renderAreas(); },
     /** mode dessin : 'rect' = le doigt trace un rectangle ; 'poly' = on touche les coins (forme libre). cb(points) à la fin */

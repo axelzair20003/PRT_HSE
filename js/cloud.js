@@ -11,7 +11,7 @@ let sb = null;
 export let session = null;
 export let profile = null;
 
-const KIND = { projects: 'project', inspections: 'inspection', actions: 'action', observations: 'observation', incidents: 'incident', permits: 'permit', rams: 'rams', events: 'event', equipment: 'equipment', chemicals: 'chemical', metrics: 'metric', articles: 'article', subs: 'sub', plans: 'plan', staff: 'staff' };
+const KIND = { projects: 'project', inspections: 'inspection', actions: 'action', observations: 'observation', incidents: 'incident', permits: 'permit', rams: 'rams', events: 'event', equipment: 'equipment', chemicals: 'chemical', metrics: 'metric', articles: 'article', subs: 'sub', plans: 'plan', staff: 'staff', lifts: 'lift' };
 const ADMIN_ONLY = ['subs', 'plans', 'projects'];
 const STORE = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [v, k]));
 
@@ -111,7 +111,7 @@ export async function signOut() {
 
 /** Les audits faits avant la connexion deviennent ceux de l'utilisateur */
 async function afterLogin() {
-  for (const store of ['inspections', 'actions', 'observations', 'incidents', 'permits', 'rams', 'events', 'equipment', 'chemicals', 'metrics', 'articles']) {
+  for (const store of ['inspections', 'actions', 'observations', 'incidents', 'permits', 'rams', 'events', 'equipment', 'chemicals', 'metrics', 'articles', 'lifts']) {
     for (const r of await db.all(store, { includeDeleted: true })) if (!r.owner) await db.put(store, { ...r, owner: uid() });
   }
   if (!isAdmin()) { // l'inspecteur reçoit les sous-traitants/plans du serveur
@@ -189,6 +189,7 @@ async function push() {
       }
       // permis : demandeur + approbateurs ; RAMS : auteur, approbateur, superviseur et EHS lead (qui font signer)
       if (store === 'permits') data.participants = [...new Set([owner, rec.approver, ...(rec.approvals || []).map(a => a.by), rec.refusal?.by, ...(rec.participants || [])].filter(Boolean))];
+      if (store === 'lifts') data.participants = [...new Set([owner, rec.approver, rec.approval?.by, rec.refusal?.by, ...(rec.participants || [])].filter(Boolean))];
       if (store === 'rams') {
         data.editors = [...new Set([rec.supervisor, rec.ehsLead].filter(Boolean))];
         data.participants = [...new Set([owner, rec.approver, ...(rec.approvals || []).map(a => a.by), rec.approval?.by, rec.refusal?.by, ...data.editors, ...(rec.participants || [])].filter(Boolean))];

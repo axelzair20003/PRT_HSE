@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.60.0';
+export const APP_VERSION = '4.61.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -613,6 +613,7 @@ const MODULES = [
   { k: 'communication', label: 'Communication', hint: 'Toolbox, briefing', icon: 'megaphone', c: '#6A1B9A', href: '#/events' , perm: 'event' },
   { k: 'permit', label: 'Permis', hint: 'Travail à risque', icon: 'permit', c: '#B45309', href: '#/permits' , perm: 'permit' },
   { k: 'rams', label: 'RAMS', hint: 'Analyse de risques', icon: 'rams', c: '#37474F', href: '#/rams' , perm: 'permit' },
+  { k: 'lifts', label: 'Levages', hint: 'Lifting plans et grues', icon: 'crane', c: '#1565C0', href: '#/lifts', perm: 'permit' },
   { k: 'equipment', label: 'Équipement QHSE', hint: 'Extincteurs, harnais…', icon: 'extinguisher', c: '#AD1457', href: '#/equipment' , perm: 'registers' },
   { k: 'hazard', label: 'Produits dangereux', hint: 'Produits chimiques', icon: 'flask', c: '#E65100', href: '#/chemicals' , perm: 'registers' },
   { k: 'action', label: 'Action', hint: 'À corriger', icon: 'action', c: '#2E7D32', href: '#/actions', perm: 'actions' },
@@ -3158,6 +3159,16 @@ async function vPermit(id) {
   const chems = (await pAll('chemicals')).filter(c => !c.deleted).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   const owner = isMine(p) && (!teamOn() || !p.owner || p.owner === cloud.uid()), admin = cloud.isAdmin() && cloud.enabled;
   const edit = (p.status === 'draft' && (owner || admin));
+  // v4.61 : permis de levage relié à un lifting plan validé (au lieu d'un n° tapé à la main)
+  const liftsOK = p.type === 'lifting' ? (await pAll('lifts')).filter(l => !l.deleted && l.status === 'approved') : [];
+  const liftSel = liftsOK.find(l => l.id === p.liftId) || null;
+  if (liftSel && edit && !p.x.planNo) Object.assign(p.x, { planNo: [liftSel.ref, liftSel.rev].filter(Boolean).join(' '), planApproved: true, whatLifted: p.x.whatLifted || liftSel.title || '', supName: p.x.supName || liftSel.supName || '' });
+  const liftBox = p.type !== 'lifting' ? '' : `<div class="section-head"><span>Lifting plan</span></div><div class="card" id="p-lift">
+    ${edit ? `<label class="f">Lifting plan validé <span class="req">*</span></label><select class="in" id="p-liftsel"><option value="">— Choisir —</option>${liftsOK.filter(l => l.id === p.liftId || !l.endDate || l.endDate >= (p.startDate || todayISO())).map(l => `<option value="${l.id}" ${l.id === p.liftId ? 'selected' : ''}>${esc([l.ref, l.rev].filter(Boolean).join(' '))} · ${esc(l.title || '')}</option>`).join('')}</select>` : ''}
+    ${liftSel ? `<a class="set-row" href="#/lift/${liftSel.id}" style="display:flex;gap:10px;align-items:center;margin-top:8px">${ic('crane', 20)}<span class="grow"><b>${esc([liftSel.ref, liftSel.rev].filter(Boolean).join(' '))} · ${esc(liftSel.title || '')}</b><small class="muted" style="display:block">${esc([liftSel.crane?.model, liftSel.maxLoad ? liftSel.maxLoad + ' t' : '', liftSel.radius ? liftSel.radius + ' m' : ''].filter(Boolean).join(' · '))} · ${dateFR(liftSel.startDate)} → ${dateFR(liftSel.endDate)}</small></span>${ic('chevron', 18)}</a>
+      ${(() => { const is = liftIssues(liftSel, p.startDate || todayISO()); return is.length ? `<div class="flow-refused" style="margin-top:8px">${ic('alert', 18)}<span><b>Levage non autorisé</b><small>${is.map(esc).join(' · ')}</small></span></div>` : ''; })()}`
+      : !liftsOK.length ? '<p class="muted small" style="margin:8px 0 0">Aucun lifting plan validé : le conducteur le crée dans Levages, puis il est validé.</p>' : ''}
+  </div>`;
   const myTurn = p.status === 'pending' && (p.approver === cloud.uid() || admin);
   setTop({ title: T.l, sub: p.ref, back: '#/permits' });
   const save = debounce(() => db.put('permits', p), 300);
@@ -3195,6 +3206,7 @@ async function vPermit(id) {
       ${edit ? `<input class="in" id="p-chq" placeholder="${chems.length ? 'Rechercher un produit du chantier…' : 'Aucun produit dans le registre Produits dangereux'}" autocomplete="off" ${chems.length ? '' : 'disabled'}><div class="lib-res" id="p-chr"></div>` : ''}
       <div class="chips-wrap" id="p-chs" style="padding:8px 0 0">${(p.chems || []).map(id => chems.find(c => c.id === id)).filter(Boolean).map(c => `<span class="pchip on" style="display:inline-flex;align-items:center;gap:6px"><a href="#/chem/${c.id}" style="color:inherit">${esc(c.name || 'Produit')}</a>${edit ? `<button type="button" data-chx="${c.id}" aria-label="Retirer" style="border:0;background:none;color:inherit;padding:0">${ic('x', 14)}</button>` : ''}</span>`).join('') || (edit ? '' : '<span class="muted small">Aucun</span>')}</div>
     </div>
+    ${liftBox}
     <div class="section-head"><span>Questions · ${esc(T.l)}</span></div>
     <div class="card" id="p-type">${T.f.map(f => fieldHTML(f, p.x[f.k], !edit)).join('') || '<p class="muted">Pas de question propre à ce type.</p>'}</div>
     <div class="section-head"><span>Location of Works</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
@@ -3210,6 +3222,11 @@ async function vPermit(id) {
   if (edit) reqProgress(view);
   bindFields($('#p-common'), p, flush => flush ? save.flush() : save());
   bindFields($('#p-type'), p.x, flush => flush ? save.flush() : save());
+  $('#p-liftsel')?.addEventListener('change', e => {
+    const l = liftsOK.find(x => x.id === e.target.value); p.liftId = l?.id || null;
+    if (l) Object.assign(p.x, { planNo: [l.ref, l.rev].filter(Boolean).join(' '), planApproved: true, whatLifted: p.x.whatLifted || l.title || '', supName: p.x.supName || l.supName || '' });
+    save.flush(); render();
+  });
   $('#p-sub').onchange = e => { p.subId = e.target.value || null; save.flush(); };
   $('#p-rams').onchange = e => { p.ramsId = e.target.value || null; save.flush(); render(); };
   $('#p-chq')?.addEventListener('input', e => {
@@ -3246,9 +3263,10 @@ async function permitGo(p, op) {
   }
   if (op === 'submit') {
     const miss = [...[{ k: 'holderName', l: 'titulaire' }, { k: 'holderEmail', l: 'email du titulaire' }, { k: 'description', l: 'description' }, { k: 'startDate', l: 'date de début' }].filter(f => isEmpty(p[f.k])).map(f => f.l),
-      !p.ramsId && 'RAMS approuvée', !p.zone && 'zone', T.maxDays && !p.endDate && 'date de fin', ...T.f.filter(f => f.req && isEmpty(p.x?.[f.k])).map(f => f.l)].filter(Boolean);
+      !p.ramsId && 'RAMS approuvée', p.type === 'lifting' && !p.liftId && 'lifting plan validé', !p.zone && 'zone', T.maxDays && !p.endDate && 'date de fin', ...T.f.filter(f => f.req && isEmpty(p.x?.[f.k])).map(f => f.l)].filter(Boolean);
     if (miss.length) { flagRequired(); toast('À compléter : ' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '…' : ''), 4500); return; }
     if (T.maxDays && p.endDate && (new Date(p.endDate) - new Date(p.startDate)) / 864e5 > T.maxDays) { toast(`${T.l} : ${T.maxDays} jours maximum`, 3500); return; }
+    if (p.type === 'lifting') { const l = await db.get('lifts', p.liftId); const is = l ? liftIssues(l, p.startDate || todayISO()) : ['lifting plan introuvable']; if (is.length) { toast('Levage non autorisé : ' + is[0], 4500); return; } }
     if (!teamOn()) { p.status = 'approved'; p.submittedAt = new Date().toISOString(); await db.put('permits', p); render(); return; }
     return stepPicker(0, p.owner || cloud.uid(), async id => { if (!id) return; p.status = 'pending'; p.step = 0; p.approver = id; p.submittedAt = new Date().toISOString(); p.refusal = null; await db.put('permits', p); toast(`Envoyé à ${personFull(id)} pour approbation`); render(); });
   }
@@ -3521,6 +3539,7 @@ async function homePermits(subs) {
   const perms = (await pAll('permits')).filter(p => !p.deleted), rams = (await pAll('rams')).filter(r => !r.deleted);
   const items = [
     ...perms.filter(p => p.status === 'pending' && p.approver === u).map(p => ({ href: '#/permit/' + p.id, t: `${PERMIT_TYPES[p.type]?.fr} · ${p.description || p.ref}`, s: `Permis à approuver · étape ${p.step + 1}/4 · ${dateFR(p.startDate)}`, c: '#F5B400', icon: 'permit' })),
+    ...(await pAll('lifts')).filter(l => !l.deleted && l.status === 'pending' && l.approver === u).map(l => ({ href: '#/lift/' + l.id, t: `Lifting plan ${l.ref || ''} · ${l.title || ''}`, s: 'Lifting plan à valider', c: '#F5B400', icon: 'crane' })),
     ...rams.filter(r => r.status === 'pending' && r.approver === u).map(r => ({ href: '#/rams/' + r.id, t: `RAMS ${r.ref} · ${r.name}`, s: `RAMS à approuver · étape ${(r.step || 0) + 1}/4`, c: '#F5B400', icon: 'rams' })),
     ...rams.filter(r => r.owner === u && r.status === 'refused' && (Date.now() - new Date(r.refusal?.at || 0)) < 7 * 864e5).map(r => ({ href: '#/rams/' + r.id, t: `RAMS ${r.ref} refusée`, s: r.refusal?.note || '', c: '#C62828', icon: 'x', bad: true })),
     ...perms.filter(p => p.owner === u && p.status === 'refused' && (Date.now() - new Date(p.refusal?.at || 0)) < 7 * 864e5).map(p => ({ href: '#/permit/' + p.id, t: `${PERMIT_TYPES[p.type]?.fr} refusé`, s: p.refusal?.note || '', c: '#C62828', icon: 'x', bad: true })),
@@ -4599,11 +4618,14 @@ async function vMap(q) {
   await db.setMeta('lastPlan', planId);
   const onlyInsp = q.get('insp'), onlyTeam = q.get('team');
   const [insps, acts, obs] = await Promise.all([pAll('inspections'), pAll('actions'), pAll('observations')]);
-  const [incs, perms, eqs, chems] = await Promise.all(['incidents', 'permits', 'equipment', 'chemicals'].map(x => pAll(x)));
+  const [incs, perms, eqs, chems, lifts] = await Promise.all(['incidents', 'permits', 'equipment', 'chemicals', 'lifts'].map(x => pAll(x)));
+  const liftIdx = new Map(lifts.filter(l => liftActive(l)).sort((a, b) => String(a.ref).localeCompare(String(b.ref))).map((l, i) => [l.id, i]));
+  const liftCol = l => LIFT_COLORS[(liftIdx.get(l.id) ?? 0) % LIFT_COLORS.length];
+  if (q.get('view')) mapF.view = q.get('view');
   const team = cloud.can('team') ? (await cloud.teamAudits()).filter(a => (!PROJECT || a.projectId === PROJECT.id)) : [];
   const active = subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name));
   const pctOf = i => overallScore(i.scores, i.bonus, i.penalty).pct;
-  const VIEWS = [['all', 'Tout'], ['audits', 'Audits'], ['obs', 'Observations'], ['actions', 'Actions'], ['inc', 'Incidents'], ['perm', 'Permis'], ['equip', 'Équipements'], ['chem', 'Produits']];
+  const VIEWS = [['all', 'Tout'], ['audits', 'Audits'], ['obs', 'Observations'], ['actions', 'Actions'], ['inc', 'Incidents'], ['perm', 'Permis'], ['lift', 'Levages'], ['equip', 'Équipements'], ['chem', 'Produits']];
   // thèmes visibles selon les droits (le serveur applique les mêmes règles)
   const VOK = { inc: 'incident', perm: 'permit', equip: 'registers', chem: 'registers' };
   for (let n = VIEWS.length - 1; n >= 0; n--) if (VOK[VIEWS[n][0]] && !cloud.can(VOK[VIEWS[n][0]])) VIEWS.splice(n, 1);
@@ -4617,7 +4639,8 @@ async function vMap(q) {
       <button type="button" class="btn map-filt ${mapF.sub || mapF.period !== 30 || mapF.scores || planList.length > 1 ? 'set' : ''}" id="m-filt" aria-label="Filtres">${ic('filter', 18)}</button></div>
       <div class="map-chips map-els" id="m-els" aria-label="Élément"></div>
       <div class="map-chips map-secs" id="m-secs" aria-label="Secteur"></div>
-      <div class="map-chips map-act" id="m-act" aria-label="Filtres actifs" hidden></div>`}
+      <div class="map-chips map-act" id="m-act" aria-label="Filtres actifs" hidden></div>
+      <div class="lift-warn" id="m-warn" role="status" hidden></div>`}
     </div>
     <div class="map-main"><div id="map" class="pv map-fill"></div><aside class="map-side" id="m-side" aria-label="Éléments affichés sur le plan"></aside></div>
     <div class="map-key" id="m-key"></div>`;
@@ -4668,6 +4691,10 @@ async function vMap(q) {
       what: p => (PERMIT_TYPES[p.type]?.fr || 'Permis') + ' · ' + (PERM_ST_FR[p.status] || ''), text: p => p.description || p.ref, href: '#/permit/', date: p => p.startDate || '', one: 'permis',
       key: [[PST.ok, 'Approuvé'], [PST.watch, 'À approuver'], [PST.bad, 'Refusé'], [PST.off, 'Clôturé']],
       F: [['st', 'Statut', Object.entries(PERM_ST_FR).filter(([k]) => !['draft', 'cancelled'].includes(k)), p => p.status]] },
+    // levages : lifting plans validés et en cours aujourd'hui — grue + cercle de portée (visibles par tout le chantier)
+    lift: { L: lifts, mod: null, ok: l => liftActive(l), el: l => LIFT_CRANES[l.crane?.type] || 'Grue', icon: () => 'crane',
+      c: l => liftCol(l), what: l => [l.crane?.model, l.maxLoad ? l.maxLoad + ' t' : '', l.radius ? l.radius + ' m' : ''].filter(Boolean).join(' · '), text: l => l.title || l.ref, href: '#/lift/', date: l => l.startDate || '', one: 'levage',
+      key: [], F: [] },
     equip: { L: eqs, mod: 'registers', ok: () => true, el: e => { eqNorm(e); return EQ_FR[e.sub] || e.sub || EQ_CATS[e.cat]?.fr || 'Autre'; }, icon: e => EQ_IC[eqNorm(e).sub] || 'shield',
       c: e => EQ_PST[eqState(e)], what: e => EQ_ST[eqState(e)].fr, text: e => e.name || eqType(e), href: '#/equip/', date: e => eqNext(e) || '', due: true, one: 'équipement',
       key: [[PST.ok, 'Contrôle à jour'], [PST.watch, 'Contrôle bientôt'], [PST.bad, 'Contrôle en retard'], [PST.off, 'Hors service']],
@@ -4700,6 +4727,7 @@ async function vMap(q) {
       if (!zs.some(z => inPoly(at, z.pts))) at = centroid(zs.slice().sort((a, b) => ar(b) - ar(a))[0].pts);
       out.push({ id: 's:' + n, pts: zs[0].pts, at, kind: 'seclab', label: n, color: '#0B2D5B' });
     }
+    if (['lift', 'all'].includes(mapF.view) && !onlyInsp) for (const l of genRows('lift', false)) if (l.reach) out.push({ id: 'lc:' + l.id, circle: { x: l.pin.x, y: l.pin.y, r: l.reach }, kind: 'lift', color: liftCol(l), label: (l.crane?.model || 'Grue') + (l.radius ? ' · ' + l.radius + ' m' : '') });
     if (['actions', 'obs', ...Object.keys(GEN)].includes(mapF.view) && !onlyInsp) return out;
     for (const e of ps) if (e.area) {
       const one = e.list.length === 1 ? e.list[0] : null;
@@ -4779,6 +4807,13 @@ async function vMap(q) {
     k.innerHTML = V() === 'zones'
       ? `<div class="mk-row">${RATINGS.map((r, i) => `<span><i style="background:${r.color}"></i>${['≥ 90 %', '80–89', '70–79', '50–69', '< 50 %'][i]}</span>`).join('')}<span><i style="background:#9E9E9E"></i>non noté</span></div><div class="mk-foot"><span>${n} ${what}${when}</span>${listBtn}</div>`
       : `<div class="mk-row">${(GEN[mapF.view]?.key || KEY[mapF.view] || KEY.all).map(dot).join('')}</div><div class="mk-foot"><span>${n} ${what}${mapF.el ? ' · ' + esc(mapF.el) : ''}${when}</span>${listBtn}</div>`;
+    if (mapF.view !== 'lift' && $('#m-warn')) $('#m-warn').hidden = true;
+    if (mapF.view === 'lift') {
+      const L = genRows('lift', false).filter(l => l.reach), sz = MAP_PV?.size?.() || { w: 1, h: 1 }, hits = [];
+      for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j]; if (Math.hypot(a.pin.x - b.pin.x, (a.pin.y - b.pin.y) * (sz.w ? sz.h / sz.w : 1)) < a.reach + b.reach) hits.push(`${a.crane?.model || a.ref || 'Grue'} ↔ ${b.crane?.model || b.ref || 'Grue'}`); }
+      const w = $('#m-warn'); if (w) { w.hidden = !hits.length; w.innerHTML = hits.length ? `${ic('alert', 16)}<span><b>Portées qui se croisent aujourd’hui :</b> ${hits.map(esc).join(' · ')}. Vérifiez la coordination prévue dans les lifting plans.</span>` : ''; }
+      k.innerHTML = `<div class="mk-row">${L.map(l => `<span><i style="background:${liftCol(l)}"></i>${esc(l.crane?.model || l.ref || 'Grue')}</span>`).join('') || '<span>Aucun levage validé aujourd’hui</span>'}</div><div class="mk-foot"><span>${n} levage${n > 1 ? 's' : ''} · aujourd’hui</span>${listBtn}</div>`;
+    }
     k.insertAdjacentHTML('afterbegin', '<button type="button" class="mk-info" id="mk-info" aria-label="Légende">i</button>');
     k.classList.toggle('open', !!mapF.keyOpen);
     $('#mk-info').onclick = () => { mapF.keyOpen = !mapF.keyOpen; k.classList.toggle('open', mapF.keyOpen); };
@@ -4830,6 +4865,7 @@ async function vMap(q) {
     } : null,
     onTap: (x, y) => newObservationHere(planId, { x, y }, subList, zoneName(x, y), mapF.view, mapF.el),
   });
+  MAP_PV = pv;
   // v4.55 : aide au premier passage — les zones apparaissent en zoomant
   try { if (!localStorage.getItem('mapHint')) { const h = document.createElement('div'); h.className = 'map-hint'; h.textContent = 'Écartez deux doigts pour voir les zones'; $('#map').append(h); setTimeout(() => h.classList.add('out'), 4500); setTimeout(() => h.remove(), 5000); localStorage.setItem('mapHint', '1'); } } catch { /* ignore */ }
 
@@ -6374,6 +6410,183 @@ async function vPrivacy() {
       <li>L’app est fournie telle quelle ; elle ne remplace ni les procédures HSE du chantier ni l’alerte des secours en cas d’urgence.</li></ul>
     <h3>Licences</h3><p class="small">Police système de l’appareil. Bibliothèques : Supabase JS (MIT), jsPDF et jspdf-autotable (MIT), SheetJS (Apache 2.0), ExcelJS (MIT), PDF.js (Apache 2.0), qrcode-generator (MIT), jsQR (Apache 2.0). Icônes et illustrations créées pour l’application.</p></div>`;
 }
+// ---------- Lifting plans (v4.61) ----------
+// Le document complet reste sur SharePoint (lien) ; l'app garde l'essentiel du terrain : grue, charge / rayon / capacité,
+// période, équipe, et la position de la grue avec sa portée sur le plan. Créé par un conducteur, validé par la personne choisie (ex. Icham).
+const LIFT_CRANES = { mobile: 'Grue mobile', tower: 'Grue à tour', self: 'Grue automotrice / montage rapide', crawler: 'Grue sur chenilles', telehandler: 'Chariot télescopique', other: 'Autre engin' };
+const LIFT_ST = { draft: ['Brouillon', '#9AA6B8'], pending: ['En validation', '#F5B400'], approved: ['Validé', '#2E7D32'], refused: ['Refusé', '#C62828'], closed: ['Terminé', '#607D8B'], cancelled: ['Annulé', '#9E9E9E'] };
+const liftState = l => l.status === 'approved' && l.endDate && l.endDate < todayISO() ? 'closed' : l.status;
+const liftActive = (l, d = todayISO()) => l.status === 'approved' && !l.deleted && (!l.startDate || l.startDate <= d) && (!l.endDate || l.endDate >= d);
+const liftChip = l => { const [fr, c] = LIFT_ST[liftState(l)] || LIFT_ST.draft; return `<span class="stage-chip" style="--sc:${c}">${fr}</span>`; };
+/** taux d'utilisation de la grue au rayon prévu (charge brute / capacité) */
+const liftUse = l => l.maxLoad > 0 && l.capacity > 0 ? l.maxLoad / l.capacity : null;
+const liftUseHTML = l => { const u = liftUse(l); if (u === null) return '<span class="muted">—</span>'; const p = Math.round(u * 100), c = u > 1 ? 'var(--red-tx)' : u > .9 ? 'var(--orange-tx)' : 'var(--green-tx)'; return `<b style="color:${c}">${p} %</b>`; };
+const LIFT_COLORS = ['#1565C0', '#C62828', '#6A1B9A', '#00838F', '#EF6C00', '#2E7D32'];
+const liftColor = l => LIFT_COLORS[[...String(l.crane?.model || l.id)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % LIFT_COLORS.length];
+/** problèmes qui empêchent le levage (affichés sur la fiche et dans le permis de levage) */
+function liftIssues(l, d = todayISO()) {
+  const out = [];
+  if (l.status !== 'approved') out.push('Lifting plan pas encore validé');
+  if (l.startDate && d < l.startDate) out.push('Pas encore commencé (début le ' + dateFR(l.startDate) + ')');
+  if (l.endDate && d > l.endDate) out.push('Période terminée (fin le ' + dateFR(l.endDate) + ')');
+  if (l.crane?.inspection && l.crane.inspection < d) out.push('Contrôle de la grue expiré (' + dateFR(l.crane.inspection) + ')');
+  else if (l.crane?.inspection && l.endDate && l.crane.inspection < l.endDate) out.push('Le contrôle de la grue expire avant la fin (' + dateFR(l.crane.inspection) + ')');
+  const u = liftUse(l); if (u !== null && u > 1) out.push('Charge supérieure à la capacité de la grue au rayon prévu');
+  return out;
+}
+async function newLift() {
+  const l = await db.put('lifts', { ref: '', rev: 'R0', title: '', owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, status: 'draft', approver: null,
+    subId: null, company: '', startDate: todayISO(), endDate: todayISO(7), link: '', crane: { type: 'mobile', model: '', supplier: '', serial: '', inspection: '' },
+    maxLoad: null, radius: null, capacity: null, windMax: null, supName: '', supPhone: '', opName: '', interference: '', planId: null, pin: null, reach: null, notes: '' });
+  location.hash = '#/lift/' + l.id;
+}
+async function vLiftList() {
+  setTop({ title: 'Lifting plans', sub: PROJECT?.name || '' });
+  await loadDir();
+  const { subs } = await maps();
+  const canNew = !cloud.enabled || cloud.canEdit('permit');
+  const all = (await pAll('lifts')).filter(l => !l.deleted && (l.status !== 'draft' || isMine(l))).sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
+  const F = { today: ['Aujourd’hui', l => liftActive(l)], todo: ['En validation', l => l.status === 'pending'], draft: ['Brouillons / refusés', l => ['draft', 'refused'].includes(l.status)], all: ['Tous', () => true] };
+  if (!liftF.st) liftF.st = all.some(l => liftActive(l)) ? 'today' : 'all';
+  const card = l => `<a class="card link inc-card" href="#/lift/${l.id}">
+    <div class="row" style="gap:8px">${liftChip(l)}<span class="grow"></span><span class="muted small">${dateFR(l.startDate)} → ${dateFR(l.endDate)}</span></div>
+    <div class="act-title">${esc(l.title || 'Lifting plan à compléter')}</div>
+    <div class="muted small act-meta"><span class="ellip">${esc([l.ref ? l.ref + (l.rev ? ' ' + l.rev : '') : '', l.crane?.model || LIFT_CRANES[l.crane?.type] || '', subs[l.subId]?.name || l.company, l.maxLoad ? l.maxLoad + ' t' + (l.radius ? ' à ' + l.radius + ' m' : '') : ''].filter(Boolean).join(' · '))}</span>${liftUse(l) !== null ? ' · ' + liftUseHTML(l) : ''}</div></a>`;
+  const draw = () => {
+    const list = all.filter(F[liftF.st][1]);
+    $('#lbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [lb, f]]) => `<button type="button" data-ls="${k}" class="${liftF.st === k ? 'on' : ''}">${lb}<b>${all.filter(f).length}</b></button>`).join('')}</div>
+      ${list.length ? list.map(card).join('') : `<div class="empty-state card">${ic('crane', 32)}<b>${liftF.st === 'today' ? 'Aucun levage prévu aujourd’hui' : 'Aucun lifting plan'}</b><span>Le conducteur crée le lifting plan (lien vers le PDF SharePoint), la personne choisie le valide, puis la grue apparaît sur le plan avec sa portée.</span></div>`}`;
+  };
+  view.innerHTML = `${canNew ? `<button class="btn primary big mod-new" id="l-new">${ic('plus')} Nouveau lifting plan</button>` : ''}
+    <a class="card link set-row" href="#/map?view=lift" style="display:flex;align-items:center;gap:12px;margin-bottom:12px">${ic('map', 20)}<span class="grow"><b>Levages du jour sur le plan</b><small class="muted" style="display:block">Grues, portées et croisements</small></span>${ic('chevron', 18)}</a>
+    <div id="lbody"></div>`;
+  draw();
+  $('#l-new')?.addEventListener('click', newLift);
+  view.addEventListener('click', e => { const b = e.target.closest('[data-ls]'); if (b) { liftF.st = b.dataset.ls; draw(); } });
+}
+const liftF = { st: null };
+let MAP_PV = null; // visionneuse du plan général (taille de l'image pour les croisements de grues)
+async function vLift(id) {
+  const l = await db.get('lifts', id);
+  if (!l || l.deleted) return vNotFound();
+  l.crane ||= {};
+  await loadDir();
+  const { subs, subList, plans, planList } = await maps();
+  const owner = !teamOn() || !l.owner || l.owner === cloud.uid(), admin = cloud.enabled && cloud.isAdmin();
+  const edit = ['draft', 'refused'].includes(l.status) && (owner || admin) && (!cloud.enabled || cloud.canEdit('permit'));
+  const myTurn = l.status === 'pending' && (l.approver === cloud.uid() || admin);
+  setTop({ title: l.ref ? `Lifting plan ${l.ref}` : 'Nouveau lifting plan', sub: l.title || '', back: '#/lifts' });
+  const save = debounce(() => db.put('lifts', l), 300); onCleanup(() => save.flush());
+  const plan = plans[l.planId] || planList[0];
+  const issues = liftIssues(l);
+  const comp = subs[l.subId]?.name || l.company || '—';
+  const head = `<div class="card inc-head">
+    <div class="row wrap" style="gap:8px">${liftChip(l)}${l.rev ? `<span class="stage-chip draft">${esc(l.rev)}</span>` : ''}<span class="grow"></span><span class="muted small">${dateFR(l.startDate)} → ${dateFR(l.endDate)}</span></div>
+    <div class="act-head-title">${esc(l.title || 'Lifting plan à compléter')}</div>
+    <div class="muted small">${esc([l.ref, comp].filter(x => x && x !== '—').join(' · '))}</div>
+    ${l.status === 'refused' ? `<div class="flow-refused">${ic('x', 18)}<span><b>Refusé par ${esc(personFull(l.refusal?.by))}</b><small>${esc(l.refusal?.note || '')}</small></span></div>` : ''}
+    ${l.status === 'approved' && issues.length ? `<div class="flow-refused">${ic('alert', 18)}<span><b>Levage non autorisé aujourd’hui</b><small>${issues.map(esc).join(' · ')}</small></span></div>` : ''}
+    ${l.status === 'approved' && !issues.length ? `<div class="lift-ok">${ic('check', 18)}<span><b>Levage autorisé aujourd’hui</b><small>Validé par ${esc(personFull(l.approval?.by, '—'))}${l.approval?.at ? ' le ' + dateFR(l.approval.at.slice(0, 10)) : ''}</small></span></div>` : ''}
+    <div class="flow-btns">${edit ? `<button class="btn primary block" data-lgo="submit">${ic('check', 18)} Envoyer pour validation</button>`
+      : myTurn ? `<div class="flow-2"><button class="btn danger" data-lgo="refuse">${ic('x', 18)} Refuser</button><button class="btn primary" data-lgo="approve">${ic('check', 18)} Valider</button></div>`
+      : l.status === 'pending' ? `<p class="flow-wait">${ic('clock', 18)}<span>En attente de validation par <b>${esc(personFull(l.approver, '—'))}</b></span></p>`
+      : l.status === 'approved' && owner ? `<div class="flow-2"><button class="btn" data-lgo="revise">${ic('edit', 18)} Nouvelle révision</button><button class="btn" data-lgo="close">Terminer</button></div>` : ''}</div>
+    ${l.link ? `<a class="btn block" href="${esc(l.link)}" target="_blank" rel="noopener" style="margin-top:8px">${ic('file', 18)} Ouvrir le lifting plan complet (SharePoint)</a>` : ''}
+  </div>`;
+  const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+  const sum = `<div class="section-head"><span>Grue et charge</span></div><div class="card">
+      ${kv('Engin', esc([LIFT_CRANES[l.crane.type] || '', l.crane.model].filter(Boolean).join(' · ') || '—'))}
+      ${kv('Loueur / propriétaire', esc(l.crane.supplier || '—'))}
+      ${kv('Contrôle de la grue valable jusqu’au', l.crane.inspection ? dateFR(l.crane.inspection) : '—')}
+      ${kv('Charge brute max (pire cas)', l.maxLoad ? l.maxLoad + ' t' : '—')}
+      ${kv('Rayon', l.radius ? l.radius + ' m' : '—')}
+      ${kv('Capacité à ce rayon', l.capacity ? l.capacity + ' t' : '—')}
+      ${kv('Utilisation', liftUseHTML(l))}
+      ${kv('Vent maximum', l.windMax ? l.windMax + ' km/h' : '—')}
+    </div>
+    <div class="section-head"><span>Équipe</span></div><div class="card">
+      ${kv('Lifting supervisor', esc(l.supName || '—') + (l.supPhone ? ` · <a href="tel:${esc(l.supPhone.replace(/\s/g, ''))}">${esc(l.supPhone)}</a>` : ''))}
+      ${kv('Grutier', esc(l.opName || '—'))}
+      ${kv('Validé par', esc(personFull(l.approval?.by || l.approver, '—')))}
+    </div>
+    ${l.interference || l.notes ? `<div class="section-head"><span>Consignes</span></div><div class="card">${l.interference ? `<p style="margin-top:0"><b>Interférences / rotation :</b> ${esc(l.interference)}</p>` : ''}${l.notes ? `<p style="margin-bottom:0">${esc(l.notes)}</p>` : ''}</div>` : ''}`;
+  const f = (lab, k, type = 'text', extra = '') => `<label class="f">${lab}</label><input class="in" data-x="${k}" type="${type}" value="${esc(l[k] ?? '')}" ${extra}>`;
+  const cf = (lab, k, type = 'text', extra = '') => `<label class="f">${lab}</label><input class="in" data-c="${k}" type="${type}" value="${esc(l.crane[k] ?? '')}" ${extra}>`;
+  const form = `<div class="section-head"><span>Le lifting plan</span></div><div class="card" id="l-form">
+      <div class="btns" style="margin:0"><div>${f('N° <span class="req">*</span>', 'ref', 'text', 'placeholder="ex. LP-016"')}</div><div>${f('Révision', 'rev', 'text', 'placeholder="R0"')}</div></div>
+      ${f('Opération <span class="req">*</span>', 'title', 'text', 'placeholder="ex. Pose des chambres fibre VKE"')}
+      <label class="f">Entreprise</label><select class="in" data-x="subId"><option value="">JDN-Besix / autre</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === l.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <div class="btns" style="margin:0"><div>${f('Début <span class="req">*</span>', 'startDate', 'date')}</div><div>${f('Fin <span class="req">*</span>', 'endDate', 'date')}</div></div>
+      ${f('Lien SharePoint du PDF complet <span class="req">*</span>', 'link', 'url', 'placeholder="https://…sharepoint.com/…" inputmode="url" autocomplete="off"')}
+    </div>
+    <div class="section-head"><span>Grue et charge</span></div><div class="card">
+      <label class="f">Engin <span class="req">*</span></label><select class="in" data-c="type">${Object.entries(LIFT_CRANES).map(([k, v]) => `<option value="${k}" ${l.crane.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+      ${cf('Modèle <span class="req">*</span>', 'model', 'text', 'placeholder="ex. Liebherr LTM 1250-5.1, MK140"')}
+      ${cf('Loueur / propriétaire', 'supplier')}
+      ${cf('Contrôle de la grue valable jusqu’au (VGP / Vinçotte) <span class="req">*</span>', 'inspection', 'date')}
+      <div class="btns" style="margin:0"><div>${f('Charge brute max (t) <span class="req">*</span>', 'maxLoad', 'number', 'inputmode="decimal" step="0.1" placeholder="pièce + accessoires"')}</div><div>${f('Rayon (m) <span class="req">*</span>', 'radius', 'number', 'inputmode="decimal" step="0.1"')}</div></div>
+      <div class="btns" style="margin:0"><div>${f('Capacité à ce rayon (t) <span class="req">*</span>', 'capacity', 'number', 'inputmode="decimal" step="0.1" placeholder="abaque de la grue"')}</div><div>${f('Vent max (km/h)', 'windMax', 'number', 'inputmode="numeric"')}</div></div>
+      <p class="muted small" id="l-use" style="margin:8px 0 0">Utilisation : ${liftUseHTML(l)}</p>
+    </div>
+    <div class="section-head"><span>Équipe et consignes</span></div><div class="card">
+      <div class="btns" style="margin:0"><div>${f('Lifting supervisor <span class="req">*</span>', 'supName')}</div><div>${f('Téléphone', 'supPhone', 'tel', 'inputmode="tel"')}</div></div>
+      ${f('Grutier', 'opName')}
+      <label class="f">Interférences, rotation interdite, autre grue</label><textarea class="in" data-x="interference" rows="2" placeholder="ex. Rotation interdite vers DCH1 (grue Borgel), la MK140 reste plus haute">${esc(l.interference || '')}</textarea>
+      <label class="f">Remarques</label><textarea class="in" data-x="notes" rows="2">${esc(l.notes || '')}</textarea>
+    </div>`;
+  const where = plan ? `<div class="section-head"><span>Grue sur le plan</span><span class="muted small">${esc(plan.name || '')}</span></div>
+    <div class="card"><div id="l-plan" class="pv plan-box" style="height:44vh"></div>
+      ${edit ? `<div class="flow-2" style="margin-top:10px"><button class="btn" id="l-pin">${ic('pin', 18)} ${l.pin ? 'Déplacer la grue' : 'Placer la grue'}</button><button class="btn" id="l-reach" ${l.pin ? '' : 'disabled'}>${ic('target', 18)} Portée max</button></div>
+      <p class="muted small" id="l-hint" style="margin:8px 0 0">${l.pin ? (l.reach ? 'Le cercle montre la portée de la grue.' : 'Touchez « Portée max », puis l’endroit le plus loin que la flèche peut atteindre.') : 'Touchez « Placer la grue », puis son emplacement sur le plan.'}</p>` : !l.pin ? '<p class="muted small" style="margin:8px 0 0">Position de la grue pas encore indiquée.</p>' : ''}
+    </div>` : '';
+  view.innerHTML = head + (edit ? form : sum) + where;
+  // champs
+  if (edit) {
+    const root = $('#l-form').parentElement;
+    const useRedraw = () => { const u = $('#l-use'); if (u) u.innerHTML = 'Utilisation : ' + liftUseHTML(l); };
+    root.addEventListener('input', e => { const k = e.target.dataset.x, c = e.target.dataset.c; if (k) { l[k] = e.target.type === 'number' ? (e.target.value === '' ? null : +e.target.value) : e.target.value; useRedraw(); save(); } if (c) { l.crane[c] = e.target.value; save(); } });
+    root.addEventListener('change', e => { const k = e.target.dataset.x, c = e.target.dataset.c; if (e.target.tagName === 'SELECT') { if (k) l[k] = e.target.value || null; if (c) l.crane[c] = e.target.value; save.flush(); } });
+    reqProgress(root);
+  }
+  // plan : grue + cercle de portée
+  if (plan) {
+    let mode = null;
+    const pinOf = () => l.pin && l.planId === plan.id ? [{ id: 'crane', ...l.pin, color: liftColor(l), icon: 'crane' }] : [];
+    const areaOf = () => l.pin && l.reach && l.planId === plan.id ? [{ id: 'reach', circle: { x: l.pin.x, y: l.pin.y, r: l.reach }, kind: 'lift', color: liftColor(l), label: (l.crane.model || 'Grue') + (l.radius ? ' · ' + l.radius + ' m' : '') }] : [];
+    const pv = createPlanViewer($('#l-plan'), { imageURL: await db.blobURL(plan.blobId), pins: pinOf(), areas: [...planZonesOf(plan).map(z => ({ id: 'z:' + z.id, pts: z.pts, kind: 'zone', label: z.name, color: '#FFFFFF' })), ...areaOf()],
+      onTap: (x, y) => {
+        if (!mode) return;
+        if (mode === 'pin') { l.planId = plan.id; l.pin = { x, y }; toast('Grue placée'); }
+        else if (mode === 'reach') { const sz = pv.size?.() || { w: 1, h: 1 }; l.reach = Math.hypot(x - l.pin.x, (y - l.pin.y) * sz.h / sz.w); toast('Portée enregistrée'); }
+        mode = null; save.flush(); render();
+      } });
+    if (l.pin && l.reach) setTimeout(() => pv.focusArea?.(areaOf()[0].pts || []), 300);
+    onCleanup(() => pv.destroy());
+    $('#l-pin')?.addEventListener('click', () => { mode = 'pin'; $('#l-hint').textContent = 'Touchez maintenant l’emplacement de la grue sur le plan.'; });
+    $('#l-reach')?.addEventListener('click', () => { mode = 'reach'; $('#l-hint').textContent = 'Touchez maintenant le point le plus éloigné que la flèche peut atteindre.'; });
+  }
+  view.addEventListener('click', async e => {
+    const g = e.target.closest('[data-lgo]'); if (!g) return;
+    save.flush(); const op = g.dataset.lgo;
+    if (op === 'submit') {
+      if (flagRequired(view)) { toast('Complétez les champs obligatoires'); return; }
+      if (!l.pin || !l.reach) { toast('Placez la grue et sa portée sur le plan'); $('#l-plan')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+      if (l.endDate < l.startDate) { toast('La fin est avant le début'); return; }
+      if (!teamOn()) { l.status = 'approved'; l.approval = { by: null, at: new Date().toISOString() }; await db.put('lifts', l); render(); return; }
+      return personSheet({ title: 'Qui valide ce lifting plan ?', hint: 'Le référent levage (ex. Icham) ou le HSE Manager.', onPick: async pid => { if (!pid) return; l.status = 'pending'; l.approver = pid; l.refusal = null; l.participants = [...new Set([l.owner || cloud.uid(), pid])]; l.submittedAt = new Date().toISOString(); await db.put('lifts', l); toast(`Envoyé à ${personFull(pid)} pour validation`); render(); } });
+    }
+    if (op === 'approve') { l.status = 'approved'; l.approval = { by: cloud.uid(), at: new Date().toISOString() }; await db.put('lifts', l); toast('Lifting plan validé'); render(); }
+    if (op === 'refuse') openSheet(`<h3>Refuser le lifting plan</h3><p class="muted small">Le conducteur verra votre raison et pourra corriger puis renvoyer.</p><textarea class="in" id="lr-n" rows="3" placeholder="ex. Capacité au rayon à vérifier, contrôle de la grue expiré…"></textarea><div class="btns" style="margin-top:10px"><button class="btn" data-close>Annuler</button><button class="btn danger" id="lr-ok">Refuser</button></div>`,
+      (el, close) => { el.querySelector('#lr-ok').onclick = async () => { const note = el.querySelector('#lr-n').value.trim(); if (!note) { toast('Indiquez la raison du refus'); return; } l.status = 'refused'; l.refusal = { by: cloud.uid(), at: new Date().toISOString(), note }; await db.put('lifts', l); close(); render(); }; });
+    if (op === 'close') { l.status = 'closed'; await db.put('lifts', l); toast('Lifting plan terminé'); render(); }
+    if (op === 'revise') {
+      const n = (String(l.rev || 'R0').match(/\d+/) || [0])[0];
+      const copy = await db.put('lifts', { ...l, id: undefined, rev: 'R' + (+n + 1), status: 'draft', approver: null, approval: null, refusal: null, participants: [], owner: cloud.uid(), createdAt: undefined, updatedAt: undefined });
+      if (l.status === 'approved') { l.status = 'closed'; await db.put('lifts', l); }
+      toast('Nouvelle révision ' + copy.rev + ' — l’ancienne est terminée'); location.hash = '#/lift/' + copy.id;
+    }
+  });
+}
 function vNotFound() { setTop({ title: 'Introuvable', back: '#/' }); view.innerHTML = '<div class="empty">Élément introuvable ou supprimé.</div>'; }
 
 // =====================================================================
@@ -6430,6 +6643,8 @@ const routes = [
   [/^\/permit\/([^/]+)$/, vPermit, 'perm'],
   [/^\/rams$/, vRamsList, 'rams'],
   [/^\/rams\/([^/]+)$/, vRams, 'rams'],
+  [/^\/lifts$/, vLiftList, 'lifts'],
+  [/^\/lift\/([^/]+)$/, vLift, 'lifts'],
   [/^\/incident\/([^/]+)$/, vIncident, 'inc'],
   [/^\/obs\/([^/]+)$/, vObs, 'obs'],
 ];

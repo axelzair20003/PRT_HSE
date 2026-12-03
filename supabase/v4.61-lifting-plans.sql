@@ -1,0 +1,4 @@
+-- v4.61 : lifting plans (kind 'lift') — appliquée le 03/12/2026 via le connecteur (voir migration v4_61_lifting_plans).
+-- Créés par un conducteur (droit Permis), validés par l'approbateur choisi, lisibles par tout le chantier une fois validés.
+-- Contenu : contrainte docs_kind_check + 'lift' ; kind_perm('lift') = 'permit' ; politiques « docs: levage lecture / création / modification » ;
+-- déclencheur docs_lift_guard (app_private.guard_lift) ; notify_docs inclut 'lift'.

@@ -11,6 +11,7 @@ const ILL = {
   permit: g(A, '<path d="M10 4h18l9 9v30H10z"/><path d="M28 4v9h9M16 20h15M16 26h10"/>') + g(B, '<circle cx="31" cy="35" r="6.5"/><path d="m28.2 35.2 2 2 3.8-4.2"/>'),
   rams: g(A, '<path d="M28 4H9v39h15"/><path d="M28 4l9 9v14M28 4v9h9M15 18h15M15 24h15M15 30h8"/>') + g(B, '<path d="M26 42c2.5-3.5 4.5-5.5 6.5-5.5s1 4 3 4 3-2.5 6-2.5"/>'),
   equipment: g(A, '<rect x="15" y="16" width="16" height="27" rx="4"/><path d="M20 16v-5h6v5M26 11h6l5-3M20 11c-4 0-7 2.5-8 6.5"/>') + g(B, '<path d="M23 39c-3 0-4.5-2-4.5-4 0-2.6 3-3.6 3-6.2 2 1 6 3.2 6 6.7 0 2-1.5 3.5-4.5 3.5z"/>'),
+  lifts: g(A, '<path d="M12 44V8"/><path d="M12 8h30M12 8 6 14h6M12 16l8-8M12 24l16-16"/><path d="M5 44h14"/><path d="M36 8v14"/>') + g(B, '<path d="M32 22h8v7h-8z"/><path d="M36 29v3"/><circle cx="36" cy="38" r="5" stroke-dasharray="3 3"/>'),
   hazard: g(A, '<path d="M18 4h12M20 4v12L8.5 37A4 4 0 0 0 12 43h24a4 4 0 0 0 3.5-6L28 16V4"/>') + g(B, '<path d="M12.5 31h23"/><circle cx="21" cy="37" r="1.6"/><circle cx="28" cy="35.5" r="1.1"/>'),
 };
 export function illus(k, size = 44) {
