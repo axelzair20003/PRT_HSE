@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.65.0';
+export const APP_VERSION = '4.65.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4301,35 +4301,35 @@ const eqProfile = e => e.cat === 'lifting' ? 'lift' : e.cat === 'accessory' ? 'a
   : e.cat === 'plant' ? (EQ_MOBILE.includes(e.sub) ? 'mobile' : EQ_TOOL.includes(e.sub) ? 'tool' : e.sub === 'Hand tool' ? 'hand' : 'machine')
   : e.cat === 'height' ? (['Scaffold', 'Mobile scaffold tower'].includes(e.sub) ? 'scaffold' : e.sub === 'Rope access kit' ? 'rope' : 'ladder')
   : e.cat === 'ppe' ? 'ppe' : e.cat === 'monitoring' ? 'measure' : 'basic';
-const EQ_DOCS = { ce: 'Déclaration CE de conformité', manual: 'Notice d’utilisation en FR ou NL', sectPv: 'PV SECT de mise en service avec la charge maximale (RGPT art. 280)', report: 'Dernier rapport de contrôle (machine louée ou d’occasion)',
-  cert: 'Certificat du fabricant avec la CMU', calc: 'Note de calcul de résistance et de stabilité (IV.5-8)', plan: 'Plan de montage (IV.5-9)', notice: 'Notice d’utilisation de l’échafaudeur (IV.5-10)', en131: 'Marquage EN 131', en: 'Marquage CE et norme EN de l’EPI' };
-const EQ_CK_BASE = ['Aucun dommage visible', 'Arrêt et arrêt d’urgence fonctionnent (annexe IV.2-2, 3.3-3.4)', 'Protecteurs en place (annexe IV.2-2, 3.8)', 'Avertissements et signalisation présents (annexe IV.2-2, 3.15)', 'Coupure des énergies identifiable (annexe IV.2-2, 3.14)'];
-const EQ_LAW_BASE = ['Les 3 feux verts : commande (IV.2-6), livraison (IV.2-7), mise en service (IV.2-8).', 'Utilisation réservée aux personnes désignées et notice compréhensible (IV.2-3, IV.2-5).', 'Vérifications consignées, preuve du dernier contrôle avec l’équipement (IV.2-14).'];
+const EQ_DOCS = { ce: 'Déclaration CE de conformité', manual: 'Notice d’utilisation en FR ou NL', sectPv: 'PV SECT de mise en service avec la charge maximale', report: 'Dernier rapport de contrôle (machine louée ou d’occasion)',
+  cert: 'Certificat du fabricant avec la CMU', calc: 'Note de calcul de résistance et de stabilité', plan: 'Plan de montage', notice: 'Notice d’utilisation de l’échafaudeur', en131: 'Marquage EN 131', en: 'Marquage CE et norme EN de l’EPI' };
+const EQ_CK_BASE = ['Aucun dommage visible', 'Arrêt et arrêt d’urgence fonctionnent', 'Protecteurs en place', 'Avertissements et signalisation présents', 'Coupure des énergies identifiable'];
+const EQ_LAW_BASE = ['Les 3 feux verts : commande, livraison, mise en service.', 'Utilisation réservée aux personnes désignées et notice compréhensible.', 'Vérifications consignées, preuve du dernier contrôle avec l’équipement.'];
 const EQ_PROF = {
   mobile: { l: 'Engin mobile automoteur', reqs: ['ii', 'ei'], lock: [], docs: ['ce', 'manual', 'report'], operator: true,
-    checks: [...EQ_CK_BASE, 'Structure anti-renversement et ceinture (IV.3-4)', 'Freins et frein de secours (IV.3-6 c)', 'Rétroviseurs ou caméras : visibilité suffisante (IV.3-6 d)', 'Éclairage de travail (IV.3-6 e)', 'Avertisseur de recul et gyrophare', 'Extincteur à bord (IV.3-6 f)', 'Clé ou système contre la mise en marche non autorisée (IV.3-6 a)'],
-    law: ['Conduite réservée aux personnes formées (IV.3-7 1°).', 'Règles de circulation et piétons hors de la zone (IV.3-7 2° et 3°).', 'Moteur thermique seulement si l’air reste sain (IV.3-7 5°).'] },
+    checks: [...EQ_CK_BASE, 'Structure anti-renversement et ceinture', 'Freins et frein de secours', 'Rétroviseurs ou caméras : visibilité suffisante', 'Éclairage de travail', 'Avertisseur de recul et gyrophare', 'Extincteur à bord', 'Clé ou système contre la mise en marche non autorisée'],
+    law: ['Conduite réservée aux personnes formées.', 'Règles de circulation et piétons hors de la zone.', 'Moteur thermique seulement si l’air reste sain.'] },
   lift: { l: 'Appareil de levage', reqs: ['sect', 'sect3'], lock: ['sect', 'sect3'], docs: ['ce', 'manual', 'sectPv'], operator: true,
-    checks: [...EQ_CK_BASE, 'Plaque de charge et abaques visibles (IV.4-2)', 'Limiteur de charge et fins de course testés', 'Crochet avec linguet de sécurité', 'Stabilisateurs et calage adaptés au sol (IV.4-6)'],
-    law: ['Contrôle SECT avant mise en service, après transformation, puis tous les 12 mois (RGPT art. 280-281).', 'Câbles, chaînes, crochets, freins et limiteurs : au moins tous les 3 mois (RGPT art. 281).', 'Signaleur si le grutier ne voit pas toute la trajectoire (IV.4-13), arrêt si la météo se dégrade (IV.4-17).', 'Zones d’action qui se croisent : mesures anti-collision (IV.4-11).'] },
+    checks: [...EQ_CK_BASE, 'Plaque de charge et abaques visibles', 'Limiteur de charge et fins de course testés', 'Crochet avec linguet de sécurité', 'Stabilisateurs et calage adaptés au sol'],
+    law: ['Contrôle SECT avant mise en service, après transformation, puis tous les 12 mois.', 'Câbles, chaînes, crochets, freins et limiteurs : au moins tous les 3 mois.', 'Signaleur si le grutier ne voit pas toute la trajectoire, arrêt si la météo se dégrade.', 'Zones d’action qui se croisent : mesures anti-collision.'] },
   acc: { l: 'Accessoire de levage', reqs: ['sect3'], lock: ['sect3'], docs: ['cert'],
-    checks: ['Marquage CMU lisible (IV.4-2)', 'Pas de fil cassé, maillon déformé, coupure ou usure', 'Linguet du crochet présent et fonctionnel'],
-    law: ['Marquage des caractéristiques (IV.4-2), choix selon la charge et l’élingage (IV.4-9).', 'Rangement qui évite toute détérioration (IV.4-10).', 'Contrôle au moins tous les 3 mois (RGPT art. 281), nouvel essai après réparation par soudure (RGPT art. 280).'] },
+    checks: ['Marquage CMU lisible', 'Pas de fil cassé, maillon déformé, coupure ou usure', 'Linguet du crochet présent et fonctionnel'],
+    law: ['Marquage des caractéristiques, choix selon la charge et l’élingage.', 'Rangement qui évite toute détérioration.', 'Contrôle au moins tous les 3 mois, nouvel essai après réparation par soudure.'] },
   machine: { l: 'Machine', reqs: ['ii'], lock: [], docs: ['ce', 'manual'], checks: EQ_CK_BASE, law: [] },
   tool: { l: 'Outillage électroportatif', reqs: ['ii'], lock: [], docs: ['ce', 'manual'],
-    checks: ['Marquage CE présent', 'Câble, prise ou batterie en bon état', 'Carter et protections en place (annexe IV.2-2, 3.8)', 'Interrupteur fonctionne (annexe IV.2-2, 3.2-3.3)'],
-    law: ['Marquage CE : les feux 2 et 3 ne portent que sur ce que le marquage ne couvre pas (IV.2-10).'] },
-  measure: { l: 'Appareil de mesure', gated: false, reqs: ['ec'], lock: ['ec'], docs: [], checks: [], law: ['Appareil de mesure : étalonné ou vérifié, preuve conservée (ISO 45001 § 9.1.1).', 'Rangé et entretenu selon la notice du fabricant.'] },
-  hand: { l: 'Outillage à main', gated: false, reqs: [], lock: [], docs: [], checks: ['Outil en bon état (manche, tête, lame)'], law: ['Équipement adapté au travail à réaliser (IV.2-1).'] },
+    checks: ['Marquage CE présent', 'Câble, prise ou batterie en bon état', 'Carter et protections en place', 'Interrupteur fonctionne'],
+    law: ['Marquage CE : les feux 2 et 3 ne portent que sur ce que le marquage ne couvre pas.'] },
+  measure: { l: 'Appareil de mesure', gated: false, reqs: ['ec'], lock: ['ec'], docs: [], checks: [], law: ['Appareil de mesure : étalonné ou vérifié, preuve conservée.', 'Rangé et entretenu selon la notice du fabricant.'] },
+  hand: { l: 'Outillage à main', gated: false, reqs: [], lock: [], docs: [], checks: ['Outil en bon état (manche, tête, lame)'], law: ['Équipement adapté au travail à réaliser.'] },
   scaffold: { l: 'Échafaudage', reqs: ['scaf'], lock: [], docs: ['manual', 'calc', 'plan', 'notice'],
-    checks: ['Appuis sur un sol résistant (IV.5-11 §1)', 'Ancrages ou amarrages en place', 'Garde-corps, lisse intermédiaire et plinthes (IV.5-11 §5)', 'Planchers complets et fixés (IV.5-11 §2)', 'Pas de vide dangereux côté façade (IV.5-11 §3)', 'Accès sûr entre les niveaux (IV.5-11 §4)', 'Étiquette de réception posée'],
-    law: ['Personne compétente désignée (IV.5-7) ; note de calcul, plan de montage et notice (IV.5-8 à 5-10).', 'Parties pas prêtes signalées et fermées (IV.5-12).', 'Seuls des travailleurs formés montent ou y travaillent (IV.5-14, 5-15).'] },
+    checks: ['Appuis sur un sol résistant', 'Ancrages ou amarrages en place', 'Garde-corps, lisse intermédiaire et plinthes', 'Planchers complets et fixés', 'Pas de vide dangereux côté façade', 'Accès sûr entre les niveaux', 'Étiquette de réception posée'],
+    law: ['Personne compétente désignée ; note de calcul, plan de montage et notice.', 'Parties pas prêtes signalées et fermées.', 'Seuls des travailleurs formés montent ou y travaillent.'] },
   ladder: { l: 'Échelle ou escabeau', reqs: ['ii'], lock: [], docs: ['en131'],
-    checks: ['Patins antidérapants (IV.5-5)', 'Montants et échelons intacts', 'Système anti-écartement (escabeau)'],
-    law: ['Seulement si le risque est faible et la durée courte (IV.5-4).', 'Stable, échelons horizontaux, l’échelle dépasse le niveau d’accès (IV.5-5).'] },
+    checks: ['Patins antidérapants', 'Montants et échelons intacts', 'Système anti-écartement (escabeau)'],
+    law: ['Seulement si le risque est faible et la durée courte.', 'Stable, échelons horizontaux, l’échelle dépasse le niveau d’accès.'] },
   rope: { l: 'Accès sur cordes', reqs: ['ii'], lock: [], docs: ['en'],
-    checks: ['Deux cordes ancrées séparément (IV.5-18 2°)', 'Harnais et antichute mobile contrôlés (IV.5-18 3°)', 'Descendeur autobloquant (IV.5-18 4°)', 'Plan de sauvetage et équipier présent (IV.5-18 8°)'],
-    law: ['Interdit si systématique, seulement si l’analyse des risques le justifie (IV.5-16, 5-17).', 'Jamais seul, surveillance d’une personne compétente (IV.5-18).'] },
+    checks: ['Deux cordes ancrées séparément', 'Harnais et antichute mobile contrôlés', 'Descendeur autobloquant', 'Plan de sauvetage et équipier présent'],
+    law: ['Interdit si systématique, seulement si l’analyse des risques le justifie.', 'Jamais seul, surveillance d’une personne compétente.'] },
 };
 const eqP = e => EQ_PROF[eqProfile(e)] || null;
 const eqStocked = e => !!eqP(e) || e.cat === 'ppe';
@@ -4380,9 +4380,9 @@ function eqGatesHTML(e, ehs, edit) {
   const allCk = P.checks.every((_, i) => ckv(i));
   const btn = g => done(g) ? (ehs ? `<button type="button" class="btn small ghost" data-gundo="${g}">Annuler</button>` : '') : g === 'g2' ? '' : ehs ? `<button type="button" class="btn small primary" data-gok="${g}" ${g === 'g3' && !(done('g1') && done('g2') && allCk) ? 'disabled' : ''}>Valider</button>` : '<small class="muted eq-wait">Attente EHS</small>';
   const row = (g, title, txt, list = '') => `<div class="eq-gate"><div class="eq-gate-h">${light(g)}<div class="grow"><b>${title}</b>${who(g)}</div>${btn(g)}</div>${done(g) && g !== 'g3' ? '' : `<small class="eq-txt">${txt}</small>`}${list && !(done(g) && done('g3')) ? `<div class="eq-list">${list}</div>` : ''}</div>`;
-  const body = row('g1', '1 · Commande', 'Exigences de sécurité écrites dans le bon de commande ou le contrat de location, visées par l’EHS (IV.2-6).')
-    + row('g2', '2 · Livraison', 'Documents remis par le fournisseur (IV.2-7). Cochez ce qui est reçu : le feu passe au vert tout seul.', docs)
-    + row('g3', '3 · Mise en service', 'Contrôle d’entrée sur le chantier puis validation EHS (IV.2-8). Un toucher : conforme · deux : non applicable.', cks)
+  const body = row('g1', '1 · Commande', 'Les exigences de sécurité sont dans le bon de commande ou le contrat de location.')
+    + row('g2', '2 · Livraison', 'Cochez les documents reçus : le feu passe au vert tout seul.', docs)
+    + row('g3', '3 · Mise en service', 'Contrôle d’entrée : un toucher = conforme, deux = non applicable. Puis validation EHS.', cks)
     + (!done('g3') && ehs && !(done('g1') && done('g2') && allCk) ? '<p class="muted small eq-hint">Le feu 3 se valide quand les feux 1 et 2 sont verts et tous les points sont faits.</p>' : '');
   if (['g1', 'g2', 'g3'].every(done)) return `<details class="card eq-gates eq-done"><summary><span class="eq-dots">${['g1', 'g2', 'g3'].map(light).join('')}</span><span class="grow eq-done-t"><b>3 feux verts</b><small class="muted">Mis en service le ${dateFR(G.g3.date)} · voir le détail</small></span></summary>${body}</details>`;
   return `<div class="section-head"><span>Mise en service · 3 feux verts</span><span class="muted small">${['g1', 'g2', 'g3'].filter(done).length}/3</span></div><div class="card eq-gates">${body}</div>`;
@@ -4416,7 +4416,7 @@ function eqAssignSheet(list, { to = '', req = null, due = '', onDone } = {}) {
     ${op ? `<label class="f">Opérateur / machiniste</label><input class="in" id="as-op" placeholder="Nom de la personne qui conduit" autocomplete="off">
       <div class="row" style="gap:8px"><label class="grow"><span class="f">Formation</span><select class="in" id="as-tt">${['Chariot télescopique', 'Chariot élévateur', 'Nacelle (IPAF)', 'Grue / pontier', 'Engins de terrassement', 'Élingueur', 'Autre'].map(x => `<option>${x}</option>`).join('')}</select></label>
         <label class="grow"><span class="f">Valable jusqu’au</span><input class="in" type="date" id="as-tu" min="${todayISO()}"></label></div>
-      <p class="muted small" style="margin:4px 0 0">Preuve de la formation de conduite, obligatoire (IV.3-7 1° · ISO 45001 § 7.2).</p>` : ''}
+      <p class="muted small" style="margin:4px 0 0">Obligatoire pour conduire un engin ou une grue.</p>` : ''}
     <label class="perm-row" style="margin-top:10px"><span class="grow"><b>Notice et consignes de sécurité expliquées</b></span><input type="checkbox" class="switch" id="as-br"></label>
     <label class="f">Retour prévu le <span class="muted small">(facultatif)</span></label><input class="in" type="date" id="as-due" value="${esc(due || '')}" min="${todayISO()}">
     <label class="f">Remarque</label><input class="in" id="as-t" placeholder="ex. zone B, pose des gaines" autocomplete="off">
@@ -4489,7 +4489,7 @@ async function vEquip(id) {
       <div class="muted small">${esc(eqType(e))}${P ? ' · ' + esc(P.l) : ''}</div>
       ${e.stock === 'out' ? `<div class="muted small">${esc([e.operator ? 'Opérateur : ' + e.operator : '', e.since ? 'depuis le ' + dateFR(e.since) : '', e.received ? 'reçu le ' + dateFR(e.received.date) : 'réception pas encore confirmée'].filter(Boolean).join(' · '))}</div>` : ''}
       ${eqLate(e) ? `<div class="notice warn small" style="margin-top:8px">Retour prévu le ${dateFR(e.due)} : en retard.</div>` : ''}
-      ${e.recheck ? `<div class="eq-warn"><b>À revérifier · ${esc(e.recheck.why || '')}</b><span>Faites un contrôle${eqP(e)?.lock?.includes('sect') ? ' (nouvel essai SECT après transformation, RGPT art. 280)' : ''} : l’équipement redevient utilisable s’il est conforme.</span></div>`
+      ${e.recheck ? `<div class="eq-warn"><b>À revérifier · ${esc(e.recheck.why || '')}</b><span>Faites un contrôle${eqP(e)?.lock?.includes('sect') ? '' : ''} : l’équipement redevient utilisable s’il est conforme.</span></div>`
         : !usable && stocked && e.stock !== 'scrap' ? `<div class="notice warn small" style="margin-top:8px">${esc(eqWhyNot(e))} Il ne peut pas être attribué.</div>` : ''}
       <div class="ev-stats"><span><b>${eqLast(e) ? dateFR(eqLast(e)).slice(0, 5) : '—'}</b><small>dernier contrôle</small></span><span><b>${eqNext(e) ? dateFR(eqNext(e)).slice(0, 5) : '—'}</b><small>prochain</small></span><span><b>${(e.checks || []).length}</b><small>contrôles</small></span></div>
       <div class="flow-btns">${e.stock === 'out' && !e.received && e.holder && e.holder === cloud.uid() ? `<div style="display:grid;margin-bottom:8px"><button class="btn primary" id="q-rcv">${ic('check', 18)} J’ai bien reçu ce matériel</button></div>` : ''}${stockBtns ? `<div class="flow-1" style="display:grid;margin-bottom:8px">${stockBtns}</div>` : ''}
@@ -4498,7 +4498,6 @@ async function vEquip(id) {
         ${e.stock !== 'scrap' && edit ? `<button class="btn block ghost" id="q-sig" style="margin-top:4px">${ic('alert', 18)} Signaler une modification ou un incident</button>` : ''}</div>
     </div>
     ${e.outOfService && e.stock !== 'repair' && !(ehs || store) ? '<p class="muted small" style="margin:-4px 4px 12px">Seul l’EHS ou le magasinier peut le remettre en service.</p>' : ''}
-    ${eqLawHTML(e)}
     ${e.gates ? eqGatesHTML(e, ehs, edit) : ''}
     ${(e.incidents || []).length ? `<div class="section-head"><span>Incidents liés</span></div><div class="card">${e.incidents.map(i => `<a class="row eq-inc" href="#/incident/${esc(i.id)}"><span class="grow"><b>${esc(i.ref || 'Incident')}</b> <span class="muted small">${esc(i.title || '')}</span></span><small class="muted">${i.date ? dateFR(i.date) : ''}</small>${ic('chevron', 16)}</a>`).join('')}</div>` : ''}
     <div class="section-head"><span>Type d’équipement</span></div>
@@ -4519,8 +4518,8 @@ async function vEquip(id) {
       ${fieldHTML({ k: 'notes', l: 'Informations complémentaires', t: 'area' }, e.notes)}
     </div>
     <div class="section-head"><span>Inspection et étalonnage</span></div>
-    <div class="card"><div class="chips-wrap">${Object.entries(EQ_REQ).filter(([k]) => eqReqs(e).includes(k) || (['sect', 'sect3'].includes(k) ? ['lift', 'acc'].includes(eqProfile(e)) : k === 'scaf' ? eqProfile(e) === 'scaffold' : true)).map(([k, [l]]) => `<button type="button" class="pchip ${eqReqs(e).includes(k) ? 'on' : ''}" data-ereq="${k}" ${lock.includes(k) ? 'disabled title="Obligatoire (RGPT art. 281)"' : ''}>${lock.includes(k) ? '🔒 ' : ''}${esc(l)}</button>`).join('')}${lock.length ? '' : `<button type="button" class="pchip ${!eqReqs(e).length ? 'on' : ''}" data-ereq="none">Nothing required</button>`}</div>
-      ${lock.length ? '<p class="muted small" style="margin:6px 0 0">🔒 Contrôles imposés par la loi pour ce type : ils ne peuvent pas être retirés.</p>' : ''}
+    <div class="card"><div class="chips-wrap">${Object.entries(EQ_REQ).filter(([k]) => eqReqs(e).includes(k) || (['sect', 'sect3'].includes(k) ? ['lift', 'acc'].includes(eqProfile(e)) : k === 'scaf' ? eqProfile(e) === 'scaffold' : true)).map(([k, [l]]) => `<button type="button" class="pchip ${eqReqs(e).includes(k) ? 'on' : ''}" data-ereq="${k}" ${lock.includes(k) ? 'disabled title="Obligatoire"' : ''}>${lock.includes(k) ? '🔒 ' : ''}${esc(l)}</button>`).join('')}${lock.length ? '' : `<button type="button" class="pchip ${!eqReqs(e).length ? 'on' : ''}" data-ereq="none">Nothing required</button>`}</div>
+      ${lock.length ? '<p class="muted small" style="margin:6px 0 0">🔒 Contrôles obligatoires pour ce type d’équipement.</p>' : ''}
       ${eqReqs(e).map(r => `<div class="eq-req"><b>${esc(EQ_REQ[r][0])}</b><span class="muted small">dernier : ${e.last?.[r] ? dateFR(e.last[r]) : '—'}</span><label><span class="muted small">prochain avant</span><input class="in" type="date" data-enext="${r}" value="${esc(e.next?.[r] || '')}"></label></div>`).join('')}</div>
     <div class="section-head"><span>Emplacement</span><span class="muted small">${plan ? esc(plan.name || '') : ''}</span></div>
     <div class="card">${placeHTML('q', e, plan, { h: 30 })}</div>
@@ -4530,7 +4529,7 @@ async function vEquip(id) {
     <div class="card">${(e.moves || []).length ? `<ol class="history">${[...e.moves].reverse().map(m => `<li class="${m.t === 'in' && m.ok === false || m.t === 'scrap' ? 'h-refuse' : 'h-approve'}"><span><b>${esc(EQ_MOVE[m.t] || m.t)}${m.t === 'out' ? ' à ' + esc(personFull(m.to, m.toName || '—')) : ''}${m.t === 'in' && m.ok === false ? ' · endommagé' : ''}</b> <span class="muted">par ${esc(personFull(m.by, m.byName || '—'))}</span>${m.operator ? `<q>Opérateur : ${esc(m.operator)}${m.training ? ` · formation ${esc(m.training.type)} valable jusqu’au ${dateFR(m.training.until)}` : ''}</q>` : ''}${m.due ? `<q>Retour prévu le ${dateFR(m.due)}</q>` : ''}${m.note ? `<q>${esc(m.note)}</q>` : ''}${m.sig ? `<span class="eq-sig"><img class="sig-mini" data-sig="${esc(m.sig.blobId)}" alt="Signature de ${esc(m.sig.name)}"><small>Signé par ${esc(m.sig.name)}</small><button type="button" class="btn small ghost" data-slip="${e.moves.indexOf(m)}">${ic('download', 14)} Bon PDF</button></span>` : ''}</span><small>${dateFR(m.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de mouvement.</p>'}
       ${store && e.stock !== 'scrap' ? `<div class="flow-2" style="margin-top:12px">${e.stock === 'store' ? `<button class="btn" id="q-rep">Envoyer en réparation</button>` : '<span></span>'}<button class="btn danger" id="q-scrap">Mettre au rebut</button></div>` : ''}</div>` : ''}
     <div class="flow-2" style="margin-top:16px"><button class="btn" id="q-dup">${ic('copy', 18)} Dupliquer</button>${cloud.isAdmin() && !(e.moves || []).length && !(e.checks || []).length ? `<button class="btn danger" id="q-del">${ic('trash')} Supprimer</button>` : '<span></span>'}</div>
-    ${cloud.isAdmin() && ((e.moves || []).length || (e.checks || []).length) ? '<p class="muted small" style="margin:8px 4px 0">L’historique est une preuve (ISO 45001 § 7.5) : un équipement qui a servi ne se supprime pas, on le met au rebut.</p>' : ''}`;
+    ${cloud.isAdmin() && ((e.moves || []).length || (e.checks || []).length) ? '<p class="muted small" style="margin:8px 4px 0">L’historique est une preuve : un équipement qui a servi ne se supprime pas, on le met au rebut.</p>' : ''}`;
   bindFields($('#q-f'), e, fl => fl ? save.flush() : save());
   $('#q-thumbs').innerHTML = await thumbsHTML(e.photos);
   for (const im of view.querySelectorAll('[data-sig]')) im.src = await db.blobURL(im.dataset.sig).catch(() => '');
@@ -4558,14 +4557,14 @@ async function vEquip(id) {
     if (gk) {
       const g = gk.dataset.gok, sub = e.ownership === 'sub';
       openSheet(`<h3>${g === 'g1' ? 'Feu 1 · Commande' : 'Feu 3 · Mise en service'}</h3>
-        <p class="muted small" style="margin-top:0">${g === 'g1' ? 'Je confirme que le bon de commande ou le contrat de location reprend les exigences de sécurité (IV.2-6).' : 'Je confirme la conformité avant le premier usage sur le chantier (IV.2-8). La vérification initiale est ajoutée à l’historique (IV.2-14).'}</p>
+        <p class="muted small" style="margin-top:0">${g === 'g1' ? 'Le bon de commande ou le contrat de location reprend les exigences de sécurité.' : 'L’équipement est conforme et peut être utilisé sur le chantier.'}</p>
         <label class="f">${g === 'g1' ? 'N° de bon de commande ou remarque' : 'Remarque'}</label><input class="in" id="gk-t" autocomplete="off">
         <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="gk-ok">Valider le feu vert</button>
         ${g === 'g1' && sub ? '<button class="btn block" id="gk-na">Sans objet : machine du sous-traitant</button>' : ''}<button class="btn block" data-close>Annuler</button></div>`,
       (el, close) => {
         const done = async st2 => {
           gateOK(g, st2, el.querySelector('#gk-t').value.trim());
-          if (g === 'g3') e.checks = [...(e.checks || []), { req: 'init', date: todayISO(), ok: true, note: 'Vérification initiale avant mise en service (IV.2-14)', by: cloud.uid(), byName: cloud.enabled ? cloud.myName() : '' }];
+          if (g === 'g3') e.checks = [...(e.checks || []), { req: 'init', date: todayISO(), ok: true, note: 'Vérification initiale avant mise en service', by: cloud.uid(), byName: cloud.enabled ? cloud.myName() : '' }];
           await db.put('equipment', e); close(); toast('Feu vert validé'); render();
         };
         el.querySelector('#gk-ok').onclick = () => done('ok');
@@ -4588,7 +4587,7 @@ async function vEquip(id) {
       let kind = 'mod';
       openSheet(`<h3>Signaler</h3><div class="seg" id="sg-k"><button type="button" data-k="mod" class="on">Modifié ou réparé</button><button type="button" data-k="inc">Impliqué dans un incident</button></div>
         <div id="sg-b"></div>
-        <p class="muted small">L’équipement passe « À revérifier » : il ne peut plus être attribué jusqu’au prochain contrôle conforme (IV.2-14 · ISO 45001 § 8.1.3 et § 10.2).</p>
+        <p class="muted small">L’équipement passe « À revérifier » : il ne peut plus être attribué jusqu’au prochain contrôle conforme.</p>
         <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="sg-ok">Enregistrer</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
         const body = () => { el.querySelector('#sg-b').innerHTML = kind === 'mod' ? '<label class="f">Ce qui a changé</label><input class="in" id="sg-t" placeholder="ex. flèche rallongée, chaîne réparée par soudure, nouveau godet" autocomplete="off">'
           : incs.length ? `<label class="f">Quel incident ?</label><select class="in" id="sg-i">${incs.map(i => `<option value="${esc(i.id)}">${esc([i.ref, i.title, i.date ? dateFR(i.date) : ''].filter(Boolean).join(' · '))}</option>`).join('')}</select>` : '<p class="muted small">Aucun incident déclaré pour le moment : déclarez-le d’abord dans Incidents.</p>'; };
@@ -4605,7 +4604,7 @@ async function vEquip(id) {
     if (ev.target.closest('#q-rcv')) { e.received = { date: todayISO(), by: cloud.uid() }; await db.put('equipment', e); toast('Réception confirmée'); render(); return; }
     if (ev.target.closest('#q-req')) { save.flush(); newEqReq({ eqId: e.id, cat: e.cat, what: e.name || EQ_FR[e.sub] || e.sub || eqRef(e) }); return; }
     if (ev.target.closest('#q-rep')) { e.stock = 'repair'; e.moves = [...(e.moves || []), { t: 'repair', ...eqMe() }]; await db.put('equipment', e); toast('Envoyé en réparation'); render(); return; }
-    if (ev.target.closest('#q-back')) { if (!await confirmBox('Réparé ?', 'L’équipement revient au magasin. Il faudra un contrôle avant de l’attribuer (vérification après réparation, IV.2-14).', 'Oui, réparé')) return; e.stock = 'store'; e.outOfService = false; e.recheck = { date: todayISO(), why: 'Après réparation', ...eqMe() }; e.moves = [...(e.moves || []), { t: 'store', ...eqMe() }]; await db.put('equipment', e); toast('Remis au magasin · faites le contrôle après réparation'); render(); return; }
+    if (ev.target.closest('#q-back')) { if (!await confirmBox('Réparé ?', 'L’équipement revient au magasin. Il faudra un contrôle avant de l’attribuer.', 'Oui, réparé')) return; e.stock = 'store'; e.outOfService = false; e.recheck = { date: todayISO(), why: 'Après réparation', ...eqMe() }; e.moves = [...(e.moves || []), { t: 'store', ...eqMe() }]; await db.put('equipment', e); toast('Remis au magasin · faites le contrôle après réparation'); render(); return; }
     if (ev.target.closest('#q-scrap') && await confirmBox('Mettre au rebut ?', 'L’équipement ne pourra plus être utilisé ni attribué.', 'Mettre au rebut')) { Object.assign(e, { stock: 'scrap', holder: null, holderName: '', operator: '', due: null, received: null }); e.moves = [...(e.moves || []), { t: 'scrap', ...eqMe() }]; await db.put('equipment', e); toast('Mis au rebut'); render(); return; }
     if (ev.target.closest('#q-dup')) {
       save.flush();
