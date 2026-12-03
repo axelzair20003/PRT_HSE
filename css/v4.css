@@ -1533,3 +1533,9 @@ h1, h2, h3, .section-head { letter-spacing: -0.01em; text-wrap: balance; }
 @media (min-width: 1024px) { .eq-as { max-width: 560px; } }
 .eq-as .seg button { font-size: 13px; padding: 6px 4px; min-height: 36px; white-space: nowrap; }
 .eq-as > span { font-size: 12px; }
+
+/* v4.69 — bandeau « Voir comme » */
+#viewas-bar { position: fixed; z-index: 60; left: 50%; transform: translateX(-50%); bottom: calc(72px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 24px); padding: 8px 14px; border: 0; border-radius: 99px; background: #4B2FA3; color: #fff; font: inherit; font-size: 13px; box-shadow: 0 6px 20px rgba(40, 20, 90, .35); cursor: pointer; white-space: nowrap; }
+#viewas-bar .va-x { opacity: .8; font-weight: 600; padding-left: 8px; border-left: 1px solid rgba(255,255,255,.35); }
+#viewas-bar:active { transform: translateX(-50%) scale(.97); }
+@media (min-width: 1024px) { #viewas-bar { bottom: 20px; } }

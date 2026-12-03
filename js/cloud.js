@@ -22,7 +22,14 @@ export const onStatus = f => { listeners.add(f); return () => listeners.delete(f
 const emit = p => { Object.assign(status, p); listeners.forEach(f => f(status)); };
 
 export const uid = () => session?.user?.id || null;
-export const isAdmin = () => !enabled || profile?.role === 'admin';
+const realAdmin = () => !enabled || profile?.role === 'admin';
+export const isRealAdmin = realAdmin;
+// v4.69 : « Voir comme » — l'admin voit l'app avec les droits d'une fonction (aperçu à l'écran seulement : la synchro et le serveur restent admin)
+let VIEW = null;
+try { VIEW = JSON.parse(localStorage.getItem('viewAs') || 'null'); } catch { VIEW = null; }
+export const viewAs = () => (VIEW && realAdmin() ? VIEW : null);
+export function setViewAs(v) { VIEW = v || null; try { v ? localStorage.setItem('viewAs', JSON.stringify(v)) : localStorage.removeItem('viewAs'); } catch { /* stockage indisponible */ } }
+export const isAdmin = () => !viewAs() && realAdmin();
 export const myName = () => profile?.name || profile?.email || '';
 export const myEmail = () => profile?.email || '';
 
@@ -114,7 +121,7 @@ async function afterLogin() {
   for (const store of ['inspections', 'actions', 'observations', 'incidents', 'permits', 'rams', 'events', 'equipment', 'chemicals', 'metrics', 'articles', 'lifts', 'eqreqs']) {
     for (const r of await db.all(store, { includeDeleted: true })) if (!r.owner) await db.put(store, { ...r, owner: uid() });
   }
-  if (!isAdmin()) { // l'inspecteur reçoit les sous-traitants/plans du serveur
+  if (!realAdmin()) { // l'inspecteur reçoit les sous-traitants/plans du serveur
     for (const store of ADMIN_ONLY) {
       const ids = (await db.outboxAll()).filter(o => o.store === store).map(o => o.seq);
       await db.outboxClear(ids);
@@ -175,7 +182,7 @@ async function push() {
     const seqs = list.map(o => o.seq);
     const rec = await db.get(store, recordId);
     // une entreprise ajoutée par un utilisateur (conducteur) part au serveur ; le reste du paramétrage reste à l'admin
-    if (!rec || (ADMIN_ONLY.includes(store) && !isAdmin() && !(store === 'subs' && rec.owner && rec.owner === uid()))) { done.push(...seqs); continue; }
+    if (!rec || (ADMIN_ONLY.includes(store) && !realAdmin() && !(store === 'subs' && rec.owner && rec.owner === uid()))) { done.push(...seqs); continue; }
     const owner = rec.owner || uid();
     try {
       for (const id of photosOf(store, rec).filter(Boolean)) await uploadBlob(id, blobPath(store, owner, id, rec));
@@ -195,7 +202,7 @@ async function push() {
         data.participants = [...new Set([owner, rec.approver, ...(rec.approvals || []).map(a => a.by), rec.approval?.by, rec.refusal?.by, ...data.editors, ...(rec.participants || [])].filter(Boolean))];
       }
       // action d'un autre (qu'on m'a assignée ou que je dois vérifier) : simple mise à jour, le propriétaire ne change pas
-      const { error } = owner !== uid() && !isAdmin()
+      const { error } = owner !== uid() && !realAdmin()
         ? await sb.from('docs').update({ data, deleted: !!rec.deleted }).eq('id', rec.id)
         : await sb.from('docs').upsert({ id: rec.id, kind: KIND[store], owner, project: store === 'projects' ? rec.id : (rec.projectId || null), data, deleted: !!rec.deleted });
       if (error) throw error;
@@ -241,7 +248,7 @@ async function purgeRemoteBlobs() {
   const paths = await db.getMeta('blobPaths', {});
   for (const id of ids) {
     const p = paths[id] || { bucket: 'photos', path: `${uid()}/${id}` };
-    if (p.bucket === 'shared' && !isAdmin()) continue;
+    if (p.bucket === 'shared' && !realAdmin()) continue;
     await sb.storage.from(p.bucket).remove([p.path]).catch(() => {});
     delete paths[id];
   }
@@ -268,7 +275,7 @@ async function pull() {
       if (row.kind === 'catalog' && row.id === 'catalog-roles') { await db.setMeta('roleTemplates', row.data?.list || []); since = row.updated_at; continue; }
       if (row.kind === 'catalog') { await db.setMeta('catalog', row.data); await db.setMeta('catalogSynced', row.data?.importedAt || ''); since = row.updated_at; continue; }
       if (row.kind === 'summary') {
-        if (!isAdmin() && row.owner !== uid()) { team[row.data.id] = { ...row.data, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at }; }
+        if (!realAdmin() && row.owner !== uid()) { team[row.data.id] = { ...row.data, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at }; }
         since = row.updated_at; continue;
       }
       const store = STORE[row.kind];
@@ -384,8 +391,9 @@ export const PERMS = {
 };
 /** v4.49 : niveau d'accès d'un module — 'false' aucun · 'view' voir tout (lecture) · 'true' créer (voit les siens) · 'all' créer + voir tout */
 export const level = p => {
-  if (!enabled || isAdmin()) return 'all';
-  const v = profile?.perms?.[p];
+  const V = viewAs();
+  if (!V && (!enabled || isAdmin())) return 'all';
+  const v = (V ? V.perms : profile?.perms)?.[p];
   return v === false ? 'false' : v === 'view' ? 'view' : v === 'all' ? 'all' : 'true';
 };
 export const canEdit = p => ['true', 'all'].includes(level(p));
@@ -404,11 +412,11 @@ export const JOB_PERMS = {
 /** droits à activer explicitement (décochés par défaut) */
 export const OPT_IN = ['team', 'teamActions', 'store', 'eqEhs'];
 /** v4.62 : rôle accordé explicitement (magasinier, validation EHS des équipements) — l'admin les a tous */
-export const hasPerm = p => !enabled || isAdmin() || profile?.perms?.[p] === true;
+export const hasPerm = p => viewAs() ? viewAs().perms?.[p] === true : !enabled || isAdmin() || profile?.perms?.[p] === true;
 /** Droit accordé ? (mode local ou admin : tout est permis) */
-export const can = p => OPT_IN.includes(p) ? enabled && !isAdmin() && profile?.perms?.[p] === true : level(p) !== 'false';
+export const can = p => OPT_IN.includes(p) ? (viewAs() ? viewAs().perms?.[p] === true : enabled && !isAdmin() && profile?.perms?.[p] === true) : level(p) !== 'false';
 /** Projet accessible ? (null = tous les projets) */
-export const canProject = id => !enabled || isAdmin() || !Array.isArray(profile?.projects) || profile.projects.includes(id);
+export const canProject = id => !enabled || realAdmin() || !Array.isArray(profile?.projects) || profile.projects.includes(id);
 
 // ---------- notifications sur ce téléphone (Web Push) ----------
 export const VAPID_PUBLIC = 'BNckti1XCKA7PaQQ0uhzfUfxhlKgIlZe9MWstymiru4OAbfSBYMlIZg_XX3xRB5Yo--k-JhsSvFE_I7hGZS__U4';

@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.68.1';
+export const APP_VERSION = '4.69.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -355,6 +355,26 @@ let DIR = {}; // annuaire des personnes actives (cache local, rechargé à chaqu
 async function loadDir() { DIR = teamOn() ? await cloud.directory().catch(() => ({})) : {}; return DIR; }
 const personFull = (id, fb = '') => !id ? fb : (DIR[id]?.name || (id === cloud.uid() ? cloud.myName() : '') || fb || 'Personne inconnue');
 const personName = id => !id ? '' : id === cloud.uid() ? 'moi' : personFull(id);
+// ---------- v4.69 : « Voir comme » (admin) ----------
+const VIEW_ROLES = [['site', 'Conducteur', {}], ['site', 'Magasinier', { store: true }], ['hse', 'HSE (advisor, inspecteur)', {}], ['hsem', 'HSE Manager', {}], ['cm', 'Construction Manager', {}], ['pm', 'Project Manager', {}], ['client_hse', 'HSE Manager client', {}], ['sub', 'Sous-traitant', {}]];
+function viewAsSheet() {
+  const cur = cloud.viewAs();
+  openSheet(`<h3>Voir l’app comme…</h3><p class="muted small" style="margin-top:0">Aperçu de ce que voit une personne selon sa fonction. Vos vrais droits et vos données ne changent pas.</p>
+    <div class="eq-list">${[['', 'Moi (admin)']].concat(VIEW_ROLES.map((r, i) => [String(i), r[1]])).map(([k, l]) => `<button type="button" class="eq-item ${(k === '' && !cur) || (cur && cur.k === k) ? 'on' : ''}" data-va="${k}"><span class="eq-box">${(k === '' && !cur) || (cur && cur.k === k) ? ic('check', 14) : ''}</span><span>${esc(l)}</span></button>`).join('')}</div>
+    <div style="display:grid;gap:10px;margin-top:12px"><button class="btn block" data-close>Fermer</button></div>`, (el, close) => {
+    el.addEventListener('click', e => { const b = e.target.closest('[data-va]'); if (!b) return; const k = b.dataset.va;
+      if (k === '') cloud.setViewAs(null); else { const [job, label, extra] = VIEW_ROLES[+k]; cloud.setViewAs({ k, job, label, perms: { ...cloud.JOB_PERMS[job], ...extra } }); }
+      close(); if (k === '') toast('Retour à votre vue'); render(); });
+  });
+}
+function viewAsBar() {
+  let bar = document.getElementById('viewas-bar'); const V = cloud.viewAs();
+  if (!V) { bar?.remove(); document.body.classList.remove('has-viewas'); return; }
+  if (!bar) { bar = document.createElement('button'); bar.type = 'button'; bar.id = 'viewas-bar'; bar.onclick = viewAsSheet; document.body.appendChild(bar); }
+  document.body.classList.add('has-viewas');
+  bar.innerHTML = `${ic('eye', 16)}<span>Aperçu : <b>${esc(V.label)}</b></span><span class="va-x">Changer · revenir</span>`;
+}
+document.addEventListener('click', e => { if (e.target.closest('#set-viewas')) { e.preventDefault(); viewAsSheet(); } });
 const jobLabel = p => [cloud.JOBS[p?.job] || '', p?.company || ''].filter(Boolean).join(' · ');
 // ---------- hiérarchie d'approbation : niveau de la fonction (réglable par projet) + supérieur direct (N+1) ----------
 const DEFAULT_LEVELS = { sub: 1, other: 1, site: 2, hse: 3, cm: 3, pm: 4, hsem: 5, client_cm: 6, client_hse: 7 };
@@ -629,7 +649,7 @@ const MODULES = [
 const modReady = m => !!(m.href || m.run) && (!m.perm || cloud.can(m.perm));
 function registerGrid() {
   return `<div class="section-head"><span>Que voulez-vous enregistrer ?</span></div>
-    <div class="reg-grid">${MODULES.filter(m => !cloud.enabled || modReady(m)).map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
+    <div class="reg-grid">${MODULES.filter(m => (!cloud.enabled && !cloud.viewAs()) || modReady(m)).map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
       <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-ic2">${ic(MOD_IC[m.k] || 'file', 22)}</span><span class="reg-txt"><span class="reg-l">${esc(m.label)}</span>${m.hint ? `<span class="reg-h">${esc(m.hint)}</span>` : ''}</span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}
       ${!cloud.enabled || cloud.isAdmin() || cloud.canEdit('audit') ? `<a class="reg-tile reg-extra" href="#/metrics"><span class="reg-ic2">${ic('chart', 22)}</span><span class="reg-txt"><span class="reg-l">Metrics HSE</span><span class="reg-h">Heures du mois</span></span></a>` : ''}
       <a class="reg-tile reg-extra" href="#/kb"><span class="reg-ic2">${ic('file', 22)}</span><span class="reg-txt"><span class="reg-l">Knowledge base</span><span class="reg-h">Consignes à lire</span></span></a></div>
@@ -4468,7 +4488,7 @@ async function vEquip(id) {
   if (!e || e.deleted) return vNotFound();
   if (e.bulk) { location.replace('#/stock/' + e.id); return; }
   eqNorm(e); await loadDir();
-  if (!eqMgr() && (eqAs() === 'cond' || !isMine(e))) return vEquipLite(e);
+  if (!eqMgr() && (cloud.viewAs() || !isMine(e))) return vEquipLite(e);
   const { subList, plans, planList } = await maps();
   const st = EQ_ST[eqState(e)], plan = plans[e.planId] || planList[0] || null, P = eqP(e);
   const ehs = eqIsEhs(), store = eqIsStore(), edit = cloud.canEdit('registers');
@@ -4775,7 +4795,7 @@ async function vEquipList() {
           <td>${eqNext(e) ? dateFR(eqNext(e)) : '—'}</td><td>${esc(eqStocked(e) ? eqStockFR(e) : '—')}${act(e) ? `<div style="margin-top:6px">${act(e)}</div>` : ''}</td><td>${esc(subs[e.subId]?.name || 'JDN-Besix')}</tr>`; }).join('')}</tbody></table></div>` : ''}${!mgr && cloud.canEdit('registers') ? `<div class="card eq-ask"><b>Vous ne trouvez pas ce qu’il vous faut ?</b><span class="muted small">Le magasinier vous répond et vous attribue le matériel.</span><button type="button" class="btn primary block" id="q-ask2">${ic('send', 18)} Faire une demande de matériel</button></div>` : ''}`;
     view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = x => { if (!x.target.closest('a, button')) location.hash = r.dataset.href; });
   };
-  view.innerHTML = `${eqAsBar()}<div class="eq-top">${mgr ? `<button class="btn primary big mod-new eq-cta" id="q-new">${ic('plus')}<span>Enregistrer un équipement<small>Nouveau matériel arrivé sur le chantier · il passe par les 3 feux verts</small></span></button>`
+  view.innerHTML = `<div class="eq-top">${mgr ? `<button class="btn primary big mod-new eq-cta" id="q-new">${ic('plus')}<span>Enregistrer un équipement<small>Nouveau matériel arrivé sur le chantier · il passe par les 3 feux verts</small></span></button>`
       : '<p class="eq-intro">Choisissez dans la liste le matériel « Utilisable · Au magasin » et touchez « Demander ». Si vous ne trouvez pas, faites une demande en bas de la liste.</p>'}
     <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>${mgr ? 'Demandes' : 'Mes demandes'}</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div></div>
     <div class="inc-tabs eq-tabs">${[['list', 'Équipements'], ['people', 'Par conducteur'], ...(bulkL.length ? [['stock', 'Stock']] : [])].map(([k, l]) => `<button type="button" class="${eqF.view === k ? 'on' : ''}" data-qv="${k}">${l}${k === 'people' && all.some(eqLate) ? ' <span class="eq-n">' + all.filter(eqLate).length + '</span>' : k === 'stock' && bulkL.some(stLow) ? ' <span class="eq-n">' + bulkL.filter(stLow).length + '</span>' : ''}</button>`).join('')}</div>
@@ -4804,13 +4824,9 @@ async function vEquipList() {
 }
 
 /** v4.68 : vue du conducteur — demander du matériel, voir le sien (sans gestion) */
-// « Voir comme » (admin seulement) : aperçu de l'écran du magasinier ou du conducteur — les droits réels ne changent pas
-const eqAs = () => { try { return (!cloud.enabled || cloud.isAdmin()) ? localStorage.getItem('eqAs') || '' : ''; } catch { return ''; } };
-function eqIsStore() { const a = eqAs(); return a === 'cond' ? false : a === 'store' ? true : cloud.hasPerm('store'); }
-function eqIsEhs() { const a = eqAs(); return a ? false : cloud.hasPerm('eqEhs'); }
+function eqIsStore() { return cloud.hasPerm('store'); }
+function eqIsEhs() { return cloud.hasPerm('eqEhs'); }
 const eqMgr = () => eqIsStore() || eqIsEhs();
-const eqAsBar = () => (!cloud.enabled || cloud.isAdmin()) ? `<div class="eq-as"><span>Voir comme</span><div class="seg" id="eq-as">${[['', 'Admin'], ['store', 'Magasinier'], ['cond', 'Conducteur']].map(([k, l]) => `<button type="button" data-as="${k}" class="${eqAs() === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : '';
-document.addEventListener('click', e => { const b = e.target.closest('#eq-as [data-as]'); if (!b) return; try { b.dataset.as ? localStorage.setItem('eqAs', b.dataset.as) : localStorage.removeItem('eqAs'); } catch { /* stockage indisponible */ } render(); });
 const askF = { q: '' };
 async function vEquipAsk() {
   setTop({ title: 'Matériel', sub: PROJECT?.name || '' });
@@ -4831,7 +4847,7 @@ async function vEquipAsk() {
         <div class="card eqb-c">${F.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:#2E7D32"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc(info(e))}</small></span></a>${!canAsk ? '' : asked.has(e.id) ? '<span class="eqr-tag">Demandé</span>' : `<button type="button" class="btn small primary" data-ask="${e.id}">Demander</button>`}</div>`).join('') || `<p class="muted small" style="margin:10px 0">${q ? 'Rien ne correspond à votre recherche.' : 'Rien de disponible pour le moment.'}</p>`}</div></section>
       ${canAsk ? `<div class="card eq-ask"><b>Vous ne trouvez pas ce qu’il vous faut ?</b><span class="muted small">Décrivez votre besoin : le magasinier vous répond et vous attribue le matériel.</span><button type="button" class="btn primary block" id="ak-free">${ic('send', 18)} Faire une demande de matériel</button></div>` : ''}`;
   };
-  view.innerHTML = `${eqAsBar()}<p class="eq-intro">Trouvez le matériel et touchez <b>Demander</b> : le magasinier vous l’attribue.</p>
+  view.innerHTML = `<p class="eq-intro">Trouvez le matériel et touchez <b>Demander</b> : le magasinier vous l’attribue.</p>
     <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>Mes demandes</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div>
     <input class="in" type="search" id="ak-q" placeholder="Rechercher : nacelle, élingue, Manitou…" value="${esc(askF.q)}" autocomplete="off" style="margin-bottom:12px">
     <div id="ak-body"></div>`;
@@ -5214,7 +5230,7 @@ async function vMenu() {
     equipment: eqs.map(eqNorm).filter(e => eqState(e) === 'overdue').length, hazard: chems.length, subs: null };
   const CL = { observation: 'observations', inspection: 'audits', incident: 'ouverts', action: 'ouvertes', communication: 'événements', permit: 'en cours', rams: 'approuvées', equipment: 'en retard', hazard: 'produits' };
   const row = (href, icon, c, l, s) => `<a class="menu-row" href="${href}"><span class="ib-dot" style="--c:${c}">${ic(icon, 18)}</span><span class="grow"><b>${esc(l)}</b>${s ? `<small>${esc(s)}</small>` : ''}</span>${ic('chevron', 18)}</a>`;
-  const mods = MODULES.filter(m => m.href).map(m => row(m.href, m.icon, m.c, m.k === 'inspection' ? 'Audits PRT' : m.label, C[m.k] === null || C[m.k] === undefined ? '' : `${C[m.k]} ${CL[m.k]}`));
+  const mods = MODULES.filter(m => m.href && modReady(m)).map(m => row(m.href, m.icon, m.c, m.k === 'inspection' ? 'Audits PRT' : m.label, C[m.k] === null || C[m.k] === undefined ? '' : `${C[m.k]} ${CL[m.k]}`));
   view.innerHTML = `${await kpiStrip(month, avgPct, acts.filter(isLate).length, acts.filter(a => a.status !== 'Closed').length)}
     <div class="section-head"><span>Registres</span></div><div class="card menu-list">${mods.join('')}</div>
     <div class="section-head"><span>Chantier</span></div><div class="card menu-list">
@@ -6347,6 +6363,7 @@ async function vSettings() {
       <a href="#/projects">${ic('map')}<span class="grow"><b>Projets et plans</b><small>${esc(PROJECT?.name || '')} · changer, créer, archiver</small></span>${ic('chevron')}</a>
       <a href="#/companies">${ic('building')}<span class="grow"><b>Annuaire des entreprises</b><small>Sous-traitants et prestataires</small></span>${ic('chevron')}</a>
       ${cloud.enabled ? `<a href="#/team">${ic('list')}<span class="grow"><b>Équipe et accès</b><small>Invitations, droits, projets autorisés</small></span>${ic('chevron')}</a>` : ''}
+      <a href="#" id="set-viewas">${ic('eye')}<span class="grow"><b>Voir l’app comme…</b><small>Conducteur, magasinier, HSE, sous-traitant : aperçu de leur écran</small></span>${ic('chevron')}</a>
     </div>` : ''}
     <div class="section-head"><span>Aide</span></div>
     <div class="menu-list set-list">
@@ -7322,7 +7339,7 @@ async function render() {
   cleanups.forEach(f => { try { f(); } catch { /* ignore */ } }); cleanups = [];
   document.querySelectorAll('.sheet-bg, .kghost, .pviewer, .annot').forEach(s => s.remove());
   if (PROJECT) await loadProject(); // projet actif relu à chaque écran (entreprises cochées, nom, plans…)
-  await applyBrand(); drawSideFoot(); await loadDir();
+  await applyBrand(); drawSideFoot(); viewAsBar(); await loadDir();
   // nouveau nœud pour supprimer les écouteurs de l'écran précédent
   const fresh = view.cloneNode(false); view.replaceWith(fresh); view = fresh;
   fresh.className = ''; // chaque écran repart d'une mise en page neutre (sinon le mode « plan » restait actif)
