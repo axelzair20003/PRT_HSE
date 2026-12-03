@@ -431,6 +431,7 @@ export async function pushEnable() {
   const j = sub.toJSON();
   const { error } = await sb.from('push_subs').upsert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent.slice(0, 120) }, { onConflict: 'endpoint' });
   if (error) throw error;
+  await syncPushLang(document.documentElement.lang || 'fr');
 }
 export async function pushDisable() {
   const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
@@ -454,6 +455,14 @@ export async function pushPrefs() {
   const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (!sub) return null;
   const { data } = await sb.from('push_subs').select('prefs').eq('endpoint', sub.endpoint).maybeSingle();
   return data?.prefs || {};
+}
+/** v4.60 : langue des notifications = langue de l'app sur ce téléphone */
+export async function syncPushLang(l) {
+  try {
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (!sub || !sb) return;
+    const { data } = await sb.from('push_subs').select('prefs').eq('endpoint', sub.endpoint).maybeSingle();
+    if (data && (data.prefs?.lang || 'fr') !== l) await sb.from('push_subs').update({ prefs: { ...(data.prefs || {}), lang: l } }).eq('endpoint', sub.endpoint);
+  } catch { /* hors ligne : on réessaiera au prochain démarrage */ }
 }
 export async function setPushPrefs(prefs) {
   const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (!sub) return;

@@ -1,5 +1,6 @@
 // PRT HSE — application principale (routeur + écrans)
 import { THEMES } from './prt-data.js';
+import { initI18n, t, locale, lang, LANGS, langPref, setLangPref } from './i18n.js';
 import { NA, SCALE, RATINGS, rating, themeScore, overallScore, criterionOfRef, themeOfRef, fmtPct } from './calc.js';
 import * as db from './db.js';
 import { createPlanViewer, centroid, bbox } from './plan.js';
@@ -13,14 +14,14 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.59.1';
+export const APP_VERSION = '4.60.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let view = $('#view');
 const todayISO = (offset = 0) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.toLocaleDateString('sv-SE'); };
-const dateFR = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-BE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+const dateFR = d => d ? new Date(d + 'T12:00:00').toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
 const isLate = a => a.status !== 'Closed' && a.dueDate && a.dueDate < todayISO();
 const clamp01 = v => Math.min(1, Math.max(0, v));
 const pendingSaves = new Set();
@@ -635,7 +636,7 @@ function guideSheet() {
     ['grid', '#6A1B9A', 'Suivi', 'Toutes les listes : retrouver, filtrer et exporter ce qui a été enregistré.'],
   ];
   openSheet(`<h3>Bienvenue dans ${esc(BRAND.name)}</h3><p class="muted" style="margin-top:-4px">4 onglets en bas de l’écran, c’est tout :</p>
-    <div class="guide">${steps.map(([icn, c, t, d]) => `<div class="guide-row"><span class="help-ic" style="--mc:${c}">${ic(icn, 22)}</span><span><b>${t}</b><small>${d}</small></span></div>`).join('')}</div>
+    <div class="guide">${steps.map(([icn, c, t, d]) => `<div class="guide-row"><span class="help-ic" style="--mc:${c}">${ic(icn, 22)}</span><span><b data-i18n-ctx="tab">${t}</b><small>${d}</small></span></div>`).join('')}</div>
     <p class="muted small" style="margin:10px 2px">Une question ? Le bouton ${ic('lifebuoy', 14)} en haut de l’accueil écrit directement au responsable HSE.</p>
     <button class="btn primary block" data-close>J’ai compris</button>`, () => {});
   try { localStorage.setItem('guideSeen', '1'); } catch { /* stockage indisponible */ }
@@ -841,7 +842,7 @@ async function vHome() {
   setTop({ title: PROJECT?.name || 'Audit HSE', sub: PROJECT?.site || 'Changer de projet', onTitle: projectSheet, actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }] });
   const [{ subs, subList }, insps, acts, incsH, permsH] = await Promise.all([maps(), pAll('inspections'), pAll('actions'), pAll('incidents'), pAll('permits')]);
   const late = acts.filter(isLate).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  const today = new Date().toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' });
+  const today = new Date().toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
   // bandeau de tête (écran large) : projet, photo du chantier, chiffres clés
   const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const month = insps.filter(i => i.date >= since);
@@ -2292,7 +2293,7 @@ function flowButtons(a) {
     <button class="btn primary" data-go="finish">${ic('check', 18)} ${check ? 'Terminé' : 'Clôturer'}</button></div>
     ${check ? `<p class="muted small flow-hint">${a.verifier ? `${esc(personFull(a.verifier))} recevra l’action pour la vérifier.` : 'Pas encore de vérificateur : l’administrateur HSE la vérifiera.'}</p>` : ''}`;
 }
-const dtFR = iso => { try { return new Date(iso).toLocaleString('fr-BE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' ·'); } catch { return ''; } };
+const dtFR = iso => { try { return new Date(iso).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' ·'); } catch { return ''; } };
 function historyHTML(a) {
   const rows = (a.history || []).map(h => {
     const by = h.by ? personFull(h.by) : '';
@@ -3938,7 +3939,7 @@ const metHours = m => MET_CATS.reduce((s, [k]) => s + (+m.hours?.[k]?.h || 0), 0
 const metPeople = m => MET_CATS.reduce((s, [k]) => s + (+m.hours?.[k]?.n || 0), 0);
 const metLabel = m => `${MONTHS[(+m.month || 1) - 1]} ${m.year || ''}`;
 const metRef = m => 'HSM-' + String(m.id || '').replace(/[^a-z0-9]/gi, '').slice(-6).toUpperCase();
-const nf = n => (+n || 0).toLocaleString('fr-BE');
+const nf = n => (+n || 0).toLocaleString(locale());
 const canValidate = m => teamOn() && m.status === 'submitted' && m.owner !== cloud.uid() && (m.validator ? m.validator === cloud.uid() || cloud.isAdmin() : cloud.isAdmin());
 async function newMetric() {
   const all = await pAll('metrics');
@@ -5672,6 +5673,7 @@ async function vSettings() {
       ${cloud.enabled ? '' : `<label class="f" style="margin-top:0">Inspecteur par défaut</label><input class="in" data-s="inspector" list="hse-list" value="${esc(st.inspector)}" autocomplete="off">`}
       <label class="row check-line perm-row" style="margin-top:12px"><span class="grow"><b>Joindre les photos aux actions envoyées</b><small>« Envoyer à l’entreprise » : décochez si le client interdit de diffuser les photos du site</small></span>
         <input type="checkbox" class="switch" id="share-ph" ${st.sharePhotos === false ? '' : 'checked'}></label>
+      <label class="f">Langue</label><select class="in" id="ui-lang" data-noi18n>${LANGS.map(([v, l]) => `<option value="${v}" ${langPref() === v ? 'selected' : ''}>${v === 'auto' ? { fr: 'Automatique (langue du téléphone)', en: 'Automatic (phone language)', nl: 'Automatisch (taal van de telefoon)' }[lang()] : l}</option>`).join('')}</select>
       <label class="f">Affichage</label><div class="seg" id="theme">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([v, l]) => `<button data-val="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}" aria-pressed="${(st.theme || 'auto') === v}">${l}</button>`).join('')}</div>
     </div>
     ${cloud.isAdmin() ? `<div class="section-head"><span>Apparence de l’app</span></div>
@@ -5727,6 +5729,7 @@ async function vSettings() {
   onCleanup(() => save.flush());
   view.addEventListener('input', e => { const k = e.target.dataset.s; if (k) { st[k] = e.target.value; save(); } });
   $('#share-ph').onchange = e => { st.sharePhotos = e.target.checked; save.flush(); toast(e.target.checked ? 'Les photos seront jointes' : 'Seul le texte sera envoyé'); };
+  $('#ui-lang').onchange = e => { setLangPref(e.target.value); location.reload(); };
   $('#theme').onclick = e => { const b = e.target.closest('[data-val]'); if (!b) return; st.theme = b.dataset.val; save.flush(); applyTheme(st.theme); render(); };
   $('#scale').onclick = showScale;
   $('#reset').onclick = async () => {
@@ -6119,7 +6122,7 @@ async function vStats() {
   const [allIncs, allObs] = await Promise.all([db.all('incidents'), db.all('observations')]);
   const incs = allIncs.filter(i => scope(i) && !i.deleted && i.stage !== 'draft'), obsA = allObs.filter(o => scope(o) && !o.deleted);
   const nMonths = statsF.period && statsF.period <= 90 ? 6 : 12, mNow = new Date();
-  const months = [...Array(nMonths)].map((_, k) => { const d = new Date(mNow.getFullYear(), mNow.getMonth() - (nMonths - 1 - k), 1); return { key: d.toISOString().slice(0, 7), l: d.toLocaleDateString('fr-BE', { month: 'short' }).replace('.', '') }; });
+  const months = [...Array(nMonths)].map((_, k) => { const d = new Date(mNow.getFullYear(), mNow.getMonth() - (nMonths - 1 - k), 1); return { key: d.toISOString().slice(0, 7), l: d.toLocaleDateString(locale(), { month: 'short' }).replace('.', '') }; });
   const inM = (l, f) => months.map(m => l.filter(x => (f(x) || '').slice(0, 7) === m.key).length);
   const trend = { inc: inM(incs, i => i.date), bad: inM(obsA.filter(o => o.type !== 'good'), o => o.date), good: inM(obsA.filter(o => o.type === 'good'), o => o.date) };
   const incP = incs.filter(i => (i.date || '') >= since), obsP = obsA.filter(o => (o.date || '') >= since);
@@ -6579,6 +6582,7 @@ function hideBoot() { requestAnimationFrame(() => { const bt = document.getEleme
 setTimeout(hideBoot, 5000);
 (async function boot() {
   navigator.storage?.persist?.().catch(() => {}); // demande au navigateur de ne pas effacer les audits
+  await initI18n(); // langue : téléphone ou choix dans Réglages
   applyTheme((await getSettings()).theme);
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', async () => applyTheme((await getSettings()).theme));
   if ('serviceWorker' in navigator) watchUpdates();
@@ -6587,6 +6591,7 @@ setTimeout(hideBoot, 5000);
   await applyBrand().catch(() => {});
   if (cloud.enabled && !cloud.session) { hideBoot(); return showLogin(); }
   await startApp();
+  if (cloud.enabled && 'Notification' in window && Notification.permission === 'granted') setTimeout(() => cloud.syncPushLang(lang()), 4000);
 })();
 
 /** Mise à jour automatique : la nouvelle version se télécharge en arrière-plan et s'installe toute seule
@@ -6650,7 +6655,7 @@ async function startApp() {
       ta.insertAdjacentElement('afterend', b); ta.parentElement.classList.add('has-mic');
       b.addEventListener('click', () => {
         if (cur === b) { stop(); return; }
-        stop(); rec = new SR(); rec.lang = 'fr-BE'; rec.interimResults = false; rec.continuous = true; cur = b; b.classList.add('on'); b.setAttribute('aria-label', 'Arrêter la dictée');
+        stop(); rec = new SR(); rec.lang = locale(); rec.interimResults = false; rec.continuous = true; cur = b; b.classList.add('on'); b.setAttribute('aria-label', 'Arrêter la dictée');
         rec.onresult = e => { const t = [...e.results].slice(e.resultIndex).filter(r => r.isFinal).map(r => r[0].transcript).join(' ').trim(); if (!t) return;
           ta.value = (ta.value ? ta.value.replace(/\s*$/, ' ') : '') + t.charAt(0).toUpperCase() + t.slice(1); ta.dispatchEvent(new Event('input', { bubbles: true })); ta.dispatchEvent(new Event('change', { bubbles: true })); };
         rec.onerror = e => { if (e.error === 'not-allowed') toast('Autorisez le micro dans les réglages du téléphone'); else if (e.error !== 'aborted' && e.error !== 'no-speech') toast('Dictée interrompue'); };

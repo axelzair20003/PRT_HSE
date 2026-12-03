@@ -12,7 +12,7 @@ async function cfg() {
 }
 
 // cat = catégorie que chacun peut couper dans Réglages → Notifications (inc, perm, act, met, late, eq, doc, ev, cert)
-type Msg = { to: string[]; title: string; body: string; url: string; cat: string };
+type Msg = { to: string[]; title: string; body: string; url: string; cat: string; i18n?: Record<string, { title: string; body: string }> };
 
 async function admins(project: string): Promise<string[]> {
   const { data } = await sb.from('profiles').select('id, role, active, projects').eq('active', true).eq('role', 'admin');
@@ -51,9 +51,14 @@ async function rules(e: any): Promise<Msg[]> {
     if (added.length && (n.date || '') >= new Date().toISOString().slice(0, 10)) out.push({ to: added, title: 'Invitation', body: '', url: `#/event/${e.id}`, cat: 'ev' });
   }
   // choix du 02/12 : textes neutres (les notifications passent par Apple / Google et s'affichent sur l'écran verrouillé) — le détail est dans l'app
-  const NEUTRE: Record<string, string> = { inc: 'Un incident vous attend dans l’app', perm: 'Un permis ou une RAMS vous attend dans l’app', act: 'Une action vous attend dans l’app', met: 'Des metrics vous attendent dans l’app', ev: 'Vous êtes invité à une formation ou une réunion' };
+  const NEUTRE: Record<string, Record<string, string>> = {
+    fr: { _t: 'Nouvel élément à traiter', _d: 'Touchez pour ouvrir l’app', inc: 'Un incident vous attend dans l’app', perm: 'Un permis ou une RAMS vous attend dans l’app', act: 'Une action vous attend dans l’app', met: 'Des metrics vous attendent dans l’app', ev: 'Vous êtes invité à une formation ou une réunion' },
+    en: { _t: 'New item to handle', _d: 'Tap to open the app', inc: 'An incident is waiting for you in the app', perm: 'A permit or RAMS is waiting for you in the app', act: 'An action is waiting for you in the app', met: 'Metrics are waiting for you in the app', ev: 'You are invited to a training or a meeting' },
+    nl: { _t: 'Nieuw element te behandelen', _d: 'Tik om de app te openen', inc: 'Er wacht een incident op u in de app', perm: 'Er wacht een vergunning of RAMS op u in de app', act: 'Er wacht een actie op u in de app', met: 'Er wachten metrics op u in de app', ev: 'U bent uitgenodigd voor een opleiding of vergadering' },
+  };
+  const loc = (l: string, cat: string) => ({ title: NEUTRE[l]._t, body: NEUTRE[l][cat] || NEUTRE[l]._d });
   // on ne se notifie jamais soi-même
-  return out.map(m => ({ ...m, title: 'Nouvel élément à traiter', body: NEUTRE[m.cat] || 'Touchez pour ouvrir l’app', to: [...new Set(m.to.filter((u: string) => u && u !== e.by))] })).filter(m => m.to.length);
+  return out.map(m => ({ ...m, ...loc('fr', m.cat), i18n: { en: loc('en', m.cat), nl: loc('nl', m.cat) }, to: [...new Set(m.to.filter((u: string) => u && u !== e.by))] })).filter(m => m.to.length);
 }
 
 /** rappel du matin : à chaque personne, le nombre de ses actions en retard */
@@ -66,7 +71,8 @@ async function daily(): Promise<Msg[]> {
     if (a.status === 'Closed' || !a.dueDate || a.dueDate >= today) continue;
     const who = a.assignee || d.owner; if (who) per[who] = (per[who] || 0) + 1;
   }
-  const out: Msg[] = Object.entries(per).map(([u, n]) => ({ to: [u], title: n > 1 ? `${n} actions en retard` : '1 action en retard', body: 'Touchez pour voir vos actions en retard', url: '#/actions', cat: 'late' }));
+  const out: Msg[] = Object.entries(per).map(([u, n]) => ({ to: [u], title: n > 1 ? `${n} actions en retard` : '1 action en retard', body: 'Touchez pour voir vos actions en retard', url: '#/actions', cat: 'late',
+    i18n: { en: { title: n > 1 ? `${n} overdue actions` : '1 overdue action', body: 'Tap to see your overdue actions' }, nl: { title: n > 1 ? `${n} achterstallige acties` : '1 achterstallige actie', body: 'Tik om uw achterstallige acties te zien' } } }));
   // contrôles d'équipement : prévenir les admins du chantier le jour J et 7 jours avant (le lundi : rappel des contrôles en retard)
   const in7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10), monday = new Date().getUTCDay() === 1;
   const { data: eqs } = await sb.from('docs').select('project, data').eq('kind', 'equipment').eq('deleted', false);
@@ -81,7 +87,10 @@ async function daily(): Promise<Msg[]> {
     const parts = [c.now ? `${c.now} aujourd’hui` : '', c.soon ? `${c.soon} dans 7 jours` : '', monday && c.late ? `${c.late} en retard` : ''].filter(Boolean);
     if (!parts.length) continue;
     const to = await admins(project); if (!to.length) continue;
-    out.push({ to, title: 'Contrôles d’équipement', body: parts.join(' · ') + ' — touchez pour voir la liste', url: '#/equipment', cat: 'eq' });
+    const pe = [c.now ? `${c.now} today` : '', c.soon ? `${c.soon} in 7 days` : '', monday && c.late ? `${c.late} overdue` : ''].filter(Boolean);
+    const pn = [c.now ? `${c.now} vandaag` : '', c.soon ? `${c.soon} over 7 dagen` : '', monday && c.late ? `${c.late} achterstallig` : ''].filter(Boolean);
+    out.push({ to, title: 'Contrôles d’équipement', body: parts.join(' · ') + ' — touchez pour voir la liste', url: '#/equipment', cat: 'eq',
+      i18n: { en: { title: 'Equipment checks', body: pe.join(' · ') + ' — tap to see the list' }, nl: { title: 'Controles van uitrusting', body: pn.join(' · ') + ' — tik om de lijst te zien' } } });
   }
   // documents d'entreprise (assurances, VCA…) et certificats du personnel : prévenir les admins 30 jours avant, 7 jours avant et le jour de l'expiration
   const in30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
@@ -98,10 +107,12 @@ async function daily(): Promise<Msg[]> {
   const mine: Record<string, string[]> = {};
   for (const list of Object.values(staffBy)) for (const w of list) if (w?.uid) for (const c of w.certs || []) if (c.expiry && [today, in7, in30].includes(c.expiry))
     (mine[w.uid] ||= []).push(`${String(c.type).split(' (')[0]} ${c.expiry === today ? 'expire aujourd’hui' : c.expiry === in7 ? 'expire dans 7 jours' : 'expire dans 30 jours'}`);
-  for (const [u, l] of Object.entries(mine)) out.push({ to: [u], title: l.length > 1 ? 'Vos certificats arrivent à échéance' : 'Votre certificat arrive à échéance', body: l.slice(0, 3).join(' · ') + ' — pensez à le renouveler avec votre responsable', url: '#/', cat: 'cert' });
+  for (const [u, l] of Object.entries(mine)) out.push({ to: [u], title: l.length > 1 ? 'Vos certificats arrivent à échéance' : 'Votre certificat arrive à échéance', body: l.slice(0, 3).join(' · ') + ' — pensez à le renouveler avec votre responsable', url: '#/', cat: 'cert',
+    i18n: { en: { title: l.length > 1 ? 'Your certificates are expiring' : 'Your certificate is expiring', body: 'Tap to open the app — renew it with your manager' }, nl: { title: l.length > 1 ? 'Uw certificaten vervallen binnenkort' : 'Uw certificaat vervalt binnenkort', body: 'Tik om de app te openen — vernieuw het met uw leidinggevende' } } });
   for (const [project, l] of Object.entries(docP)) {
     const to = await admins(project); if (!to.length) continue;
-    out.push({ to, title: l.length > 1 ? `${l.length} documents d’entreprise à renouveler` : 'Document d’entreprise à renouveler', body: l.slice(0, 3).join(' · ') + (l.length > 3 ? '…' : ''), url: '#/todo', cat: 'doc' });
+    out.push({ to, title: l.length > 1 ? `${l.length} documents d’entreprise à renouveler` : 'Document d’entreprise à renouveler', body: l.slice(0, 3).join(' · ') + (l.length > 3 ? '…' : ''), url: '#/todo', cat: 'doc',
+      i18n: { en: { title: l.length > 1 ? `${l.length} company documents to renew` : 'Company document to renew', body: 'Tap to see the list in the app' }, nl: { title: l.length > 1 ? `${l.length} bedrijfsdocumenten te vernieuwen` : 'Bedrijfsdocument te vernieuwen', body: 'Tik om de lijst in de app te zien' } } });
   }
   return out;
 }
@@ -116,7 +127,8 @@ Deno.serve(async req => {
     const subs = (all || []).filter((s: any) => s.prefs?.[m.cat] !== false); // catégorie coupée par la personne sur ce téléphone
     for (const s of subs) {
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: m.title, body: m.body, url: m.url, tag: e.op === 'daily' ? ({ eq: 'controles', doc: 'documents', cert: 'certificats' } as Record<string, string>)[m.cat] || 'retard' : `${e.kind}-${e.id}` }), { TTL: 86400 });
+        const L = m.i18n?.[s.prefs?.lang] || m; // langue choisie dans l'app sur ce téléphone
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: L.title, body: L.body, url: m.url, tag: e.op === 'daily' ? ({ eq: 'controles', doc: 'documents', cert: 'certificats' } as Record<string, string>)[m.cat] || 'retard' : `${e.kind}-${e.id}` }), { TTL: 86400 });
         sent++;
       } catch (err: any) { if ([404, 410].includes(err?.statusCode)) await sb.from('push_subs').delete().eq('id', s.id); }
     }

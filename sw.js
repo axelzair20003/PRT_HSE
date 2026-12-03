@@ -1,9 +1,9 @@
 // Service worker : tout le code de l'app est mis en cache → fonctionnement 100 % hors ligne.
 // Pour publier une mise à jour : modifier CACHE (ex. v1.0.1), puis rouvrir l'app 2 fois.
-const CACHE = 'prt-hse-v4.59.1';
+const CACHE = 'prt-hse-v4.60.0';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/v4.css',
-  'js/app.min.js', 'js/config.js',
+  'js/app.min.js', 'js/config.js', 'i18n/en.json', 'i18n/nl.json',
   'vendor/xlsx.full.min.js', 'vendor/exceljs.min.js', 'assets/prt-template.xlsx', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'vendor/pdf.min.js', 'vendor/qrcode.min.js', 'vendor/jsQR.min.js', 'vendor/pdf.worker.min.js', 'vendor/supabase.js',
   'icons/icon-192.png', 'icons/logo-hse.svg', 'icons/icon-512.png', 'icons/icon-512-maskable.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png', 'icons/favicon-32.png', 'icons/shield-white.svg',
 ];
