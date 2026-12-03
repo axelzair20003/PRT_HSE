@@ -1489,3 +1489,9 @@ h1, h2, h3, .section-head { letter-spacing: -0.01em; text-wrap: balance; }
 .eq-warn { display: grid; gap: 2px; margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, #B45309 10%, var(--surface)); border-left: 3px solid #B45309; font-size: 13px; line-height: 1.4; }
 .eq-warn b { color: #8A3F06; }
 @media (prefers-color-scheme: dark) { .eq-warn b { color: #FDBA74; } }
+.eq-item.eq-ck { padding: 0; gap: 0; align-items: stretch; cursor: default; }
+.eq-ck-b { flex: 1; display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 10px 12px; border: 0; background: transparent; color: inherit; font: inherit; font-size: 14px; line-height: 1.35; text-align: left; cursor: pointer; touch-action: manipulation; }
+.eq-ck-b[disabled] { cursor: default; }
+.eq-ck-b > span:last-child { padding-top: 1px; }
+.eq-na-b { flex: none; min-width: 52px; border: 0; border-left: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; border-radius: 0 10px 10px 0; touch-action: manipulation; }
+.eq-na-b.on { background: #7A8794; color: #fff; }

@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.65.1';
+export const APP_VERSION = '4.65.2';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4376,13 +4376,14 @@ function eqGatesHTML(e, ehs, edit) {
   const box = v => `<span class="eq-box">${v === 'ok' ? ic('check', 14) : v === 'na' ? 'N/A' : ''}</span>`;
   const docs = P.docs.map(k => `<button type="button" class="eq-item ${e.gdocs?.[k] ? 'on' : ''}" data-gdoc="${k}" role="checkbox" aria-checked="${!!e.gdocs?.[k]}" ${edit && !done('g3') ? '' : 'disabled'}>${box(e.gdocs?.[k] ? 'ok' : '')}<span>${esc(EQ_DOCS[k])}</span></button>`).join('');
   const ckv = i => e.entry?.[i] || '';
-  const cks = P.checks.map((c, i) => `<button type="button" class="eq-item ${ckv(i) === 'ok' ? 'on' : ckv(i) === 'na' ? 'na' : ''}" data-gck="${i}" ${edit && !done('g3') ? '' : 'disabled'}>${box(ckv(i))}<span>${esc(c)}</span></button>`).join('');
+  const ro = !(edit && !done('g3'));
+  const cks = P.checks.map((c, i) => `<div class="eq-item eq-ck ${ckv(i) === 'ok' ? 'on' : ckv(i) === 'na' ? 'na' : ''}"><button type="button" class="eq-ck-b" data-gck="${i}" role="checkbox" aria-checked="${ckv(i) === 'ok'}" ${ro ? 'disabled' : ''}>${box(ckv(i))}<span>${esc(c)}</span></button>${ro ? '' : `<button type="button" class="eq-na-b ${ckv(i) === 'na' ? 'on' : ''}" data-gna="${i}" aria-label="Non applicable">N/A</button>`}</div>`).join('');
   const allCk = P.checks.every((_, i) => ckv(i));
   const btn = g => done(g) ? (ehs ? `<button type="button" class="btn small ghost" data-gundo="${g}">Annuler</button>` : '') : g === 'g2' ? '' : ehs ? `<button type="button" class="btn small primary" data-gok="${g}" ${g === 'g3' && !(done('g1') && done('g2') && allCk) ? 'disabled' : ''}>Valider</button>` : '<small class="muted eq-wait">Attente EHS</small>';
   const row = (g, title, txt, list = '') => `<div class="eq-gate"><div class="eq-gate-h">${light(g)}<div class="grow"><b>${title}</b>${who(g)}</div>${btn(g)}</div>${done(g) && g !== 'g3' ? '' : `<small class="eq-txt">${txt}</small>`}${list && !(done(g) && done('g3')) ? `<div class="eq-list">${list}</div>` : ''}</div>`;
   const body = row('g1', '1 · Commande', 'Les exigences de sécurité sont dans le bon de commande ou le contrat de location.')
     + row('g2', '2 · Livraison', 'Cochez les documents reçus : le feu passe au vert tout seul.', docs)
-    + row('g3', '3 · Mise en service', 'Contrôle d’entrée : un toucher = conforme, deux = non applicable. Puis validation EHS.', cks)
+    + row('g3', '3 · Mise en service', 'Cochez chaque point vérifié, ou « N/A » s’il ne s’applique pas. Puis validation EHS.', cks)
     + (!done('g3') && ehs && !(done('g1') && done('g2') && allCk) ? '<p class="muted small eq-hint">Le feu 3 se valide quand les feux 1 et 2 sont verts et tous les points sont faits.</p>' : '');
   if (['g1', 'g2', 'g3'].every(done)) return `<details class="card eq-gates eq-done"><summary><span class="eq-dots">${['g1', 'g2', 'g3'].map(light).join('')}</span><span class="grow eq-done-t"><b>3 feux verts</b><small class="muted">Mis en service le ${dateFR(G.g3.date)} · voir le détail</small></span></summary>${body}</details>`;
   return `<div class="section-head"><span>Mise en service · 3 feux verts</span><span class="muted small">${['g1', 'g2', 'g3'].filter(done).length}/3</span></div><div class="card eq-gates">${body}</div>`;
@@ -4498,7 +4499,7 @@ async function vEquip(id) {
         ${e.stock !== 'scrap' && edit ? `<button class="btn block ghost" id="q-sig" style="margin-top:4px">${ic('alert', 18)} Signaler une modification ou un incident</button>` : ''}</div>
     </div>
     ${e.outOfService && e.stock !== 'repair' && !(ehs || store) ? '<p class="muted small" style="margin:-4px 4px 12px">Seul l’EHS ou le magasinier peut le remettre en service.</p>' : ''}
-    ${e.gates ? eqGatesHTML(e, ehs, edit) : ''}
+    ${e.gates ? `<div id="eq-gw">${eqGatesHTML(e, ehs, edit)}</div>` : ''}
     ${(e.incidents || []).length ? `<div class="section-head"><span>Incidents liés</span></div><div class="card">${e.incidents.map(i => `<a class="row eq-inc" href="#/incident/${esc(i.id)}"><span class="grow"><b>${esc(i.ref || 'Incident')}</b> <span class="muted small">${esc(i.title || '')}</span></span><small class="muted">${i.date ? dateFR(i.date) : ''}</small>${ic('chevron', 16)}</a>`).join('')}</div>` : ''}
     <div class="section-head"><span>Type d’équipement</span></div>
     <div class="card"><div class="chips-wrap">${Object.entries(EQ_CATS).map(([k, c]) => `<button type="button" class="pchip ${e.cat === k ? 'on' : ''}" data-ecat="${k}">${esc(c.fr || c.l)}</button>`).join('')}</div>
@@ -4539,6 +4540,8 @@ async function vEquip(id) {
   $('#q-co').onchange = ev => { e.subId = ev.target.value || null; save.flush(); };
   $('#q-photo').onchange = async ev => { toast('Compression…'); e.photos = [...(e.photos || []), ...photoBy(e, await addPhotos(ev.target.files))]; save.flush(); $('#q-thumbs').innerHTML = await thumbsHTML(e.photos); ev.target.value = ''; };
   view.addEventListener('change', ev => { const n = ev.target.dataset.enext; if (n) { e.next = { ...e.next, [n]: ev.target.value || null }; save.flush(); } });
+  // feux verts : mise à jour sur place (pas de rechargement, la page ne remonte pas)
+  const redrawGates = () => { const w = $('#eq-gw'); if (!w) return render(); const open = w.querySelector('details')?.open; w.innerHTML = eqGatesHTML(e, ehs, edit); const d = w.querySelector('details'); if (d && open) d.open = true; };
   const gateOK = (g, st2, note = '') => { e.gates = { ...e.gates, [g]: { st: st2, note, ...eqMe() } }; };
   view.addEventListener('click', async ev => {
     const sg = ev.target.closest('[data-eseg] [data-v]');
@@ -4548,9 +4551,11 @@ async function vEquip(id) {
     const rq = ev.target.closest('[data-ereq]');
     if (rq) { const r = rq.dataset.ereq; e.reqs = r === 'none' ? [...lock] : eqReqs(e).includes(r) ? eqReqs(e).filter(x => x !== r || lock.includes(x)) : [...eqReqs(e), r]; save.flush(); render(); return; }
     const gd = ev.target.closest('[data-gdoc]');
-    if (gd) { e.gdocs = { ...e.gdocs, [gd.dataset.gdoc]: !e.gdocs?.[gd.dataset.gdoc] }; const all = P.docs.every(k => e.gdocs[k]); if (all && e.gates.g2?.st !== 'ok') gateOK('g2', 'ok'); if (!all && e.gates.g2?.st) e.gates = { ...e.gates, g2: { st: '' } }; save.flush(); render(); return; }
+    if (gd) { e.gdocs = { ...e.gdocs, [gd.dataset.gdoc]: !e.gdocs?.[gd.dataset.gdoc] }; const all = P.docs.every(k => e.gdocs[k]); if (all && e.gates.g2?.st !== 'ok') gateOK('g2', 'ok'); if (!all && e.gates.g2?.st) e.gates = { ...e.gates, g2: { st: '' } }; save.flush(); redrawGates(); return; }
     const gc = ev.target.closest('[data-gck]');
-    if (gc) { const i = gc.dataset.gck, v = e.entry?.[i] || ''; e.entry = { ...e.entry, [i]: v === '' ? 'ok' : v === 'ok' ? 'na' : '' }; save.flush(); render(); return; }
+    if (gc) { const i = gc.dataset.gck; e.entry = { ...e.entry, [i]: e.entry?.[i] === 'ok' ? '' : 'ok' }; save.flush(); redrawGates(); return; }
+    const gn = ev.target.closest('[data-gna]');
+    if (gn) { const i = gn.dataset.gna; e.entry = { ...e.entry, [i]: e.entry?.[i] === 'na' ? '' : 'na' }; save.flush(); redrawGates(); return; }
     const gu = ev.target.closest('[data-gundo]');
     if (gu && await confirmBox('Annuler ce feu vert ?', 'L’équipement ne pourra plus être attribué tant qu’il n’est pas revalidé.', 'Annuler le feu')) { e.gates = { ...e.gates, [gu.dataset.gundo]: { st: '' } }; save.flush(); render(); return; }
     const gk = ev.target.closest('[data-gok]');
