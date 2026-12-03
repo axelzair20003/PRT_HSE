@@ -13,7 +13,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.59.0';
+export const APP_VERSION = '4.59.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -605,17 +605,17 @@ async function resumeCard(subs) {
 /** « Pouls du chantier » : score moyen 30 j, tendance, courbe des 8 dernières semaines */
 /** Modules façon Oasis : « Que voulez-vous enregistrer ? » (ready = disponible aujourd'hui) */
 const MODULES = [
-  // une tuile ouvre directement la page du module (sélectionnée dans le menu de gauche sur PC), avec son bouton « nouveau »
-  { k: 'observation', label: 'Observation', hint: 'Signaler ce que je vois', icon: 'eye', c: '#1565C0', href: '#/observations', perm: 'obs' },
+  // une tuile ouvre directement la page du module (sélectionnée dans le menu de gauche sur PC), avec son bouton « nouveau » — même ordre que le menu de gauche
   { k: 'inspection', label: 'Inspection', hint: 'Audit PRT', icon: 'clipboard', c: '#0B2D5B', href: '#/audits', perm: 'audit' },
+  { k: 'observation', label: 'Observation', hint: 'Signaler ce que je vois', icon: 'eye', c: '#1565C0', href: '#/observations', perm: 'obs' },
   { k: 'incident', label: 'Incident', hint: 'Accident, presque-accident', icon: 'siren', c: '#C62828', href: '#/incidents' , perm: 'incident' },
-  { k: 'action', label: 'Action', hint: 'À corriger', icon: 'action', c: '#2E7D32', href: '#/actions', perm: 'actions' },
   { k: 'communication', label: 'Communication', hint: 'Toolbox, briefing', icon: 'megaphone', c: '#6A1B9A', href: '#/events' , perm: 'event' },
-  { k: 'subs', ill: 'subs', label: 'Sous-traitants', hint: 'Les entreprises', icon: 'users', c: '#00695C', href: '#/subs' },
   { k: 'permit', label: 'Permis', hint: 'Travail à risque', icon: 'permit', c: '#B45309', href: '#/permits' , perm: 'permit' },
   { k: 'rams', label: 'RAMS', hint: 'Analyse de risques', icon: 'rams', c: '#37474F', href: '#/rams' , perm: 'permit' },
   { k: 'equipment', label: 'Équipement QHSE', hint: 'Extincteurs, harnais…', icon: 'extinguisher', c: '#AD1457', href: '#/equipment' , perm: 'registers' },
   { k: 'hazard', label: 'Produits dangereux', hint: 'Produits chimiques', icon: 'flask', c: '#E65100', href: '#/chemicals' , perm: 'registers' },
+  { k: 'action', label: 'Action', hint: 'À corriger', icon: 'action', c: '#2E7D32', href: '#/actions', perm: 'actions' },
+  { k: 'subs', ill: 'subs', label: 'Sous-traitants', hint: 'Les entreprises', icon: 'users', c: '#00695C', href: '#/subs' },
 ];
 const modReady = m => !!(m.href || m.run) && (!m.perm || cloud.can(m.perm));
 function registerGrid() {
@@ -6394,9 +6394,9 @@ const routes = [
   [/^\/stats$/, vStats, 'stats'],
   [/^\/action\/([^/]+)$/, vAction, 'actions'],
   [/^\/map$/, vMap, 'map'],
-  [/^\/subs$/, vSubs, 'audits'],
-  [/^\/sub\/([^/]+)$/, vSub, 'audits'],
-  [/^\/sub\/([^/]+)\/edit$/, vSubEdit, 'audits'],
+  [/^\/subs$/, vSubs, 'subs'],
+  [/^\/sub\/([^/]+)$/, vSub, 'subs'],
+  [/^\/sub\/([^/]+)\/edit$/, vSubEdit, 'subs'],
   [/^\/plans$/, vProjects, 'home'],
   [/^\/settings$/, vSettings, 'home'],
   [/^\/projects$/, vProjects, 'home'],
