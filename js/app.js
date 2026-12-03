@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.67.0';
+export const APP_VERSION = '4.68.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4468,6 +4468,7 @@ async function vEquip(id) {
   if (!e || e.deleted) return vNotFound();
   if (e.bulk) { location.replace('#/stock/' + e.id); return; }
   eqNorm(e); await loadDir();
+  if (!eqMgr() && !isMine(e)) return vEquipLite(e);
   const { subList, plans, planList } = await maps();
   const st = EQ_ST[eqState(e)], plan = plans[e.planId] || planList[0] || null, P = eqP(e);
   const ehs = cloud.hasPerm('eqEhs'), store = cloud.hasPerm('store'), edit = cloud.canEdit('registers');
@@ -4740,6 +4741,7 @@ async function vScan() {
   } catch { msg('Caméra indisponible : autorisez-la dans les réglages, ou prenez une photo de l’étiquette.'); $('.scan-wrap')?.classList.add('off'); }
 }
 async function vEquipList() {
+  if (!eqMgr()) return vEquipAsk();
   setTop({ title: 'Équipement QHSE', sub: PROJECT?.name || '' });
   await loadDir();
   const { subs, subList } = await maps();
@@ -4768,14 +4770,14 @@ async function vEquipList() {
         <div class="act-title">${esc(e.name || EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr)}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([eqType(e), e.serial ? 'N° ' + e.serial : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '))}</span>${subs[e.subId] ? subChip(subs[e.subId]) : ''}</div>
         ${eqStocked(e) && e.stock !== 'scrap' ? `<div class="row eq-card-f"><span class="small eq-stock-line s-${esc(e.stock)} grow">${esc(eqStockFR(e))}</span>${act(e)}</div>` : ''}</a>`; }).join('') || '<div class="empty">Aucun équipement pour ce filtre.</div>'}</div>
-      ${list.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>ID</th><th>Statut</th><th>Type</th><th>N° de série</th><th>Lieu</th><th>Exigences</th><th>Dernier contrôle</th><th>Prochain avant</th><th>Arrivée</th><th>Magasin</th><th>Entreprise</th></tr></thead><tbody>
-        ${list.map(e => { const S = EQ_ST[eqState(e)]; return `<tr data-href="#/equip/${e.id}"><td><a href="#/equip/${e.id}">${eqRef(e)}</a></td><td><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span></td><td>${esc(eqType(e))}</td><td>${esc(e.serial || '')}</td><td>${esc(e.zone || '')}</td>
-          <td>${esc(eqReqs(e).map(r => EQ_REQ[r][0]).join(', ') || 'Nothing required')}</td><td>${eqLast(e) ? dateFR(eqLast(e)) : ''}</td><td>${eqNext(e) ? dateFR(eqNext(e)) : ''}</td><td>${e.arrival ? dateFR(e.arrival) : ''}</td><td>${esc(eqStocked(e) ? eqStockFR(e) : e.responsible || '')}${act(e) ? `<div style="margin-top:6px">${act(e)}</div>` : ''}</td><td>${esc(subs[e.subId]?.name || 'JDN-Besix')}</td></tr>`; }).join('')}</tbody></table></div>` : ''}${!mgr && cloud.canEdit('registers') ? `<div class="card eq-ask"><b>Vous ne trouvez pas ce qu’il vous faut ?</b><span class="muted small">Le magasinier vous répond et vous attribue le matériel.</span><button type="button" class="btn primary block" id="q-ask2">${ic('send', 18)} Faire une demande de matériel</button></div>` : ''}`;
+      ${list.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Équipement</th><th>Statut</th><th>N° de série</th><th>Prochain contrôle</th><th>Magasin</th><th>Entreprise</th></tr></thead><tbody>
+        ${list.map(e => { const S = EQ_ST[eqState(e)]; return `<tr data-href="#/equip/${e.id}"><td><a href="#/equip/${e.id}"><b>${esc(eqName(e))}</b></a><div class="muted small">${esc([EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr, e.zone ? 'zone ' + e.zone : '', eqRef(e)].filter(Boolean).join(' · '))}</div></td><td><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span></td><td>${esc(e.serial || '')}</td>
+          <td>${eqNext(e) ? dateFR(eqNext(e)) : '—'}</td><td>${esc(eqStocked(e) ? eqStockFR(e) : '—')}${act(e) ? `<div style="margin-top:6px">${act(e)}</div>` : ''}</td><td>${esc(subs[e.subId]?.name || 'JDN-Besix')}</tr>`; }).join('')}</tbody></table></div>` : ''}${!mgr && cloud.canEdit('registers') ? `<div class="card eq-ask"><b>Vous ne trouvez pas ce qu’il vous faut ?</b><span class="muted small">Le magasinier vous répond et vous attribue le matériel.</span><button type="button" class="btn primary block" id="q-ask2">${ic('send', 18)} Faire une demande de matériel</button></div>` : ''}`;
     view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = x => { if (!x.target.closest('a, button')) location.hash = r.dataset.href; });
   };
-  view.innerHTML = `${mgr ? `<button class="btn primary big mod-new eq-cta" id="q-new">${ic('plus')}<span>Enregistrer un équipement<small>Nouveau matériel arrivé sur le chantier · il passe par les 3 feux verts</small></span></button>`
+  view.innerHTML = `<div class="eq-top">${mgr ? `<button class="btn primary big mod-new eq-cta" id="q-new">${ic('plus')}<span>Enregistrer un équipement<small>Nouveau matériel arrivé sur le chantier · il passe par les 3 feux verts</small></span></button>`
       : '<p class="eq-intro">Choisissez dans la liste le matériel « Utilisable · Au magasin » et touchez « Demander ». Si vous ne trouvez pas, faites une demande en bas de la liste.</p>'}
-    <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>${mgr ? 'Demandes' : 'Mes demandes'}</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div>
+    <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>${mgr ? 'Demandes' : 'Mes demandes'}</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div></div>
     <div class="inc-tabs eq-tabs">${[['list', 'Équipements'], ['people', 'Par conducteur'], ...(bulkL.length ? [['stock', 'Stock']] : [])].map(([k, l]) => `<button type="button" class="${eqF.view === k ? 'on' : ''}" data-qv="${k}">${l}${k === 'people' && all.some(eqLate) ? ' <span class="eq-n">' + all.filter(eqLate).length + '</span>' : k === 'stock' && bulkL.some(stLow) ? ' <span class="eq-n">' + bulkL.filter(stLow).length + '</span>' : ''}</button>`).join('')}</div>
     ${eqF.view === 'list' ? ltBar('equip') : ''}
     ${eqF.view === 'list' ? `<div class="glance ev-glance"><a data-qst="store"><b>${all.filter(e => e.stock === 'store' && eqUsable(e)).length}</b><span>Disponible</span></a><a data-qst="assigned"><b>${all.filter(e => e.stock === 'out').length}</b><span>Attribué</span></a><a data-qst="todo" class="${n('overdue') + n('out') ? 'is-late' : ''}"><b>${n('gates') + n('overdue') + n('due') + n('out') + n('repair')}</b><span>À régler</span></a></div>
@@ -4801,6 +4803,65 @@ async function vEquipList() {
   view.querySelectorAll('[data-qst]').forEach(a => a.onclick = () => { eqF.st = eqF.st === a.dataset.qst ? '' : a.dataset.qst; draw(); });
 }
 
+/** v4.68 : vue du conducteur — demander du matériel, voir le sien (sans gestion) */
+const eqMgr = () => (cloud.enabled || localStorage.getItem('eqAs') !== 'cond') && (cloud.hasPerm('store') || cloud.hasPerm('eqEhs'));
+const askF = { q: '' };
+async function vEquipAsk() {
+  setTop({ title: 'Matériel', sub: PROJECT?.name || '' });
+  await loadDir();
+  const u = cloud.uid(), canAsk = cloud.canEdit('registers');
+  const all = (await pAll('equipment')).filter(e => !e.deleted && !e.bulk).map(eqNorm).filter(e => eqStocked(e) && e.stock !== 'scrap');
+  const reqs = (await pAll('eqreqs')).filter(r => !r.deleted && r.owner === u);
+  const asked = new Set(reqs.filter(r => r.status === 'pending' && r.eqId).map(r => r.eqId)), nReq = reqs.filter(r => r.status === 'pending').length;
+  const mine = all.filter(e => e.stock === 'out' && e.holder === u);
+  const free = all.filter(e => e.stock === 'store' && eqUsable(e));
+  const info = e => [EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr, e.serial ? 'N° ' + e.serial : ''].filter(Boolean).join(' · ');
+  const draw = () => {
+    const q = askF.q.toLowerCase(), hit = e => !q || [eqName(e), EQ_FR[e.sub], e.sub, e.serial, EQ_CATS[e.cat]?.fr].join(' ').toLowerCase().includes(q);
+    const F = free.filter(hit);
+    $('#ak-body').innerHTML = `
+      ${mine.length ? `<section class="eqb"><div class="eqb-h"><b>Mon matériel</b><span class="eqb-n">${mine.length}</span></div><div class="card eqb-c">${mine.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:${eqLate(e) ? '#C62828' : '#1565C0'}"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc([info(e), e.due ? (eqLate(e) ? 'retour en retard · ' : 'à rendre le ') + dateFR(e.due) : ''].filter(Boolean).join(' · '))}</small></span></a>${e.received ? '<span class="eqr-tag">Reçu</span>' : `<button type="button" class="btn small primary" data-rcv="${e.id}">Bien reçu</button>`}</div>`).join('')}</div></section>` : ''}
+      <section class="eqb"><div class="eqb-h"><b>Disponible au magasin</b><span class="eqb-n">${F.length}</span></div>
+        <div class="card eqb-c">${F.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:#2E7D32"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc(info(e))}</small></span></a>${!canAsk ? '' : asked.has(e.id) ? '<span class="eqr-tag">Demandé</span>' : `<button type="button" class="btn small primary" data-ask="${e.id}">Demander</button>`}</div>`).join('') || `<p class="muted small" style="margin:10px 0">${q ? 'Rien ne correspond à votre recherche.' : 'Rien de disponible pour le moment.'}</p>`}</div></section>
+      ${canAsk ? `<div class="card eq-ask"><b>Vous ne trouvez pas ce qu’il vous faut ?</b><span class="muted small">Décrivez votre besoin : le magasinier vous répond et vous attribue le matériel.</span><button type="button" class="btn primary block" id="ak-free">${ic('send', 18)} Faire une demande de matériel</button></div>` : ''}`;
+  };
+  view.innerHTML = `<p class="eq-intro">Trouvez le matériel et touchez <b>Demander</b> : le magasinier vous l’attribue.</p>
+    <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>Mes demandes</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div>
+    <input class="in" type="search" id="ak-q" placeholder="Rechercher : nacelle, élingue, Manitou…" value="${esc(askF.q)}" autocomplete="off" style="margin-bottom:12px">
+    <div id="ak-body"></div>`;
+  draw();
+  $('#ak-q').addEventListener('input', x => { askF.q = x.target.value; draw(); });
+  view.addEventListener('click', async ev => {
+    if (ev.target.closest('#ak-free')) { newEqReq(); return; }
+    const a = ev.target.closest('[data-ask]'); if (a) { const e = all.find(x => x.id === a.dataset.ask); if (e) newEqReq({ eqId: e.id, cat: e.cat, what: eqName(e) }); return; }
+    const r = ev.target.closest('[data-rcv]'); if (r) { const e = all.find(x => x.id === r.dataset.rcv); if (e) { e.received = { date: todayISO(), by: u }; await db.put('equipment', e); toast('Réception confirmée'); render(); } }
+  });
+}
+/** fiche vue par le conducteur : l'essentiel, sans gestion */
+async function vEquipLite(e) {
+  const u = cloud.uid(), S = EQ_ST[eqState(e)], usable = eqUsable(e);
+  setTop({ title: eqName(e), sub: 'Matériel · ' + eqRef(e), back: '#/equipment' });
+  const myReq = (await pAll('eqreqs')).find(r => !r.deleted && r.eqId === e.id && r.owner === u && r.status === 'pending');
+  const mine = e.stock === 'out' && e.holder === u;
+  view.innerHTML = `<div class="card inc-head" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-2)">
+      <div class="row wrap" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span>${eqStocked(e) ? `<span class="chip eq-stock s-${esc(e.stock)}">${esc(mine ? 'Chez vous' + (e.due ? ' · à rendre le ' + dateFR(e.due) : '') : e.stock === 'out' ? 'Déjà attribué' : eqStockFR(e))}</span>` : ''}</div>
+      <div class="act-head-title">${esc(eqName(e))}</div>
+      <div class="muted small">${esc(eqType(e))}${e.serial ? ' · N° ' + esc(e.serial) : ''}</div>
+      <div class="ev-stats"><span><b>${eqLast(e) ? dateFR(eqLast(e)).slice(0, 5) : '—'}</b><small>dernier contrôle</small></span><span><b>${eqNext(e) ? dateFR(eqNext(e)).slice(0, 5) : '—'}</b><small>prochain</small></span><span><b>${eqP(e)?.l ? '' : ''}${e.gates ? (eqGatesOk(e) ? '✓' : '—') : '✓'}</b><small>mis en service</small></span></div>
+      <div class="flow-btns" style="display:grid;gap:8px">
+        ${mine && !e.received ? `<button class="btn primary" id="l-rcv">${ic('check', 18)} J’ai bien reçu ce matériel</button>` : ''}
+        ${!mine && e.stock === 'store' && usable && cloud.canEdit('registers') ? (myReq ? `<a class="btn" href="#/eqreq/${myReq.id}">Demande envoyée</a>` : `<button class="btn primary" id="l-ask">${ic('send', 18)} Demander ce matériel</button>`) : ''}
+        ${!usable && !mine ? `<p class="muted small" style="margin:0">Pas disponible pour le moment.</p>` : ''}
+        ${mine ? `<button class="btn danger" id="l-ko">${ic('alert', 18)} Signaler un problème · hors service</button>` : ''}
+      </div></div>
+    ${e.manualLink ? `<a class="btn block" href="${esc(e.manualLink)}" target="_blank" rel="noopener" style="margin-bottom:12px">${ic('file', 18)} Notice d’utilisation</a>` : ''}`;
+  $('#l-rcv')?.addEventListener('click', async () => { e.received = { date: todayISO(), by: u }; await db.put('equipment', e); toast('Réception confirmée'); render(); });
+  $('#l-ask')?.addEventListener('click', () => newEqReq({ eqId: e.id, cat: e.cat, what: eqName(e) }));
+  $('#l-ko')?.addEventListener('click', async () => {
+    if (!await confirmBox('Mettre hors service ?', 'Le magasinier et l’EHS verront le problème. Ne l’utilisez plus.', 'Hors service')) return;
+    e.outOfService = true; await db.put('equipment', e); toast('Signalé : hors service'); render();
+  });
+}
 // ---------- v4.62 : demandes de matériel (le conducteur demande, le magasinier attribue et retire du stock) ----------
 const RQ_ST = { pending: { fr: 'À traiter', c: '#F5B400', fg: '#1A1A1A' }, approved: { fr: 'Attribué', c: '#2E7D32', fg: '#fff' }, refused: { fr: 'Refusé', c: '#C62828', fg: '#fff' }, returned: { fr: 'Rendu', c: '#5C6B7A', fg: '#fff' }, cancelled: { fr: 'Annulé', c: '#7A8794', fg: '#fff' } };
 const rqRef = r => 'DM-' + String(r.id || '').replace(/[^a-z0-9]/gi, '').slice(-5).toUpperCase();
@@ -4997,7 +5058,7 @@ function eqPeopleBind(all, groupsRender) {
 const rqF = { tab: '' };
 async function vEqReqList() {
   const store = cloud.hasPerm('store'), u = cloud.uid();
-  setTop({ title: store ? 'Demandes de matériel' : 'Mes demandes de matériel', sub: PROJECT?.name || '', back: '#/equipment' });
+  setTop({ title: store ? 'Demandes de matériel' : 'Mes demandes', sub: PROJECT?.name || '', back: '#/equipment' });
   await loadDir();
   const all = (await pAll('eqreqs')).filter(r => !r.deleted && (store || r.owner === u)).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   rqF.tab ||= store ? 'pending' : 'mine';

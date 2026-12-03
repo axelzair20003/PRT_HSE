@@ -1517,3 +1517,13 @@ h1, h2, h3, .section-head { letter-spacing: -0.01em; text-wrap: balance; }
 .eqr-tag { flex: none; font-size: 12px; font-weight: 600; color: var(--muted); padding: 4px 8px; border-radius: 99px; background: var(--surface-2, #EEF1F4); }
 .eq-ask { display: grid; gap: 6px; padding: 16px; margin-bottom: 16px; }
 .eq-card-f { gap: 8px; margin-top: 4px; align-items: center; }
+
+/* v4.68 — Équipement : en-tête et tableau plus clairs */
+.eq-top { display: grid; gap: 8px; margin-bottom: 12px; }
+.eq-top .mod-new, .eq-top .eq-tools { margin: 0; }
+@media (min-width: 1024px) {
+  .eq-top { grid-template-columns: minmax(0, 520px) minmax(0, 260px); align-items: stretch; }
+  .eq-top .eq-tools .btn { height: 100%; }
+  .eq-top ~ .glance.ev-glance { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: none; }
+}
+.items-table .btn.small { min-height: 32px; padding: 4px 12px; font-size: 13px; }
