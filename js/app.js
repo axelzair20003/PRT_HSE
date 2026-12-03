@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.63.0';
+export const APP_VERSION = '4.64.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -3558,13 +3558,15 @@ async function homePermits(subs) {
 }
 
 /** Signature d'une personne sur le téléphone (nom, n° de badge, signature au doigt) — sans compte */
-function personSignSheet({ title, intro, withCompany = false, onSave, prefill = {} }) {
+function personSignSheet({ title, intro, withCompany = false, onSave, prefill = {}, onSkip = null }) {
   openSheet(`<h3>${esc(title)}</h3><p class="muted small" style="margin-top:-6px">${intro}</p>
     <div class="btns" style="margin:0"><div><label class="f" style="margin-top:0">Nom complet</label><input class="in" id="ws-n" autocomplete="off" value="${esc(prefill.name || '')}"></div><div><label class="f" style="margin-top:0">N° de badge</label><input class="in" id="ws-b" autocomplete="off" inputmode="numeric"></div></div>
     ${withCompany ? `<label class="f">Entreprise</label><input class="in" id="ws-c2" autocomplete="off" value="${esc(prefill.company || '')}">` : ''}
     <label class="f">Signature</label><canvas class="sig-pad" id="ws-c"></canvas>
-    <div class="btns" style="margin-top:10px"><button class="btn" id="ws-x">Effacer</button><button class="btn primary" id="ws-ok">Valider</button></div>`,
+    <div class="btns" style="margin-top:10px"><button class="btn" id="ws-x">Effacer</button><button class="btn primary" id="ws-ok">Valider</button></div>
+    ${onSkip ? '<button class="btn block ghost" id="ws-skip" style="margin-top:8px">Passer, signer plus tard</button>' : ''}`,
   (el, close) => {
+    if (onSkip) { let done = false; const skip = () => { if (!done) { done = true; close(); onSkip(); } }; el.querySelector('#ws-skip').onclick = skip; el.parentElement.addEventListener('click', e => { if (e.target === el.parentElement) skip(); }); el._noSkip = () => { done = true; }; }
     const cv = el.querySelector('#ws-c'), b = cv.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.width = b.width * dpr; cv.height = b.height * dpr;
     const g = cv.getContext('2d'); g.scale(dpr, dpr); g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#0A1322';
@@ -3581,7 +3583,7 @@ function personSignSheet({ title, intro, withCompany = false, onSave, prefill = 
       const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height;
       const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height); o.drawImage(cv, 0, 0);
       const blobId = await db.putBlob(await new Promise(rs => out.toBlob(rs, 'image/jpeg', 0.85)));
-      close(); onSave({ name, badge, company, blobId, at: new Date().toISOString(), by: cloud.uid() });
+      el._noSkip?.(); close(); onSave({ name, badge, company, blobId, at: new Date().toISOString(), by: cloud.uid() });
     };
   });
 }
@@ -4427,12 +4429,12 @@ function eqAssignSheet(list, { to = '', req = null, due = '', onDone } = {}) {
         e.moves = [...(e.moves || []), { t: 'out', to: uid || null, toName: name, operator, note, req, due: dueD, ...me }];
         await db.put('equipment', e);
       }
-      close(); toast(list.length > 1 ? `${list.length} équipements attribués` : 'Équipement attribué'); onDone?.(uid || null, name);
+      close(); toast(list.length > 1 ? `${list.length} équipements attribués` : 'Équipement attribué'); onDone?.(uid || null, name, { operator, due: el.querySelector('#as-due').value || null });
     };
   });
 }
 function eqReturnSheet(e, onDone) {
-  let ok = true;
+  let ok = true; const who = eqHolder(e);
   openSheet(`<h3>Retour au magasin · ${esc(e.name || EQ_FR[e.sub] || eqRef(e))}</h3>
     <label class="f" style="margin-top:0">État au retour</label><div class="seg yn" id="rt-r"><button type="button" data-v="1" class="on">Bon état</button><button type="button" data-v="0">Endommagé</button></div>
     <label class="f">Remarque</label><input class="in" id="rt-t" placeholder="ex. élingue coupée, à remplacer" autocomplete="off">
@@ -4444,7 +4446,8 @@ function eqReturnSheet(e, onDone) {
       Object.assign(e, { stock: ok ? 'store' : 'repair', holder: null, holderName: '', operator: '', since: null, due: null, received: null });
       if (!ok) e.outOfService = true;
       e.moves = [...(e.moves || []), { t: 'in', ok, note, ...eqMe() }];
-      await db.put('equipment', e); close(); toast(ok ? 'Retour enregistré' : 'Endommagé : hors service, en réparation'); onDone?.();
+      await db.put('equipment', e); close(); toast(ok ? 'Retour enregistré' : 'Endommagé : hors service, en réparation');
+      eqSignHandover({ kind: 'in', items: [e], name: who, onDone });
     };
   });
 }
@@ -4513,11 +4516,12 @@ async function vEquip(id) {
     <div class="section-head"><span>Historique des contrôles</span></div>
     <div class="card">${(e.checks || []).length ? `<ol class="history">${[...e.checks].reverse().map(c => `<li class="${c.ok ? 'h-approve' : 'h-refuse'}"><span><b>${esc(EQ_REQ[c.req]?.[0] || (c.req === 'init' ? 'Vérification initiale' : 'Contrôle'))} · ${c.ok ? 'conforme' : 'non conforme'}</b> <span class="muted">par ${esc(personFull(c.by, c.byName || '—'))}</span>${c.note ? `<q>${esc(c.note)}</q>` : ''}</span><small>${dateFR(c.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de contrôle.</p>'}</div>
     ${stocked ? `<div class="section-head"><span>Mouvements du magasin</span></div>
-    <div class="card">${(e.moves || []).length ? `<ol class="history">${[...e.moves].reverse().map(m => `<li class="${m.t === 'in' && m.ok === false || m.t === 'scrap' ? 'h-refuse' : 'h-approve'}"><span><b>${esc(EQ_MOVE[m.t] || m.t)}${m.t === 'out' ? ' à ' + esc(personFull(m.to, m.toName || '—')) : ''}${m.t === 'in' && m.ok === false ? ' · endommagé' : ''}</b> <span class="muted">par ${esc(personFull(m.by, m.byName || '—'))}</span>${m.operator ? `<q>Opérateur : ${esc(m.operator)}</q>` : ''}${m.due ? `<q>Retour prévu le ${dateFR(m.due)}</q>` : ''}${m.note ? `<q>${esc(m.note)}</q>` : ''}</span><small>${dateFR(m.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de mouvement.</p>'}
+    <div class="card">${(e.moves || []).length ? `<ol class="history">${[...e.moves].reverse().map(m => `<li class="${m.t === 'in' && m.ok === false || m.t === 'scrap' ? 'h-refuse' : 'h-approve'}"><span><b>${esc(EQ_MOVE[m.t] || m.t)}${m.t === 'out' ? ' à ' + esc(personFull(m.to, m.toName || '—')) : ''}${m.t === 'in' && m.ok === false ? ' · endommagé' : ''}</b> <span class="muted">par ${esc(personFull(m.by, m.byName || '—'))}</span>${m.operator ? `<q>Opérateur : ${esc(m.operator)}</q>` : ''}${m.due ? `<q>Retour prévu le ${dateFR(m.due)}</q>` : ''}${m.note ? `<q>${esc(m.note)}</q>` : ''}${m.sig ? `<span class="eq-sig"><img class="sig-mini" data-sig="${esc(m.sig.blobId)}" alt="Signature de ${esc(m.sig.name)}"><small>Signé par ${esc(m.sig.name)}</small><button type="button" class="btn small ghost" data-slip="${e.moves.indexOf(m)}">${ic('download', 14)} Bon PDF</button></span>` : ''}</span><small>${dateFR(m.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de mouvement.</p>'}
       ${store && e.stock !== 'scrap' ? `<div class="flow-2" style="margin-top:12px">${e.stock === 'store' ? `<button class="btn" id="q-rep">Envoyer en réparation</button>` : '<span></span>'}<button class="btn danger" id="q-scrap">Mettre au rebut</button></div>` : ''}</div>` : ''}
     <div class="flow-2" style="margin-top:16px"><button class="btn" id="q-dup">${ic('copy', 18)} Dupliquer</button>${isMine(e) || cloud.isAdmin() ? `<button class="btn danger" id="q-del">${ic('trash')} Supprimer</button>` : '<span></span>'}</div>`;
   bindFields($('#q-f'), e, fl => fl ? save.flush() : save());
   $('#q-thumbs').innerHTML = await thumbsHTML(e.photos);
+  for (const im of view.querySelectorAll('[data-sig]')) im.src = await db.blobURL(im.dataset.sig).catch(() => '');
   await bindPlace('q', e, plan, { color: st.c, label: 'EQ', onChange: fl => fl ? save.flush() : save() });
   $('#q-sub')?.addEventListener('change', ev => { const before = eqProfile(e); e.sub = ev.target.value; if (eqProfile(e) !== before) eqSetType(e); save.flush(); render(); });
   $('#q-subo')?.addEventListener('input', ev => { e.subOther = ev.target.value; save(); });
@@ -4562,8 +4566,10 @@ async function vEquip(id) {
     if (ev.target.closest('#q-ko')) { e.outOfService = !e.outOfService; save.flush(); toast(e.outOfService ? 'Équipement mis hors service' : 'Équipement remis en service'); render(); }
     if (ev.target.closest('#q-label')) { save.flush(); eqLabelsPDF([e]); return; }
     if (ev.target.closest('#q-share')) { save.flush(); eqShare(e); return; }
-    if (ev.target.closest('#q-as')) { save.flush(); if (!usable) { toast(eqWhyNot(e), 4000); return; } eqAssignSheet([e], { onDone: () => render() }); return; }
+    if (ev.target.closest('#q-as')) { save.flush(); if (!usable) { toast(eqWhyNot(e), 4000); return; } eqGive([e], [], { onDone: () => render() }); return; }
     if (ev.target.closest('#q-ret')) { save.flush(); eqReturnSheet(e, () => render()); return; }
+    const sl = ev.target.closest('[data-slip]');
+    if (sl) { const m = e.moves[+sl.dataset.slip]; eqSlipPDF({ kind: m.t === 'out' ? 'out' : 'in', items: [e], name: m.t === 'out' ? personFull(m.to, m.toName) : m.sig.name, operator: m.operator || '', due: m.due || null, sig: m.sig, date: m.date, by: personFull(m.by, m.byName || '') }); return; }
     if (ev.target.closest('#q-rcv')) { e.received = { date: todayISO(), by: cloud.uid() }; await db.put('equipment', e); toast('Réception confirmée'); render(); return; }
     if (ev.target.closest('#q-req')) { save.flush(); newEqReq({ eqId: e.id, cat: e.cat, what: e.name || EQ_FR[e.sub] || e.sub || eqRef(e) }); return; }
     if (ev.target.closest('#q-rep')) { e.stock = 'repair'; e.moves = [...(e.moves || []), { t: 'repair', ...eqMe() }]; await db.put('equipment', e); toast('Envoyé en réparation'); render(); return; }
@@ -4703,6 +4709,7 @@ async function vEquipList() {
   eqF.view ||= 'list';
   const all = raw.filter(e => !e.bulk).map(eqNorm).filter(e => e.stock !== 'scrap').sort((a, b) => (eqNext(a) || '9').localeCompare(eqNext(b) || '9'));
   const n = k => all.filter(e => eqState(e) === k).length;
+  const mgr = cloud.hasPerm('store') || cloud.hasPerm('eqEhs');
   const nReq = (await pAll('eqreqs')).filter(r => !r.deleted && r.status === 'pending' && (cloud.hasPerm('store') || r.owner === cloud.uid())).length;
   const draw = () => {
     if (eqF.view === 'people') { $('#qbody').innerHTML = eqPeopleHTML(all); eqPeopleBind(all, () => render()); return; }
@@ -4723,16 +4730,21 @@ async function vEquipList() {
           <td>${esc(eqReqs(e).map(r => EQ_REQ[r][0]).join(', ') || 'Nothing required')}</td><td>${eqLast(e) ? dateFR(eqLast(e)) : ''}</td><td>${eqNext(e) ? dateFR(eqNext(e)) : ''}</td><td>${e.arrival ? dateFR(e.arrival) : ''}</td><td>${esc(eqStocked(e) ? eqStockFR(e) : e.responsible || '')}</td><td>${esc(subs[e.subId]?.name || 'JDN-Besix')}</td></tr>`; }).join('')}</tbody></table></div>` : ''}`;
     view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = x => { if (!x.target.closest('a')) location.hash = r.dataset.href; });
   };
-  view.innerHTML = `<button class="btn primary big mod-new" id="q-new">${ic('plus')} Ajouter un équipement</button><div class="eq-tools"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>Demandes</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a><button class="btn" id="q-qr">${ic('qr', 18)}<span> Étiquettes QR</span></button><a class="btn" href="#/scan">${ic('scan', 18)}<span>Scanner</span></a></div>
+  view.innerHTML = `${mgr ? `<button class="btn primary big mod-new eq-cta" id="q-new">${ic('plus')}<span>Enregistrer un équipement<small>Nouveau matériel arrivé sur le chantier · il passe par les 3 feux verts</small></span></button>`
+      : `<button class="btn primary big mod-new eq-cta" id="q-ask">${ic('send')}<span>Demander du matériel<small>Le magasinier choisit le matériel disponible et vous l’attribue</small></span></button>`}
+    <div class="eq-tools"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>${mgr ? 'Demandes' : 'Mes demandes'}</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a><button class="btn" id="q-qr">${ic('qr', 18)}<span> Étiquettes QR</span></button><a class="btn" href="#/scan">${ic('scan', 18)}<span>Scanner</span></a></div>
     <div class="inc-tabs eq-tabs">${[['list', 'Équipements'], ['people', 'Par conducteur'], ['stock', 'Stock']].map(([k, l]) => `<button type="button" class="${eqF.view === k ? 'on' : ''}" data-qv="${k}">${l}${k === 'people' && all.some(eqLate) ? ' <span class="eq-n">' + all.filter(eqLate).length + '</span>' : k === 'stock' && bulkL.some(stLow) ? ' <span class="eq-n">' + bulkL.filter(stLow).length + '</span>' : ''}</button>`).join('')}</div>
     ${eqF.view === 'list' ? ltBar('equip') : ''}
     ${eqF.view === 'list' ? `<div class="glance ev-glance"><a data-qst="store"><b>${all.filter(e => e.stock === 'store' && eqUsable(e)).length}</b><span>Disponible</span></a><a data-qst="assigned"><b>${all.filter(e => e.stock === 'out').length}</b><span>Attribué</span></a><a data-qst="todo" class="${n('overdue') + n('out') ? 'is-late' : ''}"><b>${n('gates') + n('overdue') + n('due') + n('out') + n('repair')}</b><span>À régler</span></a></div>
     <div class="btns" style="margin:0 0 12px"><select class="in" id="q-fcat"><option value="">Tous les types</option>${Object.entries(EQ_CATS).map(([k, c]) => `<option value="${k}" ${eqF.cat === k ? 'selected' : ''}>${esc(c.fr || c.l)}</option>`).join('')}</select>
       <select class="in" id="q-fsub"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${eqF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>` : ''}
-    <div id="qbody"></div>`;
+    <div id="qbody"></div>
+    ${!mgr && cloud.canEdit('registers') ? `<button class="btn block ghost" id="q-reg" style="margin-top:12px">${ic('plus', 18)} Enregistrer un équipement (ex. machine d’un sous-traitant)</button>` : ''}`;
   draw(); if (eqF.view === 'list') ltBind('equip', draw, 'Equipements');
   view.querySelectorAll('[data-qv]').forEach(b => b.onclick = () => { eqF.view = b.dataset.qv; render(); });
-  $('#q-new').onclick = () => newEquip();
+  $('#q-new')?.addEventListener('click', () => newEquip());
+  $('#q-ask')?.addEventListener('click', () => newEqReq());
+  $('#q-reg')?.addEventListener('click', () => newEquip());
   $('#q-qr').onclick = () => eqLabelsPDF(eqF.shown || []);
   $('#q-fcat')?.addEventListener('change', x => { eqF.cat = x.target.value; draw(); });
   $('#q-fsub')?.addEventListener('change', x => { eqF.sub = x.target.value; draw(); });
@@ -4797,9 +4809,10 @@ async function stOut(lines, uid, name, req = null) {
   const me = eqMe();
   for (const { a, n } of lines) { a.qty = Math.max(0, (a.qty || 0) - n); a.issues = [...(a.issues || []), { t: 'out', n, to: uid || null, toName: name, req, ...me }]; await db.put('equipment', a); }
 }
-/** attribution complète : équipements (avec la feuille d'attribution) + articles */
-function eqGive(items, lines, { to = '', req = null, due = '', onDone } = {}) {
-  if (items.length) return eqAssignSheet(items, { to, req, due, onDone: async (uid, name) => { await stOut(lines, uid, name, req); onDone?.(uid, name); } });
+/** attribution complète : équipements (avec la feuille d'attribution) + articles, puis signature du conducteur */
+function eqGive(items, lines, { to = '', req = null, due = '', onSaved, onDone } = {}) {
+  const finish = async (uid, name, info = {}) => { await stOut(lines, uid, name, req); await onSaved?.(uid, name); eqSignHandover({ kind: 'out', items, lines, uid, name, operator: info.operator || '', due: info.due || null, req, onDone: () => onDone?.(uid, name) }); };
+  if (items.length) return eqAssignSheet(items, { to, req, due, onDone: finish });
   const people = Object.entries(DIR).filter(([, p]) => p?.active !== false).sort((a, b) => String(a[1]?.name || '').localeCompare(String(b[1]?.name || ''), 'fr'));
   openSheet(`<h3>Sortie de stock</h3><p class="muted small" style="margin-top:0">${esc(lines.map(l => `${l.n} ${l.a.unit || 'pièces'} · ${l.a.name}`).join(' · '))}</p>
     <label class="f">À qui ?</label>${people.length ? `<select class="in" id="so-u"><option value="">— Choisir —</option>${people.map(([id, p]) => `<option value="${esc(id)}" ${id === to ? 'selected' : ''}>${esc(p?.name || p?.email || id)}</option>`).join('')}</select>` : `<input class="in" id="so-n" placeholder="Nom du conducteur" autocomplete="off">`}
@@ -4807,9 +4820,62 @@ function eqGive(items, lines, { to = '', req = null, due = '', onDone } = {}) {
     el.querySelector('#so-ok').onclick = async () => {
       const uid = el.querySelector('#so-u')?.value || '', name = uid ? personFull(uid) : (el.querySelector('#so-n')?.value || '').trim();
       if (!uid && !name) { toast('Choisissez la personne'); return; }
-      await stOut(lines, uid, name, req); close(); toast('Sortie de stock enregistrée'); onDone?.(uid || null, name);
+      close(); toast('Sortie de stock enregistrée'); finish(uid || null, name);
     };
   });
+}
+// ---------- v4.64 : signature du conducteur à la remise et au retour + bon PDF ----------
+const eqSlipRows = (items, lines) => [...items.map(e => [eqName(e), eqRef(e), e.serial || '', '1']), ...lines.map(l => [l.a?.name || l.name, eqRef(l.a || l), '', `${l.n} ${(l.a?.unit || l.unit || '')}`])];
+/** bon de sortie ou de retour signé (PDF) */
+async function eqSlipPDF({ kind = 'out', items = [], lines = [], name = '', operator = '', due = null, sig = null, date = todayISO(), by = '' }) {
+  toast('Préparation du bon…');
+  const { jsPDF } = await lib('pdf');
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' }), W = 210, M = 14, BR = [11, 45, 91], INK = [15, 27, 45], MU = [85, 97, 112];
+  const title = kind === 'out' ? 'Bon de sortie de matériel' : 'Bon de retour de matériel';
+  doc.setFillColor(...BR); doc.rect(0, 0, W, 14, 'F'); doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.text(title, M, 9.2);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.text(PROJECT?.name || '', W - M, 9.2, { align: 'right' });
+  doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(title, M, 28);
+  doc.autoTable({ startY: 34, theme: 'plain', margin: { left: M, right: M }, styles: { fontSize: 9.5, cellPadding: 1.6, textColor: INK }, columnStyles: { 0: { cellWidth: 48, textColor: MU }, 1: { fontStyle: 'bold' } },
+    body: [[kind === 'out' ? 'Remis à' : 'Rendu par', name || '—'], ...(operator ? [['Opérateur / machiniste', operator]] : []), ['Date', dateFR(date)], ...(due ? [['Retour prévu le', dateFR(due)]] : []), ['Magasinier', by || '—']] });
+  doc.autoTable({ startY: doc.lastAutoTable.finalY + 6, theme: 'grid', margin: { left: M, right: M }, styles: { fontSize: 9, cellPadding: 2, textColor: INK, lineColor: [210, 216, 224], lineWidth: 0.2 }, headStyles: { fillColor: BR, textColor: 255 },
+    head: [['Matériel', 'Réf.', 'N° de série', 'Quantité']], body: eqSlipRows(items, lines) });
+  let y = doc.lastAutoTable.finalY + 10;
+  doc.setFontSize(9); doc.setTextColor(...MU);
+  doc.text(doc.splitTextToSize(kind === 'out' ? 'Je reconnais avoir reçu le matériel ci-dessus en bon état et m’engage à l’utiliser conformément aux consignes de sécurité et à le rendre à la date prévue.' : 'Matériel rendu au magasin à la date ci-dessus.', W - 2 * M), M, y);
+  y += 12; doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text('Signature', M, y); doc.setFont('helvetica', 'normal');
+  if (sig?.blobId) { try { const bl = await db.getBlob(sig.blobId); if (bl) { const url = await new Promise(rs => { const r = new FileReader(); r.onload = () => rs(r.result); r.readAsDataURL(bl); }); doc.addImage(url, 'JPEG', M, y + 3, 70, 28); } } catch { /* signature indisponible */ }
+    doc.setFontSize(8.5); doc.setTextColor(...MU); doc.text(`${sig.name}${sig.badge ? ' · badge ' + sig.badge : ''} · ${dtFR(sig.at)}`, M, y + 36); }
+  else { doc.setDrawColor(180); doc.rect(M, y + 3, 70, 28); }
+  const file = new File([doc.output('blob')], `${kind === 'out' ? 'Bon-sortie' : 'Bon-retour'}-${(name || 'materiel').replace(/[^\w-]+/g, '_')}-${date}.pdf`, { type: 'application/pdf' });
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title }); return; } catch { /* annulé */ return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+/** fait signer la personne sur le téléphone du magasinier, puis propose le bon PDF */
+function eqSignHandover({ kind = 'out', items = [], lines = [], uid = null, name = '', operator = '', due = null, req = null, onDone }) {
+  const what = eqSlipRows(items, lines).map(r => `${r[3] !== '1' ? r[3] + ' · ' : ''}${r[0]}`).join(' · ');
+  setTimeout(() => personSignSheet({ title: kind === 'out' ? 'Signature à la remise' : 'Signature au retour', prefill: { name },
+    intro: `${esc(what)}${due ? ` · retour prévu le ${dateFR(due)}` : ''}. ${kind === 'out' ? 'Le conducteur signe pour confirmer qu’il a reçu ce matériel en bon état.' : 'La personne signe le retour du matériel.'}`, onSkip: () => onDone?.(),
+    onSave: async sig => {
+      const s = { name: sig.name, badge: sig.badge, blobId: sig.blobId, at: sig.at };
+      // on modifie l'objet affiché lui-même : la fiche ouverte le réenregistre en la quittant
+      for (const e of items) {
+        const m = [...(e.moves || [])]; for (let i = m.length - 1; i >= 0; i--) if (m[i].t === (kind === 'out' ? 'out' : 'in')) { m[i] = { ...m[i], sig: s }; break; }
+        e.moves = m; if (kind === 'out') e.received = { date: todayISO(), by: uid || null, sig: s };
+        photoBy(e, [s.blobId]); await db.put('equipment', e);
+      }
+      for (const { a } of lines) {
+        const is = [...(a.issues || [])];
+        for (let i = is.length - 1; i >= 0; i--) if (is[i].t === 'out') { is[i] = { ...is[i], sig: s }; break; }
+        a.issues = is; photoBy(a, [s.blobId]); await db.put('equipment', a);
+      }
+      if (req) { const r = await db.get('eqreqs', req); if (r) { r[kind === 'out' ? 'sign' : 'signBack'] = s; await db.put('eqreqs', r); } }
+      const by = cloud.enabled ? cloud.myName() : '';
+      openSheet(`<h3>${kind === 'out' ? 'Remise signée' : 'Retour signé'}</h3><p class="muted small" style="margin-top:0">Signé par ${esc(s.name)}. Le bon PDF peut être envoyé par mail ou Teams ; il reste aussi dans l’historique de chaque équipement.</p>
+        <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="sl-pdf">${ic('download', 18)} Bon ${kind === 'out' ? 'de sortie' : 'de retour'} (PDF)</button><button class="btn block" data-close>Fermer</button></div>`, (el, close) => {
+        el.querySelector('#sl-pdf').onclick = () => eqSlipPDF({ kind, items, lines, name: s.name, operator, due, sig: s, by });
+        el.querySelector('[data-close]').addEventListener('click', () => onDone?.());
+      });
+    } }), 380);
 }
 async function newStockItem() {
   openSheet(`<h3>Nouvel article en stock</h3><p class="muted small" style="margin-top:0">Pour le petit matériel compté en quantité (gants, cônes, rubalise, disques…).</p>
@@ -4866,21 +4932,22 @@ function eqPeopleBind(all, groupsRender) {
   $('#pp-give')?.addEventListener('click', () => eqPickSheet(all, { title: 'Attribuer du matériel', onPicked: (items, lines) => eqGive(items, lines, { onDone: groupsRender }) }));
   view.querySelectorAll('[data-pret]').forEach(b => b.onclick = async () => {
     const l = G(b.dataset.pret); if (!await confirmBox(`Tout est rendu (${l.length}) ?`, 'Les équipements reviennent au magasin en bon état. S’il y a de la casse, faites le retour depuis la fiche de l’équipement.', 'Oui, rendu')) return;
+    const who = eqHolder(l[0]);
     for (const e of l) { Object.assign(e, { stock: 'store', holder: null, holderName: '', operator: '', since: null, due: null, received: null }); e.moves = [...(e.moves || []), { t: 'in', ok: true, ...eqMe() }]; await db.put('equipment', e); }
-    toast('Matériel rendu au magasin'); groupsRender();
+    toast('Matériel rendu au magasin'); eqSignHandover({ kind: 'in', items: l, name: who, onDone: groupsRender });
   });
   view.querySelectorAll('[data-prcv]').forEach(b => b.onclick = async () => { for (const e of G(b.dataset.prcv).filter(x => !x.received)) { e.received = { date: todayISO(), by: cloud.uid() }; await db.put('equipment', e); } toast('Réception confirmée'); groupsRender(); });
 }
 const rqF = { tab: '' };
 async function vEqReqList() {
   const store = cloud.hasPerm('store'), u = cloud.uid();
-  setTop({ title: 'Demandes de matériel', sub: PROJECT?.name || '', back: '#/equipment' });
+  setTop({ title: store ? 'Demandes de matériel' : 'Mes demandes de matériel', sub: PROJECT?.name || '', back: '#/equipment' });
   await loadDir();
   const all = (await pAll('eqreqs')).filter(r => !r.deleted && (store || r.owner === u)).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   rqF.tab ||= store ? 'pending' : 'mine';
   const tabs = store ? [['pending', 'À traiter'], ['approved', 'En cours'], ['all', 'Toutes']] : [['mine', 'Mes demandes']];
   const list = all.filter(r => rqF.tab === 'pending' ? r.status === 'pending' : rqF.tab === 'approved' ? r.status === 'approved' : true);
-  view.innerHTML = `${cloud.canEdit('registers') ? `<button class="btn primary big mod-new" id="rq-new">${ic('plus')} Nouvelle demande</button>` : ''}
+  view.innerHTML = `${cloud.canEdit('registers') ? `<button class="btn primary big mod-new eq-cta" id="rq-new">${ic('send')}<span>Demander du matériel<small>Le magasinier choisit le matériel disponible et vous l’attribue</small></span></button>` : ''}
     ${tabs.length > 1 ? `<div class="inc-tabs" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button type="button" class="${rqF.tab === k ? 'on' : ''}" data-rt="${k}">${esc(l)} <b>${all.filter(r => k === 'pending' ? r.status === 'pending' : k === 'approved' ? r.status === 'approved' : true).length}</b></button>`).join('')}</div>` : ''}
     <div class="rq-cards">${list.map(r => { const S = RQ_ST[r.status] || RQ_ST.pending; return `<a class="card link inc-card" href="#/eqreq/${r.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
       <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${rqRef(r)}</span></div>
@@ -4909,19 +4976,23 @@ async function vEqReq(id) {
         ${store && r.status === 'pending' ? `<div class="flow-2"><button class="btn danger" id="rq-ref">Refuser</button><button class="btn primary" id="rq-give">${ic('user', 18)} Attribuer du matériel</button></div>` : ''}
         ${store && r.status === 'approved' ? `<button class="btn primary block" id="rq-back">${ic('undo', 18)} Matériel rendu</button>` : ''}
         ${mine && r.status === 'pending' ? `<button class="btn block" id="rq-cancel" style="margin-top:8px">Annuler la demande</button>` : ''}
+        ${r.sign ? `<button class="btn block" id="rq-slip" style="margin-top:8px">${ic('download', 18)} Bon de sortie signé (PDF)</button>` : ''}
       </div></div>
     ${given.length || (r.bulk || []).length ? `<div class="section-head"><span>Matériel attribué</span></div><div class="rq-cards">${given.map(e => `<a class="card link inc-card" href="#/equip/${e.id}"><div class="act-title">${esc(eqName(e))}</div><div class="muted small">${esc([eqRef(e), eqStockFR(e), e.stock === 'out' ? (e.received ? 'reçu le ' + dateFR(e.received.date) : 'réception à confirmer') : ''].filter(Boolean).join(' · '))}</div></a>`).join('')}${(r.bulk || []).map(l => `<a class="card link inc-card" href="#/stock/${l.id}"><div class="act-title">${l.n} ${esc(l.unit)} · ${esc(l.name)}</div><div class="muted small">Sortie de stock</div></a>`).join('')}</div>` : ''}`;
+  $('#rq-slip')?.addEventListener('click', () => eqSlipPDF({ kind: 'out', items: given.filter(e => !e.bulk), lines: (r.bulk || []).map(l => ({ ...l, a: null })), name: r.sign.name, due: r.to || null, sig: r.sign, date: r.decision?.date || todayISO(), by: personFull(r.decision?.by, r.decision?.byName || '') }));
   $('#rq-cancel')?.addEventListener('click', async () => { if (!await confirmBox('Annuler la demande ?', '', 'Annuler la demande')) return; r.status = 'cancelled'; await db.put('eqreqs', r); render(); });
   $('#rq-ref')?.addEventListener('click', () => openSheet(`<h3>Refuser la demande</h3><label class="f" style="margin-top:0">Raison</label><input class="in" id="rr-t" placeholder="ex. plus en stock avant lundi" autocomplete="off">
     <div style="display:grid;gap:10px;margin-top:12px"><button class="btn danger block" id="rr-ok">Refuser</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
     el.querySelector('#rr-ok').onclick = async () => { const note = el.querySelector('#rr-t').value.trim(); if (!note) { toast('Indiquez la raison'); return; } r.status = 'refused'; r.decision = { note, ...eqMe() }; await db.put('eqreqs', r); close(); render(); };
   }));
-  $('#rq-give')?.addEventListener('click', () => eqPickSheet(eqs, { pre: r.eqId ? [r.eqId] : [], onPicked: (items, lines) => eqGive(items, lines, { to: r.owner, req: r.id, due: r.to || '', onDone: async () => {
-    r.status = 'approved'; r.eqIds = items.map(e => e.id); r.bulk = lines.map(l => ({ id: l.a.id, name: l.a.name, n: l.n, unit: l.a.unit || '' })); r.decision = { ...eqMe() }; await db.put('eqreqs', r); render(); } }) }));
+  $('#rq-give')?.addEventListener('click', () => eqPickSheet(eqs, { pre: r.eqId ? [r.eqId] : [], onPicked: (items, lines) => eqGive(items, lines, { to: r.owner, req: r.id, due: r.to || '', onSaved: async () => {
+    r.status = 'approved'; r.eqIds = items.map(e => e.id); r.bulk = lines.map(l => ({ id: l.a.id, name: l.a.name, n: l.n, unit: l.a.unit || '' })); r.decision = { ...eqMe() }; await db.put('eqreqs', r); }, onDone: () => render() }) }));
   $('#rq-back')?.addEventListener('click', async () => {
     if (!await confirmBox('Tout le matériel est rendu ?', 'Il retourne au magasin en bon état. S’il est abîmé, faites plutôt le retour depuis la fiche de l’équipement.', 'Oui, rendu')) return;
-    for (const e of given.filter(x => !x.bulk && x.stock === 'out')) { Object.assign(e, { stock: 'store', holder: null, holderName: '', operator: '', since: null, due: null, received: null }); e.moves = [...(e.moves || []), { t: 'in', ok: true, req: r.id, ...eqMe() }]; await db.put('equipment', e); }
-    r.status = 'returned'; r.returned = eqMe(); await db.put('eqreqs', r); toast('Matériel rendu au magasin'); render();
+    const back = given.filter(x => !x.bulk && x.stock === 'out'), who = back[0] ? eqHolder(back[0]) : personFull(r.owner, r.byName);
+    for (const e of back) { Object.assign(e, { stock: 'store', holder: null, holderName: '', operator: '', since: null, due: null, received: null }); e.moves = [...(e.moves || []), { t: 'in', ok: true, req: r.id, ...eqMe() }]; await db.put('equipment', e); }
+    r.status = 'returned'; r.returned = eqMe(); await db.put('eqreqs', r); toast('Matériel rendu au magasin');
+    if (back.length) eqSignHandover({ kind: 'in', items: back, name: who, req: r.id, onDone: () => render() }); else render();
   });
 }
 // ---------- Accueil : « Mes éléments à faire, vérifier ou suivre » (logique Oasis, un bloc par sujet) ----------
