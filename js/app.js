@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.66.0';
+export const APP_VERSION = '4.66.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4497,7 +4497,7 @@ async function vEquip(id) {
       <div class="ev-stats"><span><b>${eqLast(e) ? dateFR(eqLast(e)).slice(0, 5) : '—'}</b><small>dernier contrôle</small></span><span><b>${eqNext(e) ? dateFR(eqNext(e)).slice(0, 5) : '—'}</b><small>prochain</small></span><span><b>${(e.checks || []).length}</b><small>contrôles</small></span></div>
       <div class="flow-btns">${e.stock === 'out' && !e.received && e.holder && e.holder === cloud.uid() ? `<div style="display:grid;margin-bottom:8px"><button class="btn primary" id="q-rcv">${ic('check', 18)} J’ai bien reçu ce matériel</button></div>` : ''}${stockBtns ? `<div class="flow-1" style="display:grid;margin-bottom:8px">${stockBtns}</div>` : ''}
         <div class="${e.stock === 'repair' ? 'flow-1' : 'flow-2'}" style="${e.stock === 'repair' ? 'display:grid' : ''}">${e.stock === 'repair' ? '' : `<button class="btn ${e.outOfService ? 'primary' : 'danger'}" id="q-ko" ${e.outOfService && !(ehs || store) ? 'disabled' : ''}>${e.outOfService ? 'Remettre en service' : 'Hors service'}</button>`}<button class="btn ${e.stock === 'repair' ? '' : 'primary'}" id="q-check" ${eqReqs(e).length || e.recheck ? '' : 'disabled'}>${ic('check', 18)} Contrôler</button></div>
-        <div class="flow-2" style="margin-top:8px"><button class="btn" id="q-share">${ic('share', 18)} Envoyer la fiche</button><button class="btn" id="q-label">${ic('qr', 18)} Étiquette QR</button></div>
+        <div style="display:grid;margin-top:8px"><button class="btn" id="q-share">${ic('share', 18)} Envoyer la fiche</button></div>
         ${e.stock !== 'scrap' && edit ? `<button class="btn block ghost" id="q-sig" style="margin-top:4px">${ic('alert', 18)} Signaler une modification ou un incident</button>` : ''}</div>
     </div>
     ${e.outOfService && e.stock !== 'repair' && !(ehs || store) ? '<p class="muted small" style="margin:-4px 4px 12px">Seul l’EHS ou le magasinier peut le remettre en service.</p>' : ''}
@@ -4740,7 +4740,7 @@ async function vScan() {
   } catch { msg('Caméra indisponible : autorisez-la dans les réglages, ou prenez une photo de l’étiquette.'); $('.scan-wrap')?.classList.add('off'); }
 }
 async function vEquipList() {
-  setTop({ title: 'Équipement QHSE', sub: PROJECT?.name || '', actions: [{ icon: 'scan', aria: 'Scanner une étiquette QR', onClick: () => { location.hash = '#/scan'; } }] });
+  setTop({ title: 'Équipement QHSE', sub: PROJECT?.name || '' });
   await loadDir();
   const { subs, subList } = await maps();
   const raw = await pAll('equipment'), bulkL = raw.filter(e => e.bulk && !e.deleted).sort((a, b) => stLow(b) - stLow(a) || a.name.localeCompare(b.name, 'fr'));
@@ -4757,7 +4757,7 @@ async function vEquipList() {
       $('#st-new')?.addEventListener('click', () => newStockItem()); return;
     }
     const list = lt('equip', all.filter(e => (!eqF.st || (eqF.st === 'assigned' ? e.stock === 'out' : eqF.st === 'store' ? e.stock === 'store' && eqUsable(e) : eqF.st === 'todo' ? ['gates', 'overdue', 'due', 'out', 'repair'].includes(eqState(e)) : eqState(e) === eqF.st)) && (!eqF.cat || e.cat === eqF.cat) && (!eqF.sub || e.subId === eqF.sub)), e => e.arrival || e.createdAt, e => [eqRef(e), e.name, eqType(e), e.serial, e.zone].join(' '));
-    eqF.shown = list; const qb = $('#q-qr'); if (qb) qb.lastChild.textContent = ` QR (${list.length})`;
+    eqF.shown = list;
     view.querySelectorAll('[data-qst]').forEach(a => a.classList.toggle('sel', a.dataset.qst === eqF.st && !!eqF.st));
     $('#qbody').innerHTML = `<div class="inc-cards">${list.map(e => { const S = EQ_ST[eqState(e)]; return `<a class="card link inc-card" href="#/equip/${e.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
         <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${eqNext(e) ? 'avant le ' + dateFR(eqNext(e)) : ''}</span></div>
@@ -4771,7 +4771,7 @@ async function vEquipList() {
   };
   view.innerHTML = `${mgr ? `<button class="btn primary big mod-new eq-cta" id="q-new">${ic('plus')}<span>Enregistrer un équipement<small>Nouveau matériel arrivé sur le chantier · il passe par les 3 feux verts</small></span></button>`
       : `<button class="btn primary big mod-new eq-cta" id="q-ask">${ic('send')}<span>Demander du matériel<small>Le magasinier choisit le matériel disponible et vous l’attribue</small></span></button>`}
-    <div class="eq-tools"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>${mgr ? 'Demandes' : 'Mes demandes'}</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a><button class="btn" id="q-qr">${ic('qr', 18)}<span> Étiquettes QR</span></button><a class="btn" href="#/scan">${ic('scan', 18)}<span>Scanner</span></a></div>
+    <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>${mgr ? 'Demandes' : 'Mes demandes'}</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div>
     <div class="inc-tabs eq-tabs">${[['list', 'Équipements'], ['people', 'Par conducteur'], ...(bulkL.length ? [['stock', 'Stock']] : [])].map(([k, l]) => `<button type="button" class="${eqF.view === k ? 'on' : ''}" data-qv="${k}">${l}${k === 'people' && all.some(eqLate) ? ' <span class="eq-n">' + all.filter(eqLate).length + '</span>' : k === 'stock' && bulkL.some(stLow) ? ' <span class="eq-n">' + bulkL.filter(stLow).length + '</span>' : ''}</button>`).join('')}</div>
     ${eqF.view === 'list' ? ltBar('equip') : ''}
     ${eqF.view === 'list' ? `<div class="glance ev-glance"><a data-qst="store"><b>${all.filter(e => e.stock === 'store' && eqUsable(e)).length}</b><span>Disponible</span></a><a data-qst="assigned"><b>${all.filter(e => e.stock === 'out').length}</b><span>Attribué</span></a><a data-qst="todo" class="${n('overdue') + n('out') ? 'is-late' : ''}"><b>${n('gates') + n('overdue') + n('due') + n('out') + n('repair')}</b><span>À régler</span></a></div>
@@ -4786,7 +4786,7 @@ async function vEquipList() {
   $('#q-ask')?.addEventListener('click', () => newEqReq());
   $('#q-reg')?.addEventListener('click', () => newEquip());
   $('#q-scr')?.addEventListener('click', () => { eqF.scrap = !eqF.scrap; render(); });
-  $('#q-qr').onclick = () => eqLabelsPDF(eqF.shown || []);
+
   $('#q-fcat')?.addEventListener('change', x => { eqF.cat = x.target.value; draw(); });
   $('#q-fsub')?.addEventListener('change', x => { eqF.sub = x.target.value; draw(); });
   view.querySelectorAll('[data-qst]').forEach(a => a.onclick = () => { eqF.st = eqF.st === a.dataset.qst ? '' : a.dataset.qst; draw(); });

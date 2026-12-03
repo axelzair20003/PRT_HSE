@@ -1495,3 +1495,6 @@ h1, h2, h3, .section-head { letter-spacing: -0.01em; text-wrap: balance; }
 .eq-ck-b > span:last-child { padding-top: 1px; }
 .eq-na-b { flex: none; min-width: 52px; border: 0; border-left: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; border-radius: 0 10px 10px 0; touch-action: manipulation; }
 .eq-na-b.on { background: #7A8794; color: #fff; }
+.eq-tools.eq-tools-1 { grid-template-columns: 1fr; }
+.eq-tools.eq-tools-1 .btn { flex-direction: row; gap: 8px; font-size: 14px; }
+.eq-tools.eq-tools-1 .eq-n { position: static; }
