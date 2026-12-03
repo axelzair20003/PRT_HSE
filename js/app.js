@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.62.0';
+export const APP_VERSION = '4.63.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -1997,7 +1997,7 @@ async function exportPowerBI(opts = {}) {
   const meRows = (await pAll('metrics')).filter(x => !x.deleted).map(x => ({ metric_id: metRef(x), annee: +x.year || null, mois: +x.month || null, etape: MET_ST[x.status]?.fr || '', perimetre: x.scope === 'office' ? 'Bureau' : 'Chantier', bureau: x.office || '', pays: x.country || '',
     declare_par: x.reporterName || '', activites: x.active === false ? 'Non' : 'Oui', ...Object.fromEntries(MET_CATS.flatMap(([k]) => [[`heures_${k}`, x.hours?.[k]?.h ?? null], [`personnes_${k}`, x.hours?.[k]?.n ?? null]])), heures_total: metHours(x), revue_mensuelle: x.perfReview === true ? 'Oui' : x.perfReview === false ? 'Non' : '' }));
   if (meRows.length) add(meRows, 'Metrics HSE', { metric_id: 14 });
-  const eqRows = (await pAll('equipment')).filter(x => !x.deleted && sel(x)).map(eqNorm).map(x => ({ equipement_id: eqRef(x), statut: EQ_ST[eqState(x)].fr, magasin: eqStocked(x) ? eqStockFR(x) : '', operateur: x.operator || '', feux_verts: x.gates ? ['g1', 'g2', 'g3'].filter(g => ['ok', 'na'].includes(x.gates[g]?.st)).length + '/3' : '', type: EQ_CATS[x.cat]?.l || '', precision: x.sub || x.subOther || '', nom: x.name || '', fabricant: x.manufacturer || '', modele: x.model || '', numero_serie: x.serial || '',
+  const eqRows = (await pAll('equipment')).filter(x => !x.deleted && !x.bulk && sel(x)).map(eqNorm).map(x => ({ equipement_id: eqRef(x), statut: EQ_ST[eqState(x)].fr, magasin: eqStocked(x) ? eqStockFR(x) : '', operateur: x.operator || '', feux_verts: x.gates ? ['g1', 'g2', 'g3'].filter(g => ['ok', 'na'].includes(x.gates[g]?.st)).length + '/3' : '', type: EQ_CATS[x.cat]?.l || '', precision: x.sub || x.subOther || '', nom: x.name || '', fabricant: x.manufacturer || '', modele: x.model || '', numero_serie: x.serial || '',
     proprietaire: EQ_OWN[x.ownership] || '', entreprise: subs[x.subId]?.name || '', zone: x.zone || '', exigences: eqReqs(x).map(r => EQ_REQ[r][0]).join(', '), dernier_controle: D(eqLast(x)), prochain_controle: D(eqNext(x)),
     ...Object.fromEntries(Object.keys(EQ_REQ).flatMap(r => [[`dernier_${r}`, D(x.last?.[r])], [`prochain_${r}`, D(x.next?.[r])]])), arrivee: D(x.arrival), responsable: x.responsible || '', utilise_par: x.usedBy || '' }));
   if (eqRows.length) add(eqRows, 'Equipements', { type: 24, precision: 28 });
@@ -4342,7 +4342,8 @@ const eqState = e => { eqNorm(e); if (e.stock === 'scrap') return 'scrap'; if (e
   const n = eqNext(e); if (!n) return 'registered'; if (n < todayISO()) return 'overdue'; return (new Date(n) - Date.now()) / 864e5 <= 30 ? 'due' : 'registered'; };
 const eqUsable = e => ['registered', 'due'].includes(eqState(e));
 const eqHolder = e => e.stock === 'out' ? personFull(e.holder, e.holderName || '—') : '';
-const eqStockFR = e => e.stock === 'out' ? 'Attribué à ' + eqHolder(e) : e.stock === 'repair' ? 'En réparation' : e.stock === 'scrap' ? 'Rebut' : 'Au magasin';
+const eqLate = e => e.stock === 'out' && !!e.due && e.due < todayISO();
+const eqStockFR = e => e.stock === 'out' ? 'Attribué à ' + eqHolder(e) + (e.due ? (eqLate(e) ? ' · retour en retard' : ' · retour le ' + dateFR(e.due)) : '') : e.stock === 'repair' ? 'En réparation' : e.stock === 'scrap' ? 'Rebut' : 'Au magasin';
 const eqWhyNot = e => { const s = eqState(e); return s === 'gates' ? 'Les 3 feux verts ne sont pas tous verts.' : s === 'overdue' ? 'Un contrôle est en retard.' : s === 'out' ? 'L’équipement est hors service.' : s === 'repair' ? 'L’équipement est en réparation.' : s === 'scrap' ? 'L’équipement est au rebut.' : ''; };
 const eqAddPeriod = (e, r, d) => { const q = EQ_REQ[r]; if (q?.[2]) { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + q[2]); return x.toISOString().slice(0, 10); } return addMonths(d, e.cat === 'plant' && r === 'ii' ? 3 : q[1]); };
 const eqType = e => [EQ_CATS[e.cat]?.fr, EQ_FR[e.sub] || e.sub || e.subOther].filter(Boolean).join(' | ');
@@ -4401,7 +4402,7 @@ async function eqShare(e) {
   try { await navigator.clipboard.writeText(text); toast('Fiche copiée : collez-la dans un mail ou Teams'); } catch { toast('Copie impossible sur cet appareil'); }
 }
 /** magasin : attribuer un équipement (le serveur vérifie aussi feux, contrôles et rôle) */
-function eqAssignSheet(list, { to = '', req = null, onDone } = {}) {
+function eqAssignSheet(list, { to = '', req = null, due = '', onDone } = {}) {
   const bad = list.filter(e => !eqUsable(e) || e.stock !== 'store');
   if (bad.length) { toast(`${bad[0].name || eqRef(bad[0])} : ${eqWhyNot(bad[0]) || 'n’est pas au magasin.'}`, 4500); return; }
   const op = list.some(e => eqP(e)?.operator);
@@ -4410,7 +4411,8 @@ function eqAssignSheet(list, { to = '', req = null, onDone } = {}) {
     <label class="f" style="margin-top:0">À qui ?</label>${people.length ? `<select class="in" id="as-u"><option value="">— Choisir —</option>${people.map(([id, p]) => `<option value="${esc(id)}" ${id === to ? 'selected' : ''}>${esc(p?.name || p?.email || id)}</option>`).join('')}</select>` : `<input class="in" id="as-n" placeholder="Nom du conducteur" autocomplete="off">`}
     ${op ? `<label class="f">Opérateur / machiniste</label><input class="in" id="as-op" placeholder="Nom de la personne qui conduit" autocomplete="off">
       <label class="perm-row" style="margin-top:8px"><span class="grow"><b>Formation de conduite vérifiée</b><small class="muted"> · obligatoire (IV.3-7 1°)</small></span><input type="checkbox" class="switch" id="as-tr"></label>` : ''}
-    <label class="f">Remarque</label><input class="in" id="as-t" placeholder="ex. jusqu’au 15/12, zone B" autocomplete="off">
+    <label class="f">Retour prévu le <span class="muted small">(facultatif)</span></label><input class="in" type="date" id="as-due" value="${esc(due || '')}" min="${todayISO()}">
+    <label class="f">Remarque</label><input class="in" id="as-t" placeholder="ex. zone B, pose des gaines" autocomplete="off">
     <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="as-ok">Attribuer</button><button class="btn block" data-close>Annuler</button></div>`,
   (el, close) => {
     el.querySelector('#as-ok').onclick = async () => {
@@ -4420,8 +4422,9 @@ function eqAssignSheet(list, { to = '', req = null, onDone } = {}) {
       if (op && (!operator || !el.querySelector('#as-tr').checked)) { toast('Indiquez l’opérateur et confirmez sa formation'); return; }
       const note = el.querySelector('#as-t').value.trim(), me = eqMe();
       for (const e of list) {
-        Object.assign(e, { stock: 'out', holder: uid || null, holderName: name, operator: operator || '', since: me.date });
-        e.moves = [...(e.moves || []), { t: 'out', to: uid || null, toName: name, operator, note, req, ...me }];
+        const dueD = el.querySelector('#as-due').value || null;
+        Object.assign(e, { stock: 'out', holder: uid || null, holderName: name, operator: operator || '', since: me.date, due: dueD, received: null });
+        e.moves = [...(e.moves || []), { t: 'out', to: uid || null, toName: name, operator, note, req, due: dueD, ...me }];
         await db.put('equipment', e);
       }
       close(); toast(list.length > 1 ? `${list.length} équipements attribués` : 'Équipement attribué'); onDone?.(uid || null, name);
@@ -4438,7 +4441,7 @@ function eqReturnSheet(e, onDone) {
     el.querySelector('#rt-r').onclick = x => { const b = x.target.closest('[data-v]'); if (!b) return; ok = b.dataset.v === '1'; el.querySelectorAll('#rt-r button').forEach(z => z.classList.toggle('on', z === b)); };
     el.querySelector('#rt-ok').onclick = async () => {
       const note = el.querySelector('#rt-t').value.trim();
-      Object.assign(e, { stock: ok ? 'store' : 'repair', holder: null, holderName: '', operator: '', since: null });
+      Object.assign(e, { stock: ok ? 'store' : 'repair', holder: null, holderName: '', operator: '', since: null, due: null, received: null });
       if (!ok) e.outOfService = true;
       e.moves = [...(e.moves || []), { t: 'in', ok, note, ...eqMe() }];
       await db.put('equipment', e); close(); toast(ok ? 'Retour enregistré' : 'Endommagé : hors service, en réparation'); onDone?.();
@@ -4449,6 +4452,7 @@ const EQ_MOVE = { out: 'Attribué', in: 'Rendu au magasin', repair: 'Envoyé en 
 async function vEquip(id) {
   const e = await db.get('equipment', id);
   if (!e || e.deleted) return vNotFound();
+  if (e.bulk) { location.replace('#/stock/' + e.id); return; }
   eqNorm(e); await loadDir();
   const { subList, plans, planList } = await maps();
   const st = EQ_ST[eqState(e)], plan = plans[e.planId] || planList[0] || null, P = eqP(e);
@@ -4472,10 +4476,11 @@ async function vEquip(id) {
       <div class="row wrap" style="gap:8px"><span class="stage-chip" style="--sc:${st.c};--sf:${st.fg}">${st.fr}</span>${stocked ? `<span class="chip eq-stock s-${esc(e.stock)}">${esc(eqStockFR(e))}</span>` : ''}<span class="grow"></span><span class="muted small">${eqRef(e)}</span></div>
       <div class="act-head-title">${esc(e.name || EQ_FR[e.sub] || e.sub || 'Nouvel équipement')}</div>
       <div class="muted small">${esc(eqType(e))}${P ? ' · ' + esc(P.l) : ''}</div>
-      ${e.stock === 'out' && (e.operator || e.since) ? `<div class="muted small">${e.operator ? 'Opérateur : ' + esc(e.operator) + ' · ' : ''}${e.since ? 'depuis le ' + dateFR(e.since) : ''}</div>` : ''}
+      ${e.stock === 'out' ? `<div class="muted small">${esc([e.operator ? 'Opérateur : ' + e.operator : '', e.since ? 'depuis le ' + dateFR(e.since) : '', e.received ? 'reçu le ' + dateFR(e.received.date) : 'réception pas encore confirmée'].filter(Boolean).join(' · '))}</div>` : ''}
+      ${eqLate(e) ? `<div class="notice warn small" style="margin-top:8px">Retour prévu le ${dateFR(e.due)} : en retard.</div>` : ''}
       ${!usable && stocked && e.stock !== 'scrap' ? `<div class="notice warn small" style="margin-top:8px">${esc(eqWhyNot(e))} Il ne peut pas être attribué.</div>` : ''}
       <div class="ev-stats"><span><b>${eqLast(e) ? dateFR(eqLast(e)).slice(0, 5) : '—'}</b><small>dernier contrôle</small></span><span><b>${eqNext(e) ? dateFR(eqNext(e)).slice(0, 5) : '—'}</b><small>prochain</small></span><span><b>${(e.checks || []).length}</b><small>contrôles</small></span></div>
-      <div class="flow-btns">${stockBtns ? `<div class="flow-1" style="display:grid;margin-bottom:8px">${stockBtns}</div>` : ''}
+      <div class="flow-btns">${e.stock === 'out' && !e.received && e.holder && e.holder === cloud.uid() ? `<div style="display:grid;margin-bottom:8px"><button class="btn primary" id="q-rcv">${ic('check', 18)} J’ai bien reçu ce matériel</button></div>` : ''}${stockBtns ? `<div class="flow-1" style="display:grid;margin-bottom:8px">${stockBtns}</div>` : ''}
         <div class="${e.stock === 'repair' ? 'flow-1' : 'flow-2'}" style="${e.stock === 'repair' ? 'display:grid' : ''}">${e.stock === 'repair' ? '' : `<button class="btn ${e.outOfService ? 'primary' : 'danger'}" id="q-ko" ${e.outOfService && !(ehs || store) ? 'disabled' : ''}>${e.outOfService ? 'Remettre en service' : 'Hors service'}</button>`}<button class="btn ${e.stock === 'repair' ? '' : 'primary'}" id="q-check" ${eqReqs(e).length ? '' : 'disabled'}>${ic('check', 18)} Contrôler</button></div>
         <div class="flow-2" style="margin-top:8px"><button class="btn" id="q-share">${ic('share', 18)} Envoyer la fiche</button><button class="btn" id="q-label">${ic('qr', 18)} Étiquette QR</button></div></div>
     </div>
@@ -4508,7 +4513,7 @@ async function vEquip(id) {
     <div class="section-head"><span>Historique des contrôles</span></div>
     <div class="card">${(e.checks || []).length ? `<ol class="history">${[...e.checks].reverse().map(c => `<li class="${c.ok ? 'h-approve' : 'h-refuse'}"><span><b>${esc(EQ_REQ[c.req]?.[0] || (c.req === 'init' ? 'Vérification initiale' : 'Contrôle'))} · ${c.ok ? 'conforme' : 'non conforme'}</b> <span class="muted">par ${esc(personFull(c.by, c.byName || '—'))}</span>${c.note ? `<q>${esc(c.note)}</q>` : ''}</span><small>${dateFR(c.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de contrôle.</p>'}</div>
     ${stocked ? `<div class="section-head"><span>Mouvements du magasin</span></div>
-    <div class="card">${(e.moves || []).length ? `<ol class="history">${[...e.moves].reverse().map(m => `<li class="${m.t === 'in' && m.ok === false || m.t === 'scrap' ? 'h-refuse' : 'h-approve'}"><span><b>${esc(EQ_MOVE[m.t] || m.t)}${m.t === 'out' ? ' à ' + esc(personFull(m.to, m.toName || '—')) : ''}${m.t === 'in' && m.ok === false ? ' · endommagé' : ''}</b> <span class="muted">par ${esc(personFull(m.by, m.byName || '—'))}</span>${m.operator ? `<q>Opérateur : ${esc(m.operator)}</q>` : ''}${m.note ? `<q>${esc(m.note)}</q>` : ''}</span><small>${dateFR(m.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de mouvement.</p>'}
+    <div class="card">${(e.moves || []).length ? `<ol class="history">${[...e.moves].reverse().map(m => `<li class="${m.t === 'in' && m.ok === false || m.t === 'scrap' ? 'h-refuse' : 'h-approve'}"><span><b>${esc(EQ_MOVE[m.t] || m.t)}${m.t === 'out' ? ' à ' + esc(personFull(m.to, m.toName || '—')) : ''}${m.t === 'in' && m.ok === false ? ' · endommagé' : ''}</b> <span class="muted">par ${esc(personFull(m.by, m.byName || '—'))}</span>${m.operator ? `<q>Opérateur : ${esc(m.operator)}</q>` : ''}${m.due ? `<q>Retour prévu le ${dateFR(m.due)}</q>` : ''}${m.note ? `<q>${esc(m.note)}</q>` : ''}</span><small>${dateFR(m.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de mouvement.</p>'}
       ${store && e.stock !== 'scrap' ? `<div class="flow-2" style="margin-top:12px">${e.stock === 'store' ? `<button class="btn" id="q-rep">Envoyer en réparation</button>` : '<span></span>'}<button class="btn danger" id="q-scrap">Mettre au rebut</button></div>` : ''}</div>` : ''}
     <div class="flow-2" style="margin-top:16px"><button class="btn" id="q-dup">${ic('copy', 18)} Dupliquer</button>${isMine(e) || cloud.isAdmin() ? `<button class="btn danger" id="q-del">${ic('trash')} Supprimer</button>` : '<span></span>'}</div>`;
   bindFields($('#q-f'), e, fl => fl ? save.flush() : save());
@@ -4559,10 +4564,11 @@ async function vEquip(id) {
     if (ev.target.closest('#q-share')) { save.flush(); eqShare(e); return; }
     if (ev.target.closest('#q-as')) { save.flush(); if (!usable) { toast(eqWhyNot(e), 4000); return; } eqAssignSheet([e], { onDone: () => render() }); return; }
     if (ev.target.closest('#q-ret')) { save.flush(); eqReturnSheet(e, () => render()); return; }
+    if (ev.target.closest('#q-rcv')) { e.received = { date: todayISO(), by: cloud.uid() }; await db.put('equipment', e); toast('Réception confirmée'); render(); return; }
     if (ev.target.closest('#q-req')) { save.flush(); newEqReq({ eqId: e.id, cat: e.cat, what: e.name || EQ_FR[e.sub] || e.sub || eqRef(e) }); return; }
     if (ev.target.closest('#q-rep')) { e.stock = 'repair'; e.moves = [...(e.moves || []), { t: 'repair', ...eqMe() }]; await db.put('equipment', e); toast('Envoyé en réparation'); render(); return; }
     if (ev.target.closest('#q-back')) { if (!await confirmBox('Réparé ?', 'L’équipement revient au magasin et en service. Faites un contrôle si la réparation touche la sécurité.', 'Oui, réparé')) return; e.stock = 'store'; e.outOfService = false; e.moves = [...(e.moves || []), { t: 'store', ...eqMe() }]; await db.put('equipment', e); toast('Remis au magasin et en service'); render(); return; }
-    if (ev.target.closest('#q-scrap') && await confirmBox('Mettre au rebut ?', 'L’équipement ne pourra plus être utilisé ni attribué.', 'Mettre au rebut')) { Object.assign(e, { stock: 'scrap', holder: null, holderName: '', operator: '' }); e.moves = [...(e.moves || []), { t: 'scrap', ...eqMe() }]; await db.put('equipment', e); toast('Mis au rebut'); render(); return; }
+    if (ev.target.closest('#q-scrap') && await confirmBox('Mettre au rebut ?', 'L’équipement ne pourra plus être utilisé ni attribué.', 'Mettre au rebut')) { Object.assign(e, { stock: 'scrap', holder: null, holderName: '', operator: '', due: null, received: null }); e.moves = [...(e.moves || []), { t: 'scrap', ...eqMe() }]; await db.put('equipment', e); toast('Mis au rebut'); render(); return; }
     if (ev.target.closest('#q-dup')) {
       save.flush();
       const n = await promptNumber('Dupliquer', 'Combien de copies ? (même type, même fabricant ; n° de série, photos et historique vides)');
@@ -4601,7 +4607,7 @@ async function vEquip(id) {
     if (ev.target.closest('#q-del') && await confirmBox('Supprimer cet équipement ?', '', 'Supprimer')) { await db.remove('equipment', e.id); location.replace('#/equipment'); }
   });
 }
-const eqF = { st: '', cat: '', sub: '' };
+const eqF = { st: '', cat: '', sub: '', view: '' };
 // ---- v4.47 : recherche globale (tous les modules du chantier) ----
 async function globalSearch() {
   const nz = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -4693,10 +4699,17 @@ async function vEquipList() {
   setTop({ title: 'Équipement QHSE', sub: PROJECT?.name || '', actions: [{ icon: 'scan', aria: 'Scanner une étiquette QR', onClick: () => { location.hash = '#/scan'; } }] });
   await loadDir();
   const { subs, subList } = await maps();
-  const all = (await pAll('equipment')).map(eqNorm).filter(e => e.stock !== 'scrap').sort((a, b) => (eqNext(a) || '9').localeCompare(eqNext(b) || '9'));
+  const raw = await pAll('equipment'), bulkL = raw.filter(e => e.bulk && !e.deleted).sort((a, b) => stLow(b) - stLow(a) || a.name.localeCompare(b.name, 'fr'));
+  eqF.view ||= 'list';
+  const all = raw.filter(e => !e.bulk).map(eqNorm).filter(e => e.stock !== 'scrap').sort((a, b) => (eqNext(a) || '9').localeCompare(eqNext(b) || '9'));
   const n = k => all.filter(e => eqState(e) === k).length;
   const nReq = (await pAll('eqreqs')).filter(r => !r.deleted && r.status === 'pending' && (cloud.hasPerm('store') || r.owner === cloud.uid())).length;
   const draw = () => {
+    if (eqF.view === 'people') { $('#qbody').innerHTML = eqPeopleHTML(all); eqPeopleBind(all, () => render()); return; }
+    if (eqF.view === 'stock') {
+      $('#qbody').innerHTML = `${cloud.hasPerm('store') ? `<button class="btn primary block" id="st-new" style="margin-bottom:12px">${ic('plus', 18)} Nouvel article en stock</button>` : ''}<div class="rq-cards">${bulkL.map(a => `<a class="card link inc-card" href="#/stock/${a.id}" style="box-shadow:inset 4px 0 0 ${stLow(a) ? '#C62828' : '#2E7D32'}, var(--sh-1)"><div class="row" style="gap:8px"><span class="grow act-title" style="margin:0">${esc(a.name)}</span><b class="st-n ${stLow(a) ? 'low' : ''}">${a.qty || 0}</b></div><div class="muted small">${esc(a.unit || 'pièces')}${stLow(a) ? ' · stock bas' : ''}</div></a>`).join('') || '<div class="empty">Aucun article. Ajoutez ici le petit matériel compté en quantité.</div>'}</div>`;
+      $('#st-new')?.addEventListener('click', () => newStockItem()); return;
+    }
     const list = lt('equip', all.filter(e => (!eqF.st || (eqF.st === 'assigned' ? e.stock === 'out' : eqF.st === 'store' ? e.stock === 'store' && eqUsable(e) : eqF.st === 'todo' ? ['gates', 'overdue', 'due', 'out', 'repair'].includes(eqState(e)) : eqState(e) === eqF.st)) && (!eqF.cat || e.cat === eqF.cat) && (!eqF.sub || e.subId === eqF.sub)), e => e.arrival || e.createdAt, e => [eqRef(e), e.name, eqType(e), e.serial, e.zone].join(' '));
     eqF.shown = list; const qb = $('#q-qr'); if (qb) qb.lastChild.textContent = ` QR (${list.length})`;
     view.querySelectorAll('[data-qst]').forEach(a => a.classList.toggle('sel', a.dataset.qst === eqF.st && !!eqF.st));
@@ -4710,16 +4723,19 @@ async function vEquipList() {
           <td>${esc(eqReqs(e).map(r => EQ_REQ[r][0]).join(', ') || 'Nothing required')}</td><td>${eqLast(e) ? dateFR(eqLast(e)) : ''}</td><td>${eqNext(e) ? dateFR(eqNext(e)) : ''}</td><td>${e.arrival ? dateFR(e.arrival) : ''}</td><td>${esc(eqStocked(e) ? eqStockFR(e) : e.responsible || '')}</td><td>${esc(subs[e.subId]?.name || 'JDN-Besix')}</td></tr>`; }).join('')}</tbody></table></div>` : ''}`;
     view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = x => { if (!x.target.closest('a')) location.hash = r.dataset.href; });
   };
-  view.innerHTML = `<button class="btn primary big mod-new" id="q-new">${ic('plus')} Ajouter un équipement</button><div class="eq-tools"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>Demandes</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a><button class="btn" id="q-qr">${ic('qr', 18)}<span> Étiquettes QR</span></button><a class="btn" href="#/scan">${ic('scan', 18)}<span>Scanner</span></a></div>${ltBar('equip')}
-    <div class="glance ev-glance"><a data-qst="store"><b>${all.filter(e => e.stock === 'store' && eqUsable(e)).length}</b><span>Disponible</span></a><a data-qst="assigned"><b>${all.filter(e => e.stock === 'out').length}</b><span>Attribué</span></a><a data-qst="todo" class="${n('overdue') + n('out') ? 'is-late' : ''}"><b>${n('gates') + n('overdue') + n('due') + n('out') + n('repair')}</b><span>À régler</span></a></div>
+  view.innerHTML = `<button class="btn primary big mod-new" id="q-new">${ic('plus')} Ajouter un équipement</button><div class="eq-tools"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>Demandes</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a><button class="btn" id="q-qr">${ic('qr', 18)}<span> Étiquettes QR</span></button><a class="btn" href="#/scan">${ic('scan', 18)}<span>Scanner</span></a></div>
+    <div class="inc-tabs eq-tabs">${[['list', 'Équipements'], ['people', 'Par conducteur'], ['stock', 'Stock']].map(([k, l]) => `<button type="button" class="${eqF.view === k ? 'on' : ''}" data-qv="${k}">${l}${k === 'people' && all.some(eqLate) ? ' <span class="eq-n">' + all.filter(eqLate).length + '</span>' : k === 'stock' && bulkL.some(stLow) ? ' <span class="eq-n">' + bulkL.filter(stLow).length + '</span>' : ''}</button>`).join('')}</div>
+    ${eqF.view === 'list' ? ltBar('equip') : ''}
+    ${eqF.view === 'list' ? `<div class="glance ev-glance"><a data-qst="store"><b>${all.filter(e => e.stock === 'store' && eqUsable(e)).length}</b><span>Disponible</span></a><a data-qst="assigned"><b>${all.filter(e => e.stock === 'out').length}</b><span>Attribué</span></a><a data-qst="todo" class="${n('overdue') + n('out') ? 'is-late' : ''}"><b>${n('gates') + n('overdue') + n('due') + n('out') + n('repair')}</b><span>À régler</span></a></div>
     <div class="btns" style="margin:0 0 12px"><select class="in" id="q-fcat"><option value="">Tous les types</option>${Object.entries(EQ_CATS).map(([k, c]) => `<option value="${k}" ${eqF.cat === k ? 'selected' : ''}>${esc(c.fr || c.l)}</option>`).join('')}</select>
-      <select class="in" id="q-fsub"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${eqF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+      <select class="in" id="q-fsub"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${eqF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>` : ''}
     <div id="qbody"></div>`;
-  draw(); ltBind('equip', draw, 'Equipements');
+  draw(); if (eqF.view === 'list') ltBind('equip', draw, 'Equipements');
+  view.querySelectorAll('[data-qv]').forEach(b => b.onclick = () => { eqF.view = b.dataset.qv; render(); });
   $('#q-new').onclick = () => newEquip();
   $('#q-qr').onclick = () => eqLabelsPDF(eqF.shown || []);
-  $('#q-fcat').onchange = x => { eqF.cat = x.target.value; draw(); };
-  $('#q-fsub').onchange = x => { eqF.sub = x.target.value; draw(); };
+  $('#q-fcat')?.addEventListener('change', x => { eqF.cat = x.target.value; draw(); });
+  $('#q-fsub')?.addEventListener('change', x => { eqF.sub = x.target.value; draw(); });
   view.querySelectorAll('[data-qst]').forEach(a => a.onclick = () => { eqF.st = eqF.st === a.dataset.qst ? '' : a.dataset.qst; draw(); });
 }
 
@@ -4747,6 +4763,114 @@ function newEqReq(pre = {}) {
     };
   });
 }
+// ---------- v4.63 : choix du matériel (équipements + articles en quantité), stock en quantité, vue par conducteur ----------
+const eqName = e => e.name || EQ_FR[e.sub] || e.sub || eqRef(e);
+const stLow = a => (a.qty || 0) <= (a.min || 0);
+/** feuille : cocher des équipements disponibles et des quantités d'articles → onPicked(équipements, [{ a, n }]) */
+function eqPickSheet(eqs, { title = 'Choisir le matériel', pre = [], onPicked }) {
+  const free = eqs.filter(e => !e.bulk && eqStocked(e) && e.stock === 'store' && eqUsable(e));
+  const bulk = eqs.filter(e => e.bulk && !e.deleted && (e.qty || 0) > 0);
+  if (!free.length && !bulk.length) { toast('Aucun matériel utilisable au magasin', 4000); return; }
+  const sel = new Set(pre.filter(id => free.some(e => e.id === id))), qn = {};
+  openSheet(`<h3>${esc(title)}</h3><p class="muted small" style="margin-top:0">Seul le matériel au magasin avec ses 3 feux verts et ses contrôles à jour apparaît.</p>
+    <input class="in" type="search" id="rg-q" placeholder="Rechercher…" autocomplete="off" style="margin-bottom:8px"><div id="rg-l" class="eq-pick"></div>
+    <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="rg-ok">Continuer</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+    const draw = () => {
+      const q = el.querySelector('#rg-q').value.toLowerCase(), hit = e => !q || [e.name, EQ_FR[e.sub], e.sub, eqRef(e), e.serial].join(' ').toLowerCase().includes(q);
+      const B = bulk.filter(hit), F = free.filter(hit);
+      el.querySelector('#rg-l').innerHTML = (F.length ? `<div class="eq-pick-h">Équipements</div>${F.map(e => `<label class="perm-row"><span class="grow eq-pk-t"><b>${esc(eqName(e))}</b><small class="muted">${esc([eqRef(e), EQ_FR[e.sub] || EQ_CATS[e.cat]?.fr].join(' · '))}</small></span><input type="checkbox" data-pk="${e.id}" ${sel.has(e.id) ? 'checked' : ''}></label>`).join('')}` : '')
+        + (B.length ? `<div class="eq-pick-h">Articles en quantité</div>${B.map(a => `<div class="perm-row"><span class="grow eq-pk-t"><b>${esc(a.name)}</b><small class="muted">${a.qty} ${esc(a.unit || 'pièces')} en stock</small></span><input class="in eq-qn" type="number" inputmode="numeric" min="0" max="${a.qty}" data-qn="${a.id}" value="${qn[a.id] || ''}" placeholder="0" aria-label="Quantité"></div>`).join('')}` : '')
+        || '<p class="muted small">Rien ne correspond.</p>';
+    };
+    draw(); el.querySelector('#rg-q').oninput = draw;
+    el.querySelector('#rg-l').onchange = x => { const k = x.target.dataset.pk; if (k) x.target.checked ? sel.add(k) : sel.delete(k); };
+    el.querySelector('#rg-l').oninput = x => { const k = x.target.dataset.qn; if (k) qn[k] = Math.max(0, Math.floor(+x.target.value || 0)); };
+    el.querySelector('#rg-ok').onclick = () => {
+      const lines = bulk.filter(a => qn[a.id] > 0).map(a => ({ a, n: Math.min(qn[a.id], a.qty) }));
+      if (!sel.size && !lines.length) { toast('Cochez un équipement ou indiquez une quantité'); return; }
+      close(); setTimeout(() => onPicked(free.filter(e => sel.has(e.id)), lines), 380);
+    };
+  });
+}
+/** sorties d'articles en quantité vers une personne */
+async function stOut(lines, uid, name, req = null) {
+  const me = eqMe();
+  for (const { a, n } of lines) { a.qty = Math.max(0, (a.qty || 0) - n); a.issues = [...(a.issues || []), { t: 'out', n, to: uid || null, toName: name, req, ...me }]; await db.put('equipment', a); }
+}
+/** attribution complète : équipements (avec la feuille d'attribution) + articles */
+function eqGive(items, lines, { to = '', req = null, due = '', onDone } = {}) {
+  if (items.length) return eqAssignSheet(items, { to, req, due, onDone: async (uid, name) => { await stOut(lines, uid, name, req); onDone?.(uid, name); } });
+  const people = Object.entries(DIR).filter(([, p]) => p?.active !== false).sort((a, b) => String(a[1]?.name || '').localeCompare(String(b[1]?.name || ''), 'fr'));
+  openSheet(`<h3>Sortie de stock</h3><p class="muted small" style="margin-top:0">${esc(lines.map(l => `${l.n} ${l.a.unit || 'pièces'} · ${l.a.name}`).join(' · '))}</p>
+    <label class="f">À qui ?</label>${people.length ? `<select class="in" id="so-u"><option value="">— Choisir —</option>${people.map(([id, p]) => `<option value="${esc(id)}" ${id === to ? 'selected' : ''}>${esc(p?.name || p?.email || id)}</option>`).join('')}</select>` : `<input class="in" id="so-n" placeholder="Nom du conducteur" autocomplete="off">`}
+    <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="so-ok">Valider la sortie</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+    el.querySelector('#so-ok').onclick = async () => {
+      const uid = el.querySelector('#so-u')?.value || '', name = uid ? personFull(uid) : (el.querySelector('#so-n')?.value || '').trim();
+      if (!uid && !name) { toast('Choisissez la personne'); return; }
+      await stOut(lines, uid, name, req); close(); toast('Sortie de stock enregistrée'); onDone?.(uid || null, name);
+    };
+  });
+}
+async function newStockItem() {
+  openSheet(`<h3>Nouvel article en stock</h3><p class="muted small" style="margin-top:0">Pour le petit matériel compté en quantité (gants, cônes, rubalise, disques…).</p>
+    <label class="f">Article</label><input class="in" id="si-n" placeholder="ex. Gants anti-coupure taille 9" autocomplete="off">
+    <div class="row" style="gap:8px"><label class="grow"><span class="f">Quantité</span><input class="in" id="si-q" type="number" inputmode="numeric" min="0" value="0"></label>
+      <label class="grow"><span class="f">Unité</span><select class="in" id="si-u">${['pièces', 'paires', 'rouleaux', 'boîtes', 'mètres', 'litres'].map(u => `<option>${u}</option>`).join('')}</select></label></div>
+    <label class="f">Alerte quand il reste</label><input class="in" id="si-m" type="number" inputmode="numeric" min="0" value="5">
+    <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="si-ok">Créer l’article</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+    el.querySelector('#si-ok').onclick = async () => {
+      const name = el.querySelector('#si-n').value.trim(); if (!name) { toast('Indiquez l’article'); return; }
+      const q = Math.max(0, Math.floor(+el.querySelector('#si-q').value || 0));
+      const a = await db.put('equipment', { owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, bulk: true, cat: 'stock', name, unit: el.querySelector('#si-u').value, qty: q, min: Math.max(0, +el.querySelector('#si-m').value || 0),
+        issues: q ? [{ t: 'in', n: q, note: 'Stock de départ', ...eqMe() }] : [], reqs: [], next: {}, last: {}, checks: [], photos: [] });
+      close(); location.hash = '#/stock/' + a.id;
+    };
+  });
+}
+async function vStockItem(id) {
+  const a = await db.get('equipment', id);
+  if (!a || a.deleted || !a.bulk) return vNotFound();
+  await loadDir();
+  const store = cloud.hasPerm('store');
+  setTop({ title: a.name, sub: 'Stock · ' + eqRef(a), back: '#/equipment' });
+  const out = (a.issues || []).filter(i => i.t === 'out'), byWho = {};
+  out.forEach(i => { const k = i.to || 'n:' + i.toName; (byWho[k] ||= { name: personFull(i.to, i.toName || '—'), n: 0 }).n += i.n; });
+  view.innerHTML = `<div class="card inc-head" style="box-shadow:inset 4px 0 0 ${stLow(a) ? '#C62828' : '#2E7D32'}, var(--sh-2)">
+      <div class="row wrap" style="gap:8px">${stLow(a) ? '<span class="stage-chip" style="--sc:#C62828;--sf:#fff">Stock bas</span>' : '<span class="stage-chip" style="--sc:#2E7D32;--sf:#fff">En stock</span>'}<span class="grow"></span><span class="muted small">${eqRef(a)}</span></div>
+      <div class="st-big"><b>${a.qty || 0}</b><span>${esc(a.unit || 'pièces')}</span></div>
+      <div class="muted small">Alerte à ${a.min || 0} ${esc(a.unit || 'pièces')} · ${out.reduce((t, i) => t + i.n, 0)} sortis au total</div>
+      ${store ? `<div class="flow-btns"><div class="flow-2"><button class="btn" id="st-in">${ic('plus', 18)} Entrée</button><button class="btn primary" id="st-out">${ic('user', 18)} Sortie</button></div></div>` : ''}</div>
+    ${Object.keys(byWho).length ? `<div class="section-head"><span>Sorti par personne</span></div><div class="card">${Object.values(byWho).sort((x, y) => y.n - x.n).map(w => `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="grow">${esc(w.name)}</span><b>${w.n} ${esc(a.unit || '')}</b></div>`).join('')}</div>` : ''}
+    <div class="section-head"><span>Mouvements</span></div>
+    <div class="card">${(a.issues || []).length ? `<ol class="history">${[...a.issues].reverse().map(i => `<li class="${i.t === 'in' ? 'h-approve' : ''}"><span><b>${i.t === 'in' ? 'Entrée' : 'Sortie'} · ${i.n} ${esc(a.unit || '')}${i.t === 'out' ? ' → ' + esc(personFull(i.to, i.toName || '—')) : ''}</b> <span class="muted">par ${esc(personFull(i.by, i.byName || '—'))}</span>${i.note ? `<q>${esc(i.note)}</q>` : ''}</span><small>${dateFR(i.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de mouvement.</p>'}</div>
+    ${store ? `<div class="flow-2" style="margin-top:16px"><button class="btn" id="st-min">Seuil d’alerte</button><button class="btn danger" id="st-del">${ic('trash')} Supprimer</button></div>` : ''}`;
+  $('#st-out')?.addEventListener('click', () => { if (!(a.qty > 0)) { toast('Plus de stock'); return; } promptNumber('Sortie', `Combien de ${a.unit || 'pièces'} ? (${a.qty} en stock)`).then(n => { n = Math.min(a.qty, Math.floor(n || 0)); if (n > 0) eqGive([], [{ a, n }], { onDone: () => render() }); }); });
+  $('#st-in')?.addEventListener('click', async () => { const n = Math.floor(await promptNumber('Entrée', `Combien de ${a.unit || 'pièces'} reçus ?`) || 0); if (n <= 0) return; a.qty = (a.qty || 0) + n; a.issues = [...(a.issues || []), { t: 'in', n, note: 'Livraison', ...eqMe() }]; await db.put('equipment', a); toast('Entrée enregistrée'); render(); });
+  $('#st-min')?.addEventListener('click', async () => { const n = await promptNumber('Seuil d’alerte', 'Alerte quand il reste combien ?'); if (n == null || n < 0) return; a.min = Math.floor(n); await db.put('equipment', a); render(); });
+  $('#st-del')?.addEventListener('click', async () => { if (await confirmBox('Supprimer cet article ?', '', 'Supprimer')) { await db.remove('equipment', a.id); location.replace('#/equipment'); } });
+}
+/** « Par conducteur » : qui a quoi, retours en retard, réception à confirmer */
+function eqPeopleHTML(all) {
+  const G = {};
+  all.filter(e => !e.bulk && e.stock === 'out').forEach(e => { const k = e.holder || 'n:' + (e.holderName || '—'); (G[k] ||= { k, uid: e.holder, name: eqHolder(e), items: [] }).items.push(e); });
+  const groups = Object.values(G).sort((x, y) => y.items.filter(eqLate).length - x.items.filter(eqLate).length || x.name.localeCompare(y.name, 'fr'));
+  const store = cloud.hasPerm('store');
+  return `${store ? `<button class="btn primary block" id="pp-give" style="margin-bottom:12px">${ic('user', 18)} Attribuer du matériel à un conducteur</button>` : ''}
+    ${groups.map(g => { const late = g.items.filter(eqLate).length, todo = g.items.filter(e => !e.received).length; return `<div class="card eq-person">
+      <div class="row" style="gap:10px"><span class="p-av">${initialsOf(g.name)}</span><span class="grow"><b>${esc(g.name)}</b><small class="muted">${g.items.length} équipement${g.items.length > 1 ? 's' : ''}${late ? ` · <span class="eq-late">${late} retour${late > 1 ? 's' : ''} en retard</span>` : ''}${todo ? ` · ${todo} à confirmer` : ''}</small></span>
+        ${store ? `<button class="btn small" data-pret="${esc(g.k)}">Rendu</button>` : g.uid === cloud.uid() && todo ? `<button class="btn small primary" data-prcv="${esc(g.k)}">Bien reçu</button>` : ''}</div>
+      <div class="eq-person-l">${g.items.map(e => `<a href="#/equip/${e.id}" class="${eqLate(e) ? 'late' : ''}"><span class="grow ellip">${esc(eqName(e))}</span><small>${e.due ? (eqLate(e) ? 'en retard · ' : 'retour ') + dateFR(e.due).slice(0, 5) : ''}${e.received ? '' : ' · à confirmer'}</small></a>`).join('')}</div></div>`; }).join('') || '<div class="empty">Aucun matériel attribué pour le moment.</div>'}`;
+}
+function eqPeopleBind(all, groupsRender) {
+  const G = k => all.filter(e => !e.bulk && e.stock === 'out' && (e.holder || 'n:' + (e.holderName || '—')) === k);
+  $('#pp-give')?.addEventListener('click', () => eqPickSheet(all, { title: 'Attribuer du matériel', onPicked: (items, lines) => eqGive(items, lines, { onDone: groupsRender }) }));
+  view.querySelectorAll('[data-pret]').forEach(b => b.onclick = async () => {
+    const l = G(b.dataset.pret); if (!await confirmBox(`Tout est rendu (${l.length}) ?`, 'Les équipements reviennent au magasin en bon état. S’il y a de la casse, faites le retour depuis la fiche de l’équipement.', 'Oui, rendu')) return;
+    for (const e of l) { Object.assign(e, { stock: 'store', holder: null, holderName: '', operator: '', since: null, due: null, received: null }); e.moves = [...(e.moves || []), { t: 'in', ok: true, ...eqMe() }]; await db.put('equipment', e); }
+    toast('Matériel rendu au magasin'); groupsRender();
+  });
+  view.querySelectorAll('[data-prcv]').forEach(b => b.onclick = async () => { for (const e of G(b.dataset.prcv).filter(x => !x.received)) { e.received = { date: todayISO(), by: cloud.uid() }; await db.put('equipment', e); } toast('Réception confirmée'); groupsRender(); });
+}
 const rqF = { tab: '' };
 async function vEqReqList() {
   const store = cloud.hasPerm('store'), u = cloud.uid();
@@ -4758,7 +4882,7 @@ async function vEqReqList() {
   const list = all.filter(r => rqF.tab === 'pending' ? r.status === 'pending' : rqF.tab === 'approved' ? r.status === 'approved' : true);
   view.innerHTML = `${cloud.canEdit('registers') ? `<button class="btn primary big mod-new" id="rq-new">${ic('plus')} Nouvelle demande</button>` : ''}
     ${tabs.length > 1 ? `<div class="inc-tabs" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button type="button" class="${rqF.tab === k ? 'on' : ''}" data-rt="${k}">${esc(l)} <b>${all.filter(r => k === 'pending' ? r.status === 'pending' : k === 'approved' ? r.status === 'approved' : true).length}</b></button>`).join('')}</div>` : ''}
-    <div class="inc-cards">${list.map(r => { const S = RQ_ST[r.status] || RQ_ST.pending; return `<a class="card link inc-card" href="#/eqreq/${r.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
+    <div class="rq-cards">${list.map(r => { const S = RQ_ST[r.status] || RQ_ST.pending; return `<a class="card link inc-card" href="#/eqreq/${r.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
       <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${rqRef(r)}</span></div>
       <div class="act-title">${r.qty > 1 ? r.qty + ' × ' : ''}${esc(r.what)}</div>
       <div class="muted small act-meta"><span class="ellip">${esc([personFull(r.owner, r.byName), r.from ? 'dès le ' + dateFR(r.from) : '', r.zone].filter(Boolean).join(' · '))}</span></div></a>`; }).join('') || '<div class="empty">Aucune demande.</div>'}</div>`;
@@ -4771,7 +4895,7 @@ async function vEqReq(id) {
   await loadDir();
   const store = cloud.hasPerm('store'), mine = r.owner === cloud.uid(), S = RQ_ST[r.status] || RQ_ST.pending;
   setTop({ title: 'Demande ' + rqRef(r), sub: 'Demandes de matériel', back: '#/eqreqs' });
-  const eqs = (await pAll('equipment')).filter(e => !e.deleted).map(eqNorm);
+  const eqs = (await pAll('equipment')).filter(e => !e.deleted).map(e => e.bulk ? e : eqNorm(e));
   const given = eqs.filter(e => (r.eqIds || []).includes(e.id));
   const D = r.decision;
   view.innerHTML = `<div class="card inc-head" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-2)">
@@ -4786,32 +4910,17 @@ async function vEqReq(id) {
         ${store && r.status === 'approved' ? `<button class="btn primary block" id="rq-back">${ic('undo', 18)} Matériel rendu</button>` : ''}
         ${mine && r.status === 'pending' ? `<button class="btn block" id="rq-cancel" style="margin-top:8px">Annuler la demande</button>` : ''}
       </div></div>
-    ${given.length ? `<div class="section-head"><span>Matériel attribué</span></div><div class="inc-cards">${given.map(e => `<a class="card link inc-card" href="#/equip/${e.id}"><div class="act-title">${esc(e.name || EQ_FR[e.sub] || e.sub || eqRef(e))}</div><div class="muted small">${esc([eqRef(e), eqStockFR(e)].join(' · '))}</div></a>`).join('')}</div>` : ''}`;
+    ${given.length || (r.bulk || []).length ? `<div class="section-head"><span>Matériel attribué</span></div><div class="rq-cards">${given.map(e => `<a class="card link inc-card" href="#/equip/${e.id}"><div class="act-title">${esc(eqName(e))}</div><div class="muted small">${esc([eqRef(e), eqStockFR(e), e.stock === 'out' ? (e.received ? 'reçu le ' + dateFR(e.received.date) : 'réception à confirmer') : ''].filter(Boolean).join(' · '))}</div></a>`).join('')}${(r.bulk || []).map(l => `<a class="card link inc-card" href="#/stock/${l.id}"><div class="act-title">${l.n} ${esc(l.unit)} · ${esc(l.name)}</div><div class="muted small">Sortie de stock</div></a>`).join('')}</div>` : ''}`;
   $('#rq-cancel')?.addEventListener('click', async () => { if (!await confirmBox('Annuler la demande ?', '', 'Annuler la demande')) return; r.status = 'cancelled'; await db.put('eqreqs', r); render(); });
   $('#rq-ref')?.addEventListener('click', () => openSheet(`<h3>Refuser la demande</h3><label class="f" style="margin-top:0">Raison</label><input class="in" id="rr-t" placeholder="ex. plus en stock avant lundi" autocomplete="off">
     <div style="display:grid;gap:10px;margin-top:12px"><button class="btn danger block" id="rr-ok">Refuser</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
     el.querySelector('#rr-ok').onclick = async () => { const note = el.querySelector('#rr-t').value.trim(); if (!note) { toast('Indiquez la raison'); return; } r.status = 'refused'; r.decision = { note, ...eqMe() }; await db.put('eqreqs', r); close(); render(); };
   }));
-  $('#rq-give')?.addEventListener('click', () => {
-    const free = eqs.filter(e => eqStocked(e) && e.stock === 'store' && eqUsable(e)).sort((a, b) => (r.eqId === b.id) - (r.eqId === a.id) || (b.cat === r.cat) - (a.cat === r.cat) || String(a.name || a.sub).localeCompare(String(b.name || b.sub)));
-    if (!free.length) { toast('Aucun matériel utilisable au magasin', 4000); return; }
-    const sel = new Set(r.eqId && free.some(e => e.id === r.eqId) ? [r.eqId] : []);
-    openSheet(`<h3>Choisir le matériel</h3><p class="muted small" style="margin-top:0">Seul le matériel au magasin avec ses 3 feux verts et ses contrôles à jour apparaît.</p>
-      <input class="in" type="search" id="rg-q" placeholder="Rechercher…" autocomplete="off" style="margin-bottom:8px"><div id="rg-l" class="eq-pick"></div>
-      <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="rg-ok">Continuer</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
-      const draw = () => { const q = el.querySelector('#rg-q').value.toLowerCase(); el.querySelector('#rg-l').innerHTML = free.filter(e => !q || [e.name, EQ_FR[e.sub], e.sub, eqRef(e), e.serial].join(' ').toLowerCase().includes(q)).map(e => `<label class="perm-row"><span class="grow eq-pk-t"><b>${esc(e.name || EQ_FR[e.sub] || e.sub || eqRef(e))}</b><small class="muted">${esc([eqRef(e), EQ_FR[e.sub] || EQ_CATS[e.cat]?.fr].join(' · '))}</small></span><input type="checkbox" data-pk="${e.id}" ${sel.has(e.id) ? 'checked' : ''}></label>`).join(''); };
-      draw(); el.querySelector('#rg-q').oninput = draw;
-      el.querySelector('#rg-l').onchange = x => { const k = x.target.dataset.pk; if (k) x.target.checked ? sel.add(k) : sel.delete(k); };
-      el.querySelector('#rg-ok').onclick = () => {
-        if (!sel.size) { toast('Cochez au moins un équipement'); return; }
-        close();
-        setTimeout(() => eqAssignSheet(free.filter(e => sel.has(e.id)), { to: r.owner, req: r.id, onDone: async () => { r.status = 'approved'; r.eqIds = [...sel]; r.decision = { ...eqMe() }; await db.put('eqreqs', r); render(); } }), 380);
-      };
-    });
-  });
+  $('#rq-give')?.addEventListener('click', () => eqPickSheet(eqs, { pre: r.eqId ? [r.eqId] : [], onPicked: (items, lines) => eqGive(items, lines, { to: r.owner, req: r.id, due: r.to || '', onDone: async () => {
+    r.status = 'approved'; r.eqIds = items.map(e => e.id); r.bulk = lines.map(l => ({ id: l.a.id, name: l.a.name, n: l.n, unit: l.a.unit || '' })); r.decision = { ...eqMe() }; await db.put('eqreqs', r); render(); } }) }));
   $('#rq-back')?.addEventListener('click', async () => {
     if (!await confirmBox('Tout le matériel est rendu ?', 'Il retourne au magasin en bon état. S’il est abîmé, faites plutôt le retour depuis la fiche de l’équipement.', 'Oui, rendu')) return;
-    for (const e of given.filter(x => x.stock === 'out')) { Object.assign(e, { stock: 'store', holder: null, holderName: '', operator: '', since: null }); e.moves = [...(e.moves || []), { t: 'in', ok: true, req: r.id, ...eqMe() }]; await db.put('equipment', e); }
+    for (const e of given.filter(x => !x.bulk && x.stock === 'out')) { Object.assign(e, { stock: 'store', holder: null, holderName: '', operator: '', since: null, due: null, received: null }); e.moves = [...(e.moves || []), { t: 'in', ok: true, req: r.id, ...eqMe() }]; await db.put('equipment', e); }
     r.status = 'returned'; r.returned = eqMe(); await db.put('eqreqs', r); toast('Matériel rendu au magasin'); render();
   });
 }
@@ -4828,8 +4937,9 @@ async function homeInbox(acts, subs, prof) {
   const perms = (await pAll('permits')).filter(p => !p.deleted), rams = (await pAll('rams')).filter(r => !r.deleted);
   const recent = x => (Date.now() - new Date(x || 0)) < 7 * 864e5;
   const mets = (await pAll('metrics')).filter(m => !m.deleted);
-  const eqs = (await pAll('equipment')).filter(e => !e.deleted).map(eqNorm).filter(e => ['due', 'overdue'].includes(eqState(e)) && (admin || e.owner === u));
-  const eqAll = (await pAll('equipment')).filter(e => !e.deleted).map(eqNorm);
+  const eqs = (await pAll('equipment')).filter(e => !e.deleted && !e.bulk).map(eqNorm).filter(e => ['due', 'overdue'].includes(eqState(e)) && (admin || e.owner === u));
+  const eqRaw = (await pAll('equipment')).filter(e => !e.deleted), eqAll = eqRaw.filter(e => !e.bulk).map(eqNorm), isStore = cloud.hasPerm('store') && cloud.can('registers');
+  const lateRet = isStore ? eqAll.filter(eqLate) : [], lowSt = isStore ? eqRaw.filter(e => e.bulk && stLow(e)) : [];
   const mreq = cloud.hasPerm('store') && cloud.can('registers') ? (await pAll('eqreqs')).filter(r => !r.deleted && r.status === 'pending') : [];
   const gateEq = cloud.hasPerm('eqEhs') && cloud.can('registers') ? eqAll.filter(e => e.stock !== 'scrap' && e.gates && ['g1', 'g3'].some(g => !e.gates[g]?.st)) : [];
   const myEq = eqAll.filter(e => e.stock === 'out' && e.holder && e.holder === u);
@@ -4850,7 +4960,9 @@ async function homeInbox(acts, subs, prof) {
     { k: 'eq', t: 'Équipements à contrôler', c: '#AD1457', icon: 'extinguisher', rows: eqs.map(e => R('#/equip/' + e.id, eqRef(e), e.name || e.sub || eqType(e), [eqType(e), e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '), eqNext(e), { t: EQ_ST[eqState(e)].fr, c: EQ_ST[eqState(e)].c, fg: EQ_ST[eqState(e)].fg }, eqState(e) === 'overdue')) },
     { k: 'mreq', t: 'Demandes de matériel à traiter', c: '#B45309', icon: 'clipboard', rows: mreq.map(r => R('#/eqreq/' + r.id, rqRef(r), `${r.qty > 1 ? r.qty + ' × ' : ''}${r.what}`, personFull(r.owner, r.byName), r.from, { t: 'À traiter', c: '#F5B400', fg: '#1A1A1A' })) },
     { k: 'gate', t: 'Équipements : feux verts à valider', c: '#5C6B7A', icon: 'extinguisher', rows: gateEq.map(e => R('#/equip/' + e.id, eqRef(e), e.name || EQ_FR[e.sub] || e.sub || eqType(e), !e.gates.g1?.st ? 'Feu 1 · commande' : !e.gates.g2?.st ? 'Feu 2 · documents de livraison, puis feu 3' : 'Feu 3 · mise en service', e.arrival, { t: 'Mise en service', c: '#5C6B7A' })) },
-    { k: 'mymat', t: 'Matériel attribué à moi', c: '#2E7D32', icon: 'extinguisher', rows: myEq.map(e => R('#/equip/' + e.id, eqRef(e), e.name || EQ_FR[e.sub] || e.sub || eqType(e), e.operator ? 'Opérateur : ' + e.operator : eqType(e), eqNext(e), { t: EQ_ST[eqState(e)].fr, c: EQ_ST[eqState(e)].c, fg: EQ_ST[eqState(e)].fg }, eqState(e) === 'overdue')) },
+    { k: 'mret', t: 'Retours de matériel en retard', c: '#C62828', icon: 'clock', rows: lateRet.map(e => R('#/equip/' + e.id, eqRef(e), eqName(e), 'Chez ' + eqHolder(e), e.due, { t: 'En retard', c: '#C62828' }, true)) },
+    { k: 'mlow', t: 'Stock bas', c: '#B45309', icon: 'alert', rows: lowSt.map(a => R('#/stock/' + a.id, '', a.name, `${a.qty || 0} ${a.unit || 'pièces'} · alerte à ${a.min || 0}`, null, { t: 'Stock bas', c: '#B45309' })) },
+    { k: 'mymat', t: 'Matériel attribué à moi', c: '#2E7D32', icon: 'extinguisher', rows: myEq.map(e => R('#/equip/' + e.id, eqRef(e), eqName(e), [e.operator ? 'Opérateur : ' + e.operator : eqType(e), e.due ? 'retour le ' + dateFR(e.due) : ''].filter(Boolean).join(' · '), e.due || eqNext(e), !e.received ? { t: 'À confirmer', c: '#F5B400', fg: '#1A1A1A' } : eqLate(e) ? { t: 'Retour en retard', c: '#C62828' } : { t: EQ_ST[eqState(e)].fr, c: EQ_ST[eqState(e)].c, fg: EQ_ST[eqState(e)].fg }, eqLate(e) || eqState(e) === 'overdue')) },
     { k: 'evinv', t: 'Formations et réunions où je suis invité', c: '#6A1B9A', icon: 'megaphone', rows: evInv.map(e => R('#/event/' + e.id, '', `${(EVENT_TYPES[e.type] || EVENT_TYPES.comm).l} · ${e.title || ''}`, [e.time ? 'à ' + e.time : '', e.zone ? 'zone ' + e.zone : '', e.presenter ? 'par ' + e.presenter : ''].filter(Boolean).join(' · '), e.date, { t: e.date === todayISO() ? 'Aujourd’hui' : 'Invité', c: '#6A1B9A' })) },
     { k: 'scert', t: 'Certificats du personnel à renouveler', c: '#0B7285', icon: 'users', rows: (admin ? Object.values(subs) : []).filter(x => !x.archived).flatMap(x => staffAlerts(x).map(({ w, c }) => R('#/sub/' + x.id, '', `${w.name} · ${c.type}`, x.name, c.expiry, { t: docState(c).fr, c: docState(c).c }, docState(c).k === 'expired'))) },
     { k: 'sdoc', t: 'Documents d’entreprise à renouveler', c: '#6D4C41', icon: 'file', rows: (admin ? Object.values(subs) : []).filter(x => !x.archived).flatMap(x => subDocAlerts(x).map(d => R('#/sub/' + x.id, '', `${x.name} · ${d.type}`, d.label || '', d.expiry, { t: docState(d).fr, c: docState(d).c }, docState(d).k === 'expired'))) },
@@ -6967,6 +7079,7 @@ const routes = [
   [/^\/scan$/, vScan, 'equip'],
   [/^\/equip\/([^/]+)$/, vEquip, 'equip'],
   [/^\/eqreqs$/, vEqReqList, 'equip'],
+  [/^\/stock\/([^/]+)$/, vStockItem, 'equip'],
   [/^\/eqreq\/([^/]+)$/, vEqReq, 'equip'],
   [/^\/chemicals$/, () => vRegList('chemical'), 'chem'],
   [/^\/chem\/([^/]+)$/, id => vRegItem('chemical', id), 'chem'],
@@ -7041,7 +7154,7 @@ async function render() {
 // v4.49 : module en « Voir » → pas de bouton de création, fiches en lecture seule (le serveur refuse de toute façon l'écriture)
 function routePerm(path) {
   const P = [[/^\/(observations|obs\/)/, 'obs'], [/^\/(audits|insp\/)/, 'audit'], [/^\/(actions|action\/)/, 'actions'], [/^\/(incidents|incident\/)/, 'incident'],
-    [/^\/(permits|permit\/|rams)/, 'permit'], [/^\/(events|event\/)/, 'event'], [/^\/(equipment|equip\/|chemicals|chem\/|scan|eqreq)/, 'registers']];
+    [/^\/(permits|permit\/|rams)/, 'permit'], [/^\/(events|event\/)/, 'event'], [/^\/(equipment|equip\/|chemicals|chem\/|scan|eqreq|stock\/)/, 'registers']];
   return P.find(([re]) => re.test(path))?.[1] || null;
 }
 function readOnlyView(root, detail) {

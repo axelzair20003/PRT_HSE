@@ -91,7 +91,7 @@ async function daily(): Promise<Msg[]> {
   const { data: eqs } = await sb.from('docs').select('project, data').eq('kind', 'equipment').eq('deleted', false);
   const byP: Record<string, { now: number; soon: number; late: number }> = {};
   for (const d of eqs || []) {
-    const e: any = d.data || {}; if (e.outOfService) continue;
+    const e: any = d.data || {}; if (e.outOfService || e.bulk) continue;
     const next = (e.reqs || []).map((r: string) => e.next?.[r]).filter(Boolean).sort()[0]; if (!next) continue;
     const c = byP[d.project] ||= { now: 0, soon: 0, late: 0 };
     if (next === today) c.now++; else if (next === in7) c.soon++; else if (next < today) c.late++;
@@ -104,6 +104,23 @@ async function daily(): Promise<Msg[]> {
     const pn = [c.now ? `${c.now} vandaag` : '', c.soon ? `${c.soon} over 7 dagen` : '', monday && c.late ? `${c.late} achterstallig` : ''].filter(Boolean);
     out.push({ to, title: 'Contrôles d’équipement', body: parts.join(' · ') + ' — touchez pour voir la liste', url: '#/equipment', cat: 'eq',
       i18n: { en: { title: 'Equipment checks', body: pe.join(' · ') + ' — tap to see the list' }, nl: { title: 'Controles van uitrusting', body: pn.join(' · ') + ' — tik om de lijst te zien' } } });
+  }
+  // v4.63 : matériel à rendre (le conducteur le jour J, en retard chaque lundi) ; le lundi, résumé au magasinier (retours en retard, stock bas)
+  const ret: Record<string, { today: number; late: number }> = {}, sk: Record<string, { late: number; low: number }> = {};
+  for (const d of eqs || []) {
+    const e: any = d.data || {};
+    if (e.bulk) { if ((e.qty || 0) <= (e.min || 0)) (sk[d.project] ||= { late: 0, low: 0 }).low++; continue; }
+    if (e.stock !== 'out' || !e.due) continue;
+    if (e.due < today) (sk[d.project] ||= { late: 0, low: 0 }).late++;
+    if (e.holder && (e.due === today || (monday && e.due < today))) { const r = ret[e.holder] ||= { today: 0, late: 0 }; e.due === today ? r.today++ : r.late++; }
+  }
+  for (const [u, r] of Object.entries(ret)) out.push({ to: [u], title: r.late ? 'Matériel à rendre en retard' : 'Matériel à rendre aujourd’hui', body: 'Touchez pour voir votre matériel', url: '#/', cat: 'eq',
+    i18n: { en: { title: r.late ? 'Equipment overdue for return' : 'Equipment to return today', body: 'Tap to see your equipment' }, nl: { title: r.late ? 'Materiaal te laat terug te brengen' : 'Materiaal vandaag terug te brengen', body: 'Tik om uw materiaal te zien' } } });
+  if (monday) for (const [project, c] of Object.entries(sk)) {
+    const to = await storekeepers(project); if (!to.length) continue;
+    const parts = [c.late ? `${c.late} retour${c.late > 1 ? 's' : ''} en retard` : '', c.low ? `${c.low} article${c.low > 1 ? 's' : ''} en stock bas` : ''].filter(Boolean);
+    if (parts.length) out.push({ to, title: 'Magasin', body: parts.join(' · '), url: '#/equipment', cat: 'eq',
+      i18n: { en: { title: 'Store', body: [c.late ? `${c.late} late returns` : '', c.low ? `${c.low} low stock items` : ''].filter(Boolean).join(' · ') }, nl: { title: 'Magazijn', body: [c.late ? `${c.late} te late terugbrengingen` : '', c.low ? `${c.low} artikelen met lage voorraad` : ''].filter(Boolean).join(' · ') } } });
   }
   // documents d'entreprise (assurances, VCA…) et certificats du personnel : prévenir les admins 30 jours avant, 7 jours avant et le jour de l'expiration
   const in30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);

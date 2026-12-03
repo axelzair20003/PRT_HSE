@@ -6,3 +6,6 @@
 --   le demandeur peut seulement annuler tant qu'elle est en attente. Policies : création (registers), lecture (demandeur, magasinier, EHS), modification (demandeur, magasinier).
 -- * notify_docs : prévient les magasiniers d'une nouvelle demande, le demandeur de la décision.
 -- Testé dans une transaction annulée : 18 cas OK.
+-- v4.63 (03/12/2026) : guard_equipment étendu — date de retour (due), quantités (qty, issues) réservées au magasinier ;
+-- « received » (bien reçu) seulement par la personne qui a le matériel ou le magasinier ; attribution possible à un nom sans compte.
+-- notify daily : rappel au conducteur le jour du retour (et chaque lundi s'il est en retard), résumé du lundi au magasinier. Tests : 7 cas OK.
