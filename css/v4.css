@@ -1565,3 +1565,12 @@ body:has(.sheet-bg) #eq-selbar { display: none; }
 .eq-busy[open] > summary::after { transform: rotate(90deg); }
 body.has-viewas main, body.has-viewas #view { padding-bottom: 96px; }
 .eqr-l b.ellip { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* v4.72 : matériel côté conducteur, comme le magasinier */
+.eq-ask-s { margin-bottom: 12px; }
+.eqr.off b { color: var(--muted); font-weight: 600; }
+.items-table tr.off td, .items-table tr.off td a { color: var(--muted); }
+.eq-av { display: inline-flex; align-items: center; gap: 8px; }
+.items-table td.eq-act { text-align: right; white-space: nowrap; width: 1%; }
+@media (min-width: 1024px) { .glance.ev-glance { grid-template-columns: repeat(3, minmax(0, 200px)); } }
+@media (min-width: 1024px) { #ak-cat { max-width: 320px; } }

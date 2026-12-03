@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.71.0';
+export const APP_VERSION = '4.72.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4878,7 +4878,11 @@ function eqSelBar(list) {
 function eqIsStore() { return cloud.hasPerm('store'); }
 function eqIsEhs() { return cloud.hasPerm('eqEhs'); }
 const eqMgr = () => eqIsStore() || eqIsEhs();
-const askF = { q: '' };
+/** recherche tolérante : chaque mot tapé doit se trouver (ou presque : 1 faute à partir de 4 lettres) dans le texte */
+function lev1(a, b) { if (Math.abs(a.length - b.length) > 1) return false; let i = 0, j = 0, d = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } } return d + (a.length - i) + (b.length - j) <= 1; }
+function fuzzyHit(toks, hay) { const words = hay.split(/[^a-z0-9]+/).filter(Boolean); return toks.every(t => hay.includes(t) || (t.length >= 4 && words.some(w => lev1(t, w.slice(0, t.length)) || lev1(t, w.slice(0, t.length + 1)) || lev1(t, w.slice(0, t.length - 1))))); }
+const askF = { q: '', st: 'free', cat: '', n: 40 };
+/** v4.72 : comme le magasinier — recherche, compteurs, filtre type, tableau (PC) / lignes (téléphone), 40 par 40 */
 async function vEquipAsk() {
   setTop({ title: 'Matériel', sub: PROJECT?.name || '' });
   await loadDir();
@@ -4887,30 +4891,48 @@ async function vEquipAsk() {
   const reqs = (await pAll('eqreqs')).filter(r => !r.deleted && r.owner === u);
   const asked = new Set(reqs.filter(r => r.status === 'pending' && r.eqId).map(r => r.eqId)), nReq = reqs.filter(r => r.status === 'pending').length;
   const mine = all.filter(e => e.stock === 'out' && e.holder === u);
-  const free = all.filter(e => e.stock === 'store' && eqUsable(e));
-  const info = e => [EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr, e.serial ? 'N° ' + e.serial : ''].filter(Boolean).join(' · ');
+  const isFree = e => e.stock === 'store' && eqUsable(e);
+  const others = all.filter(e => !(e.stock === 'out' && e.holder === u)).sort((x, y) => isFree(y) - isFree(x) || eqName(x).localeCompare(eqName(y), 'fr'));
+  const typ = e => EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr || '';
+  const info = e => [typ(e), e.serial ? 'N° ' + e.serial : ''].filter(Boolean).join(' · ');
+  const dispo = e => isFree(e) ? 'Au magasin' : e.stock === 'out' ? `Chez ${eqHolder(e)}${e.due ? ' · libre vers le ' + dateFR(e.due) : ''}` : e.stock === 'repair' ? 'En réparation' : 'Pas encore prêt (contrôle)';
+  const btn = e => !isFree(e) || !canAsk ? '' : asked.has(e.id) ? '<span class="eqr-tag">Demandé</span>' : `<button type="button" class="btn small primary" data-ask="${e.id}">Demander</button>`;
+  const cats = Object.keys(EQ_CATS).filter(k => others.some(e => e.cat === k));
   const draw = () => {
-    const q = askF.q.toLowerCase(), hit = e => !q || [eqName(e), EQ_FR[e.sub], e.sub, e.serial, EQ_CATS[e.cat]?.fr].join(' ').toLowerCase().includes(q);
-    const F = free.filter(hit), busy = all.filter(e => !free.includes(e) && !(e.stock === 'out' && e.holder === u)).filter(hit);
-    const groups = Object.keys(EQ_CATS).map(k => [k, F.filter(e => e.cat === k)]).filter(([, l]) => l.length);
-    const busyInfo = e => e.stock === 'out' ? `chez ${eqHolder(e)}${e.due ? ' · libre vers le ' + dateFR(e.due) : ''}` : e.stock === 'repair' ? 'en réparation' : 'pas encore disponible (contrôle ou mise en service)';
-    $('#ak-body').innerHTML = `
-      ${mine.length ? `<section class="eqb"><div class="eqb-h"><b>Mon matériel</b><span class="eqb-n">${mine.length}</span></div><div class="card eqb-c">${mine.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:${eqLate(e) ? '#C62828' : '#1565C0'}"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc([info(e), e.due ? (eqLate(e) ? 'retour en retard · ' : 'à rendre le ') + dateFR(e.due) : ''].filter(Boolean).join(' · '))}</small></span></a>${e.received ? '<span class="eqr-tag">Reçu</span>' : `<button type="button" class="btn small primary" data-rcv="${e.id}">Bien reçu</button>`}</div>`).join('')}</div></section>` : ''}
-      <section class="eqb"><div class="eqb-h"><b>Disponible au magasin</b><span class="eqb-n">${F.length}</span></div>
-        ${groups.map(([k, l]) => `<div class="eqb-sub">${esc(EQ_CATS[k].fr)} · ${l.length}</div><div class="card eqb-c">${l.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:#2E7D32"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc(info(e))}</small></span></a>${!canAsk ? '' : asked.has(e.id) ? '<span class="eqr-tag">Demandé</span>' : `<button type="button" class="btn small primary" data-ask="${e.id}">Demander</button>`}</div>`).join('')}</div>`).join('') || `<div class="card eqb-c"><p class="muted small" style="margin:10px 0">${q ? 'Rien ne correspond à votre recherche.' : 'Rien de disponible pour le moment.'}</p></div>`}</section>
-      ${busy.length ? `<details class="eqb eq-busy"${q ? ' open' : ''}><summary class="eqb-h"><b>Déjà pris ou pas encore prêt</b><span class="eqb-n">${busy.length}</span></summary><div class="card eqb-c">${busy.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:#9AA5B1"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc(busyInfo(e))}</small></span></a></div>`).join('')}</div></details>` : ''}
-      ${canAsk ? `<div class="card eq-ask"><b>Vous ne trouvez pas ce qu’il vous faut ?</b><span class="muted small">Décrivez votre besoin : le magasinier vous répond et vous attribue le matériel.</span><button type="button" class="btn primary block" id="ak-free">${ic('send', 18)} Faire une demande de matériel</button></div>` : ''}`;
+    const q = ltNorm(askF.q).trim(), toks = q.split(/\s+/).filter(Boolean), hit = e => !q || fuzzyHit(toks, ltNorm([eqName(e), typ(e), e.serial, EQ_CATS[e.cat]?.fr].join(' ')));
+    const base = others.filter(e => hit(e) && (!askF.cat || e.cat === askF.cat));
+    const nFree = base.filter(isFree).length, nBusy = base.length - nFree;
+    const list = askF.st === 'free' ? base.filter(isFree) : askF.st === 'busy' ? base.filter(e => !isFree(e)) : base;
+    const shown = list.slice(0, askF.n), rest = list.length - shown.length;
+    view.querySelectorAll('[data-ast]').forEach(x => x.classList.toggle('sel', x.dataset.ast === askF.st));
+    view.querySelector('[data-ast="free"] b').textContent = nFree; view.querySelector('[data-ast="busy"] b').textContent = nBusy; view.querySelector('[data-ast="all"] b').textContent = base.length;
+    const dot = e => isFree(e) ? '#2E7D32' : '#9AA5B1';
+    $('#ak-body').innerHTML = list.length ? `
+      <div class="card eqb-c inc-cards">${shown.map(e => `<div class="eqr${isFree(e) ? '' : ' off'}"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:${dot(e)}"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc(isFree(e) ? info(e) : dispo(e))}</small></span></a>${btn(e)}</div>`).join('')}</div>
+      <div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Équipement</th><th>Type</th><th>N° de série</th><th>Disponibilité</th><th></th></tr></thead><tbody>
+        ${shown.map(e => `<tr data-href="#/equip/${e.id}"${isFree(e) ? '' : ' class="off"'}><td><a href="#/equip/${e.id}"><b>${esc(eqName(e))}</b></a></td><td>${esc(typ(e))}</td><td>${esc(e.serial || '—')}</td><td><span class="eq-av"><span class="eqr-dot" style="--c:${dot(e)}"></span>${esc(dispo(e))}</span></td><td class="eq-act">${btn(e)}</td></tr>`).join('')}</tbody></table></div>
+      ${rest > 0 ? `<button type="button" class="btn block" id="ak-more" style="margin-top:10px">Voir plus · encore ${rest}</button>` : ''}`
+      : `<div class="empty">${q ? `Rien ne correspond à « ${esc(askF.q)} ».` : 'Aucun matériel pour ce filtre.'}</div>`;
+    $('#ak-more')?.addEventListener('click', () => { askF.n += 40; draw(); });
+    view.querySelectorAll('#ak-body tr[data-href]').forEach(r => r.onclick = x => { if (x.target.closest('a, button')) return; location.hash = r.dataset.href; });
+    const lbl = $('#ak-free-l'); if (lbl) lbl.textContent = q && !list.length ? `Demander « ${askF.q.trim()} » au magasinier` : 'Faire une demande de matériel';
   };
-  view.innerHTML = `<p class="eq-intro">Trouvez le matériel et touchez <b>Demander</b> : le magasinier vous l’attribue.</p>
+  view.innerHTML = `<p class="eq-intro">Cherchez le matériel et touchez <b>Demander</b> : le magasinier vous l’attribue.</p>
     <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>Mes demandes</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div>
-    <input class="in" type="search" id="ak-q" placeholder="Rechercher : nacelle, élingue, Manitou…" value="${esc(askF.q)}" autocomplete="off" style="margin-bottom:12px">
-    <div id="ak-body"></div>`;
+    ${mine.length ? `<section class="eqb"><div class="eqb-h"><b>Mon matériel</b><span class="eqb-n">${mine.length}</span></div><div class="card eqb-c">${mine.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:${eqLate(e) ? '#C62828' : '#1565C0'}"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc([info(e), e.due ? (eqLate(e) ? 'retour en retard · ' : 'à rendre le ') + dateFR(e.due) : ''].filter(Boolean).join(' · '))}</small></span></a>${e.received ? '<span class="eqr-tag">Reçu</span>' : `<button type="button" class="btn small primary" data-rcv="${e.id}">Bien reçu</button>`}</div>`).join('')}</div></section>` : ''}
+    <div class="lt-wrap eq-ask-s"><label class="lt-s">${ic('search', 18)}<input class="lt-q" id="ak-q" type="search" placeholder="Rechercher : nacelle, élingue, Manitou, n° de série…" value="${esc(askF.q)}" aria-label="Rechercher" enterkeyhint="search" autocomplete="off"></label></div>
+    <div class="glance ev-glance"><a data-ast="free"><b>0</b><span>Disponible</span></a><a data-ast="busy"><b>0</b><span>Déjà pris</span></a><a data-ast="all"><b>0</b><span>Tout</span></a></div>
+    <div class="btns" style="margin:0 0 12px"><select class="in" id="ak-cat"><option value="">Tous les types</option>${cats.map(k => `<option value="${k}" ${askF.cat === k ? 'selected' : ''}>${esc(EQ_CATS[k].fr || EQ_CATS[k].l)}</option>`).join('')}</select></div>
+    <div id="ak-body"></div>
+    ${canAsk ? `<div class="card eq-ask"><b>Vous ne trouvez pas ce qu’il vous faut ?</b><span class="muted small">Décrivez votre besoin : le magasinier vous répond et vous attribue le matériel.</span><button type="button" class="btn primary block" id="ak-free">${ic('send', 18)} <span id="ak-free-l">Faire une demande de matériel</span></button></div>` : ''}`;
   draw();
-  $('#ak-q').addEventListener('input', x => { askF.q = x.target.value; draw(); });
+  $('#ak-q').addEventListener('input', debounce(x => { askF.q = x.target.value; askF.n = 40; draw(); }, 150));
+  $('#ak-cat').addEventListener('change', x => { askF.cat = x.target.value; askF.n = 40; draw(); });
+  view.querySelectorAll('[data-ast]').forEach(x => x.onclick = () => { askF.st = x.dataset.ast; askF.n = 40; draw(); });
   view.addEventListener('click', async ev => {
-    if (ev.target.closest('#ak-free')) { newEqReq(); return; }
-    const a = ev.target.closest('[data-ask]'); if (a) { const e = all.find(x => x.id === a.dataset.ask); if (e) newEqReq({ eqId: e.id, cat: e.cat, what: eqName(e) }); return; }
-    const r = ev.target.closest('[data-rcv]'); if (r) { const e = all.find(x => x.id === r.dataset.rcv); if (e) { e.received = { date: todayISO(), by: u }; await db.put('equipment', e); toast('Réception confirmée'); render(); } }
+    if (ev.target.closest('#ak-free')) { const q = askF.q.trim(); newEqReq(q ? { what0: q } : {}); return; }
+    const a = ev.target.closest('[data-ask]'); if (a) { ev.preventDefault(); const e = all.find(x => x.id === a.dataset.ask); if (e) newEqReq({ eqId: e.id, cat: e.cat, what: eqName(e) }); return; }
+    const r = ev.target.closest('[data-rcv]'); if (r) { ev.preventDefault(); const e = all.find(x => x.id === r.dataset.rcv); if (e) { e.received = { date: todayISO(), by: u }; await db.put('equipment', e); toast('Réception confirmée'); render(); } }
   });
 }
 /** fiche vue par le conducteur : l'essentiel, sans gestion */
@@ -4946,7 +4968,7 @@ function newEqReq(pre = {}) {
   let cat = pre.cat || '';
   openSheet(`<h3>Demande de matériel</h3>
     ${pre.eqId ? `<p class="muted small" style="margin-top:0">${esc(pre.what)}</p>` : `<label class="f" style="margin-top:0">Type</label><div class="chips-wrap" id="rq-c">${cats.map(([k, c]) => `<button type="button" class="pchip ${cat === k ? 'on' : ''}" data-c="${k}">${esc(c.fr)}</button>`).join('')}</div>
-    <label class="f">Quoi ?</label><input class="in" id="rq-w" placeholder="ex. 2 élingues chaîne 2 t, 3 m" autocomplete="off">`}
+    <label class="f">Quoi ?</label><input class="in" id="rq-w" placeholder="ex. 2 élingues chaîne 2 t, 3 m" autocomplete="off" value="${esc(pre.what0 || '')}">`}
     <label class="f">Quantité</label><input class="in" id="rq-q" type="number" inputmode="numeric" min="1" value="1">
     <div class="row" style="gap:8px"><label class="grow"><span class="f">Du</span><input class="in" type="date" id="rq-from" value="${todayISO()}"></label><label class="grow"><span class="f">Au</span><input class="in" type="date" id="rq-to"></label></div>
     <label class="f">Zone / travail prévu</label><input class="in" id="rq-z" placeholder="ex. bâtiment B, pose des gaines" autocomplete="off">
