@@ -1539,3 +1539,7 @@ h1, h2, h3, .section-head { letter-spacing: -0.01em; text-wrap: balance; }
 #viewas-bar .va-x { opacity: .8; font-weight: 600; padding-left: 8px; border-left: 1px solid rgba(255,255,255,.35); }
 #viewas-bar:active { transform: translateX(-50%) scale(.97); }
 @media (min-width: 1024px) { #viewas-bar { bottom: 20px; } }
+/* la pastille « Voir comme » ne doit jamais cacher un message ni une fenêtre */
+body.has-viewas #toast { bottom: calc(128px + env(safe-area-inset-bottom)); }
+@media (min-width: 1024px) { body.has-viewas #toast { bottom: 76px; } }
+body:has(.sheet-bg) #viewas-bar, body:has(.pviewer) #viewas-bar, body:has(.annot) #viewas-bar { display: none; }
