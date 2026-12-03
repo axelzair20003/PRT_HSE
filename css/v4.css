@@ -1668,3 +1668,15 @@ body.has-viewas main, body.has-viewas #view { padding-bottom: 96px; }
   .eq-top .btn.eq-cta { font-size: 15px; line-height: 1.25; }
   .eq-top .eq-tools .btn { font-size: 13.5px; line-height: 1.25; text-align: left; justify-content: flex-start; padding: 6px 10px; }
 }
+/* v4.76 : écran Matériel du conducteur, même ligne que le magasinier */
+.eq-ask-top .eq-tools { margin: 0 0 16px; }
+.eq-fbar > .eq-ask-s { margin-bottom: 12px; }
+@media (min-width: 1024px) {
+  .eq-ask-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+  .eq-ask-top .eq-intro { margin: 0; }
+  .eq-ask-top .eq-tools { margin: 0; display: flex; }
+  .eq-ask-top .eq-tools .btn { min-height: 44px; padding: 0 18px; width: auto; }
+  .eq-fbar > .eq-ask-s { margin: 0; }
+  #ak-cat { max-width: none; }
+}
+@media (min-width: 1024px) { .eq-fbar:not(:has(#q-sel)) > .glance.eq-kpi { flex: 0 0 100%; } #ak-cat { width: 240px; min-height: 44px; } }
