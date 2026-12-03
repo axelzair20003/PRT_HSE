@@ -4539,7 +4539,7 @@ async function vEquip(id) {
   $('#q-subo')?.addEventListener('input', ev => { e.subOther = ev.target.value; save(); });
   $('#q-co').onchange = ev => { e.subId = ev.target.value || null; save.flush(); };
   $('#q-photo').onchange = async ev => { toast('Compression…'); e.photos = [...(e.photos || []), ...photoBy(e, await addPhotos(ev.target.files))]; save.flush(); $('#q-thumbs').innerHTML = await thumbsHTML(e.photos); ev.target.value = ''; };
-  view.addEventListener('change', ev => { const n = ev.target.dataset.enext; if (n) { e.next = { ...e.next, [n]: ev.target.value || null }; save.flush(); } });
+  view.addEventListener('change', ev => { const n = ev.target.dataset.enext; if (n) { const v = ev.target.value || null; e.next = { ...e.next, [n]: v }; save.flush(); if (v && v < todayISO()) toast('Date déjà passée : ce contrôle sera « en retard » et l’équipement ne pourra pas être attribué. Vérifiez l’année.', 5000); else if (v) render(); } });
   // feux verts : mise à jour sur place (pas de rechargement, la page ne remonte pas)
   const redrawGates = () => { const w = $('#eq-gw'); if (!w) return render(); const open = w.querySelector('details')?.open; w.innerHTML = eqGatesHTML(e, ehs, edit); const d = w.querySelector('details'); if (d && open) d.open = true; };
   const gateOK = (g, st2, note = '') => { e.gates = { ...e.gates, [g]: { st: st2, note, ...eqMe() } }; };
