@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.73.0';
+export const APP_VERSION = '4.74.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4381,7 +4381,16 @@ async function newEquip(at = {}) {
   const e = await db.put('equipment', { owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, cat: 'emergency', sub: 'Fire extinguisher', subOther: '', name: '', manufacturer: '', model: '', supplier: '', serial: '',
     arrival: todayISO(), isNew: false, ownership: 'jv', subId: null, responsible: '', usedBy: '', respIsSub: null, reqs: ['ii'], last: {}, next: {}, outOfService: false, checks: [],
     certLink: '', manualLink: '', notes: '', zone: '', planId: null, pin: null, photos: [], addedBy: cloud.enabled ? cloud.myName() : '', ...at });
-  location.hash = '#/equip/' + e.id;
+  EQ_FRESH.add(e.id); location.hash = '#/equip/' + e.id;
+}
+/** v4.74 : une fiche créée par « Enregistrer un équipement » puis quittée sans rien saisir est supprimée (pas de faux extincteur « Utilisable » dans la liste) */
+const EQ_FRESH = new Set();
+function eqDropIfEmpty(id) {
+  setTimeout(async () => {
+    if (location.hash.startsWith('#/equip/' + id)) return;
+    const x = await db.get('equipment', id); EQ_FRESH.delete(id);
+    if (x && !x.deleted && !x.name && !x.serial && !x.model && !x.manufacturer && !x.supplier && !(x.photos || []).length && !(x.moves || []).length && !(x.checks || []).length && !x.notes && !Object.values(x.gates || {}).some(g => g?.st)) await db.remove('equipment', id);
+  }, 700);
 }
 const eqMe = () => ({ by: cloud.uid(), byName: cloud.enabled ? cloud.myName() : '', date: todayISO() });
 /** change de type : nouvelles règles (contrôles légaux, documents, checklist d'entrée) */
@@ -4491,6 +4500,7 @@ async function vEquip(id) {
   if (!e || e.deleted) return vNotFound();
   if (e.bulk) { location.replace('#/stock/' + e.id); return; }
   eqNorm(e); await loadDir();
+  if (EQ_FRESH.has(id)) onCleanup(() => eqDropIfEmpty(id));
   if (!eqMgr() && (cloud.viewAs() || !isMine(e))) return vEquipLite(e);
   const { subList, plans, planList } = await maps();
   const st = EQ_ST[eqState(e)], plan = plans[e.planId] || planList[0] || null, P = eqP(e);
@@ -4991,7 +5001,7 @@ function newEqReq(pre = {}) {
 const eqName = e => e.name || EQ_FR[e.sub] || e.sub || eqRef(e);
 const stLow = a => (a.qty || 0) <= (a.min || 0);
 /** feuille : cocher des équipements disponibles et des quantités d'articles → onPicked(équipements, [{ a, n }]) */
-function eqPickSheet(eqs, { title = 'Choisir le matériel', pre = [], onPicked }) {
+function eqPickSheet(eqs, { title = 'Choisir le matériel', pre = [], cat = '', onPicked }) {
   const free = eqs.filter(e => !e.bulk && eqStocked(e) && e.stock === 'store' && eqUsable(e));
   const bulk = eqs.filter(e => e.bulk && !e.deleted && (e.qty || 0) > 0);
   if (!free.length && !bulk.length) {
@@ -5001,18 +5011,21 @@ function eqPickSheet(eqs, { title = 'Choisir le matériel', pre = [], onPicked }
       <div style="display:grid;gap:10px;margin-top:12px"><button class="btn block" data-close>Fermer</button></div>`);
     return;
   }
-  const sel = new Set(pre.filter(id => free.some(e => e.id === id))), qn = {};
+  const sel = new Set(pre.filter(id => free.some(e => e.id === id))), qn = {}; let lim = 40;
   openSheet(`<h3>${esc(title)}</h3><p class="muted small" style="margin-top:0">Seul le matériel au magasin avec ses 3 feux verts et ses contrôles à jour apparaît.</p>
     <input class="in" type="search" id="rg-q" placeholder="Rechercher…" autocomplete="off" style="margin-bottom:8px"><div id="rg-l" class="eq-pick"></div>
     <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="rg-ok">Continuer</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
     const draw = () => {
-      const q = el.querySelector('#rg-q').value.toLowerCase(), hit = e => !q || [e.name, EQ_FR[e.sub], e.sub, eqRef(e), e.serial].join(' ').toLowerCase().includes(q);
-      const B = bulk.filter(hit), F = free.filter(hit);
-      el.querySelector('#rg-l').innerHTML = (F.length ? `<div class="eq-pick-h">Équipements</div>${F.map(e => `<label class="perm-row"><span class="grow eq-pk-t"><b>${esc(eqName(e))}</b><small class="muted">${esc([eqRef(e), EQ_FR[e.sub] || EQ_CATS[e.cat]?.fr].join(' · '))}</small></span><input type="checkbox" data-pk="${e.id}" ${sel.has(e.id) ? 'checked' : ''}></label>`).join('')}` : '')
+      // v4.74 : le matériel demandé en premier, puis le même type ; recherche tolérante ; 40 lignes à la fois (gros magasin)
+      const q = ltNorm(el.querySelector('#rg-q').value).trim(), toks = q.split(/\s+/).filter(Boolean), hit = e => !q || fuzzyHit(toks, ltNorm([e.name, EQ_FR[e.sub], e.sub, eqRef(e), e.serial].join(' ')));
+      const rank = e => (pre.includes(e.id) ? 0 : cat && e.cat === cat ? 1 : 2);
+      const B = bulk.filter(hit), all = free.filter(e => hit(e) || sel.has(e.id)).sort((a, b) => rank(a) - rank(b) || eqName(a).localeCompare(eqName(b), 'fr')), F = all.slice(0, lim), more = all.length - F.length;
+      el.querySelector('#rg-l').innerHTML = (F.length ? `<div class="eq-pick-h">Équipements</div>${F.map(e => `<label class="perm-row"><span class="grow eq-pk-t"><b>${esc(eqName(e))}</b><small class="muted">${esc([eqRef(e), EQ_FR[e.sub] || EQ_CATS[e.cat]?.fr].join(' · '))}</small></span><input type="checkbox" data-pk="${e.id}" ${sel.has(e.id) ? 'checked' : ''}></label>`).join('')}${more > 0 ? `<button type="button" class="btn block" id="rg-more" style="margin-top:8px">Voir plus · encore ${more}</button>` : ''}` : '')
         + (B.length ? `<div class="eq-pick-h">Articles en quantité</div>${B.map(a => `<div class="perm-row"><span class="grow eq-pk-t"><b>${esc(a.name)}</b><small class="muted">${a.qty} ${esc(a.unit || 'pièces')} en stock</small></span><input class="in eq-qn" type="number" inputmode="numeric" min="0" max="${a.qty}" data-qn="${a.id}" value="${qn[a.id] || ''}" placeholder="0" aria-label="Quantité"></div>`).join('')}` : '')
         || '<p class="muted small">Rien ne correspond.</p>';
     };
-    draw(); el.querySelector('#rg-q').oninput = draw;
+    draw(); el.querySelector('#rg-q').oninput = debounce(() => { lim = 40; draw(); }, 150);
+    el.querySelector('#rg-l').addEventListener('click', x => { if (x.target.closest('#rg-more')) { lim += 40; draw(); } });
     el.querySelector('#rg-l').onchange = x => { const k = x.target.dataset.pk; if (k) x.target.checked ? sel.add(k) : sel.delete(k); };
     el.querySelector('#rg-l').oninput = x => { const k = x.target.dataset.qn; if (k) qn[k] = Math.max(0, Math.floor(+x.target.value || 0)); };
     el.querySelector('#rg-ok').onclick = () => {
@@ -5142,7 +5155,7 @@ function eqPeopleHTML(all, { give = eqIsStore() } = {}) {
   return `${give ? `<button class="btn block" id="pp-give" style="margin-bottom:10px">${ic('user', 18)} Attribuer plusieurs équipements à un conducteur</button>` : ''}
     ${groups.map(g => { const late = g.items.filter(eqLate).length, todo = g.items.filter(e => !e.received).length; return `<div class="card eq-person">
       <div class="row" style="gap:10px"><span class="p-av">${initialsOf(g.name)}</span><span class="grow"><b>${esc(g.name)}</b><small class="muted">${g.items.length} équipement${g.items.length > 1 ? 's' : ''}${late ? ` · <span class="eq-late">${late} retour${late > 1 ? 's' : ''} en retard</span>` : ''}${todo ? ` · ${todo} à confirmer` : ''}</small></span>
-        ${store ? `<button class="btn small" data-pret="${esc(g.k)}">Rendu</button>` : g.uid === cloud.uid() && todo ? `<button class="btn small primary" data-prcv="${esc(g.k)}">Bien reçu</button>` : ''}</div>
+        ${store ? `<button class="btn small eq-tap" data-pret="${esc(g.k)}">Rendu</button>` : g.uid === cloud.uid() && todo ? `<button class="btn small primary" data-prcv="${esc(g.k)}">Bien reçu</button>` : ''}</div>
       <div class="eq-person-l">${g.items.map(e => `<a href="#/equip/${e.id}" class="${eqLate(e) ? 'late' : ''}"><span class="grow ellip">${esc(eqName(e))}</span><small>${e.due ? (eqLate(e) ? 'en retard · ' : 'retour ') + dateFR(e.due).slice(0, 5) : ''}${e.received ? '' : ' · à confirmer'}</small></a>`).join('')}</div></div>`; }).join('') || '<p class="muted small" style="margin:0 4px 8px">Aucun matériel attribué pour le moment.</p>'}`;
 }
 function eqPeopleBind(all, groupsRender) {
@@ -5187,7 +5200,7 @@ async function vEqReq(id) {
       <div class="row wrap" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${rqRef(r)}</span></div>
       <div class="act-head-title">${r.qty > 1 ? r.qty + ' × ' : ''}${esc(r.what)}</div>
       <div class="muted small">${esc([EQ_CATS[r.cat]?.fr, 'demandé par ' + personFull(r.owner, r.byName), r.createdAt ? dateFR(r.createdAt.slice(0, 10)) : ''].filter(Boolean).join(' · '))}</div>
-      <div class="ev-stats"><span><b>${r.from ? dateFR(r.from).slice(0, 5) : '—'}</b><small>du</small></span><span><b>${r.to ? dateFR(r.to).slice(0, 5) : '—'}</b><small>au</small></span><span><b>${r.qty || 1}</b><small>quantité</small></span></div>
+      <div class="ev-stats"><span><b>${r.from ? dateFR(r.from).slice(0, 5) : '—'}</b><small>du</small></span><span><b>${r.to ? dateFR(r.to).slice(0, 5) : '—'}</b><small>au</small></span>${r.eqId ? '' : `<span><b>${r.qty || 1}</b><small>quantité</small></span>`}</div>
       ${r.zone ? `<p class="small" style="margin:8px 0 0">${esc(r.zone)}</p>` : ''}
       ${D ? `<div class="notice ${r.status === 'refused' ? 'warn' : ''} small" style="margin-top:8px">${r.status === 'refused' ? 'Refusé' : 'Traité'} par ${esc(personFull(D.by, D.byName))} le ${dateFR(D.date)}${D.note ? ' · ' + esc(D.note) : ''}</div>` : ''}
       <div class="flow-btns">
@@ -5203,7 +5216,7 @@ async function vEqReq(id) {
     <div style="display:grid;gap:10px;margin-top:12px"><button class="btn danger block" id="rr-ok">Refuser</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
     el.querySelector('#rr-ok').onclick = async () => { const note = el.querySelector('#rr-t').value.trim(); if (!note) { toast('Indiquez la raison'); return; } r.status = 'refused'; r.decision = { note, ...eqMe() }; await db.put('eqreqs', r); close(); render(); };
   }));
-  $('#rq-give')?.addEventListener('click', () => eqPickSheet(eqs, { pre: r.eqId ? [r.eqId] : [], onPicked: (items, lines) => eqGive(items, lines, { to: r.owner, req: r.id, due: r.to || '', onSaved: async () => {
+  $('#rq-give')?.addEventListener('click', () => eqPickSheet(eqs, { pre: r.eqId ? [r.eqId] : [], cat: r.cat || '', onPicked: (items, lines) => eqGive(items, lines, { to: r.owner, req: r.id, due: r.to || '', onSaved: async () => {
     r.status = 'approved'; r.eqIds = items.map(e => e.id); r.bulk = lines.map(l => ({ id: l.a.id, name: l.a.name, n: l.n, unit: l.a.unit || '' })); r.decision = { ...eqMe() }; await db.put('eqreqs', r); }, onDone: () => render() }) }));
   $('#rq-back')?.addEventListener('click', async () => {
     if (!await confirmBox('Tout le matériel est rendu ?', 'Il retourne au magasin en bon état. S’il est abîmé, faites plutôt le retour depuis la fiche de l’équipement.', 'Oui, rendu')) return;
