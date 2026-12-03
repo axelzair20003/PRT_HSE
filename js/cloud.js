@@ -11,7 +11,7 @@ let sb = null;
 export let session = null;
 export let profile = null;
 
-const KIND = { projects: 'project', inspections: 'inspection', actions: 'action', observations: 'observation', incidents: 'incident', permits: 'permit', rams: 'rams', events: 'event', equipment: 'equipment', chemicals: 'chemical', metrics: 'metric', articles: 'article', subs: 'sub', plans: 'plan', staff: 'staff', lifts: 'lift' };
+const KIND = { projects: 'project', inspections: 'inspection', actions: 'action', observations: 'observation', incidents: 'incident', permits: 'permit', rams: 'rams', events: 'event', equipment: 'equipment', chemicals: 'chemical', metrics: 'metric', articles: 'article', subs: 'sub', plans: 'plan', staff: 'staff', lifts: 'lift', eqreqs: 'eqreq' };
 const ADMIN_ONLY = ['subs', 'plans', 'projects'];
 const STORE = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [v, k]));
 
@@ -111,7 +111,7 @@ export async function signOut() {
 
 /** Les audits faits avant la connexion deviennent ceux de l'utilisateur */
 async function afterLogin() {
-  for (const store of ['inspections', 'actions', 'observations', 'incidents', 'permits', 'rams', 'events', 'equipment', 'chemicals', 'metrics', 'articles', 'lifts']) {
+  for (const store of ['inspections', 'actions', 'observations', 'incidents', 'permits', 'rams', 'events', 'equipment', 'chemicals', 'metrics', 'articles', 'lifts', 'eqreqs']) {
     for (const r of await db.all(store, { includeDeleted: true })) if (!r.owner) await db.put(store, { ...r, owner: uid() });
   }
   if (!isAdmin()) { // l'inspecteur reçoit les sous-traitants/plans du serveur
@@ -394,15 +394,17 @@ export const JOB_PERMS = {
   sub:        { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: false },
   other:      { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: false },
   site:       { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: true, event: true, registers: true },
-  hse:        { obs: 'all', audit: 'all', details: true, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true },
-  hsem:       { obs: 'all', audit: 'all', details: true, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true },
+  hse:        { obs: 'all', audit: 'all', details: true, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true, eqEhs: true },
+  hsem:       { obs: 'all', audit: 'all', details: true, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true, eqEhs: true },
   cm:         { obs: 'all', audit: 'view', details: false, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true },
   pm:         { obs: 'all', audit: 'view', details: false, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true },
   client_cm:  { obs: 'view', audit: 'view', details: false, export: true, actions: 'view', team: true, teamActions: true, incident: 'view', permit: 'view', event: 'view', registers: 'view' },
   client_hse: { obs: 'all', audit: 'all', details: true, export: true, actions: 'all', team: true, teamActions: true, incident: 'view', permit: 'view', event: true, registers: true },
 };
 /** droits à activer explicitement (décochés par défaut) */
-export const OPT_IN = ['team', 'teamActions'];
+export const OPT_IN = ['team', 'teamActions', 'store', 'eqEhs'];
+/** v4.62 : rôle accordé explicitement (magasinier, validation EHS des équipements) — l'admin les a tous */
+export const hasPerm = p => !enabled || isAdmin() || profile?.perms?.[p] === true;
 /** Droit accordé ? (mode local ou admin : tout est permis) */
 export const can = p => OPT_IN.includes(p) ? enabled && !isAdmin() && profile?.perms?.[p] === true : level(p) !== 'false';
 /** Projet accessible ? (null = tous les projets) */

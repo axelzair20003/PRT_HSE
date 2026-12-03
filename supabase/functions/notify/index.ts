@@ -19,6 +19,11 @@ async function admins(project: string): Promise<string[]> {
   return (data || []).filter((p: any) => !p.projects || p.projects.includes(project)).map((p: any) => p.id);
 }
 
+async function storekeepers(project: string): Promise<string[]> {
+  const { data } = await sb.from('profiles').select('id, perms, active, projects').eq('active', true);
+  return (data || []).filter((p: any) => p.perms?.store === true && (!p.projects || p.projects.includes(project))).map((p: any) => p.id);
+}
+
 async function rules(e: any): Promise<Msg[]> {
   const n = e.new || {}, o = e.old || {}, out: Msg[] = [];
   const t = (n.title || n.description || n.name || n.corrective || n.observation || '').toString().slice(0, 90);
@@ -54,11 +59,15 @@ async function rules(e: any): Promise<Msg[]> {
     const before = new Set(o.participants || []), added = (n.participants || []).filter((u: string) => !before.has(u));
     if (added.length && (n.date || '') >= new Date().toISOString().slice(0, 10)) out.push({ to: added, title: 'Invitation', body: '', url: `#/event/${e.id}`, cat: 'ev' });
   }
+  if (e.kind === 'eqreq') { // v4.62 : demande de matériel → magasiniers ; décision → conducteur
+    if (n.status === 'pending' && (e.op === 'INSERT' || o.status !== 'pending')) out.push({ to: await storekeepers(e.project), title: 'Demande de matériel', body: t, url: `#/eqreq/${e.id}`, cat: 'eq' });
+    if (['approved', 'refused'].includes(n.status) && n.status !== o.status) out.push({ to: [e.owner], title: n.status === 'approved' ? 'Matériel attribué' : 'Demande de matériel refusée', body: t, url: `#/eqreq/${e.id}`, cat: 'eq' });
+  }
   // choix du 02/12 : textes neutres (les notifications passent par Apple / Google et s'affichent sur l'écran verrouillé) — le détail est dans l'app
   const NEUTRE: Record<string, Record<string, string>> = {
-    fr: { _t: 'Nouvel élément à traiter', _d: 'Touchez pour ouvrir l’app', inc: 'Un incident vous attend dans l’app', perm: 'Un permis ou une RAMS vous attend dans l’app', act: 'Une action vous attend dans l’app', met: 'Des metrics vous attendent dans l’app', ev: 'Vous êtes invité à une formation ou une réunion' },
-    en: { _t: 'New item to handle', _d: 'Tap to open the app', inc: 'An incident is waiting for you in the app', perm: 'A permit or RAMS is waiting for you in the app', act: 'An action is waiting for you in the app', met: 'Metrics are waiting for you in the app', ev: 'You are invited to a training or a meeting' },
-    nl: { _t: 'Nieuw element te behandelen', _d: 'Tik om de app te openen', inc: 'Er wacht een incident op u in de app', perm: 'Er wacht een vergunning of RAMS op u in de app', act: 'Er wacht een actie op u in de app', met: 'Er wachten metrics op u in de app', ev: 'U bent uitgenodigd voor een opleiding of vergadering' },
+    fr: { _t: 'Nouvel élément à traiter', _d: 'Touchez pour ouvrir l’app', inc: 'Un incident vous attend dans l’app', perm: 'Un permis ou une RAMS vous attend dans l’app', act: 'Une action vous attend dans l’app', met: 'Des metrics vous attendent dans l’app', ev: 'Vous êtes invité à une formation ou une réunion', eq: 'Une demande de matériel vous attend dans l’app' },
+    en: { _t: 'New item to handle', _d: 'Tap to open the app', inc: 'An incident is waiting for you in the app', perm: 'A permit or RAMS is waiting for you in the app', act: 'An action is waiting for you in the app', met: 'Metrics are waiting for you in the app', ev: 'You are invited to a training or a meeting', eq: 'An equipment request is waiting for you in the app' },
+    nl: { _t: 'Nieuw element te behandelen', _d: 'Tik om de app te openen', inc: 'Er wacht een incident op u in de app', perm: 'Er wacht een vergunning of RAMS op u in de app', act: 'Er wacht een actie op u in de app', met: 'Er wachten metrics op u in de app', ev: 'U bent uitgenodigd voor een opleiding of vergadering', eq: 'Er wacht een materiaalaanvraag op u in de app' },
   };
   const loc = (l: string, cat: string) => ({ title: NEUTRE[l]._t, body: NEUTRE[l][cat] || NEUTRE[l]._d });
   // on ne se notifie jamais soi-même

@@ -1,0 +1,8 @@
+-- v4.62 (appliqué le 03/12/2026) : Équipement QHSE — 3 feux verts, magasin, demandes de matériel
+-- * app_private.guard_equipment() + trigger docs_equipment_guard :
+--   feux 1 et 3 = droit « eqEhs » ; stock/attribution/mouvements = droit « store » (magasinier) ;
+--   remise en service = EHS ou magasinier ; attribution refusée si un feu n'est pas vert, si hors service ou contrôle en retard.
+-- * nouveau type de doc « eqreq » (demande) : créée « pending » par le demandeur ; le magasinier approuve/refuse/clôture ;
+--   le demandeur peut seulement annuler tant qu'elle est en attente. Policies : création (registers), lecture (demandeur, magasinier, EHS), modification (demandeur, magasinier).
+-- * notify_docs : prévient les magasiniers d'une nouvelle demande, le demandeur de la décision.
+-- Testé dans une transaction annulée : 18 cas OK.
