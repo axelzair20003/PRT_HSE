@@ -4821,7 +4821,13 @@ const stLow = a => (a.qty || 0) <= (a.min || 0);
 function eqPickSheet(eqs, { title = 'Choisir le matériel', pre = [], onPicked }) {
   const free = eqs.filter(e => !e.bulk && eqStocked(e) && e.stock === 'store' && eqUsable(e));
   const bulk = eqs.filter(e => e.bulk && !e.deleted && (e.qty || 0) > 0);
-  if (!free.length && !bulk.length) { toast('Aucun matériel utilisable au magasin', 4000); return; }
+  if (!free.length && !bulk.length) {
+    const wait = eqs.filter(e => !e.bulk && !e.deleted && eqStocked(e) && e.stock === 'store' && !eqUsable(e)).slice(0, 12);
+    openSheet(`<h3>Rien n’est prêt à être attribué</h3><p class="muted small" style="margin-top:0">Un équipement doit être « Utilisable » : ses 3 feux verts et ses contrôles à jour.</p>
+      ${wait.length ? `<div class="eq-person-l">${wait.map(e => `<a href="#/equip/${e.id}" data-close><span class="grow ellip">${esc(eqName(e))}</span><small>${esc(eqState(e) === 'gates' ? ['g1', 'g2', 'g3'].filter(g => !['ok', 'na'].includes(e.gates?.[g]?.st)).map(g => 'feu ' + g.slice(1)).join(', ') + ' à faire' : EQ_ST[eqState(e)].fr)}</small></a>`).join('')}</div>` : '<p class="small">Aucun équipement au magasin : enregistrez-en un d’abord.</p>'}
+      <div style="display:grid;gap:10px;margin-top:12px"><button class="btn block" data-close>Fermer</button></div>`);
+    return;
+  }
   const sel = new Set(pre.filter(id => free.some(e => e.id === id))), qn = {};
   openSheet(`<h3>${esc(title)}</h3><p class="muted small" style="margin-top:0">Seul le matériel au magasin avec ses 3 feux verts et ses contrôles à jour apparaît.</p>
     <input class="in" type="search" id="rg-q" placeholder="Rechercher…" autocomplete="off" style="margin-bottom:8px"><div id="rg-l" class="eq-pick"></div>
