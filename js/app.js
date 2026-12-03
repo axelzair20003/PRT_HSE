@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.76.0';
+export const APP_VERSION = '4.77.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -5454,7 +5454,7 @@ async function vMap(q) {
       if (!zs.some(z => inPoly(at, z.pts))) at = centroid(zs.slice().sort((a, b) => ar(b) - ar(a))[0].pts);
       out.push({ id: 's:' + n, pts: zs[0].pts, at, kind: 'seclab', label: n, color: '#0B2D5B' });
     }
-    if (['lift', 'all'].includes(mapF.view) && !onlyInsp) for (const l of genRows('lift', false)) if (liftReach(l, plans[planId])) out.push({ id: 'lc:' + l.id, circle: { x: l.pin.x, y: l.pin.y, r: liftReach(l, plans[planId]) }, kind: 'lift', color: liftCol(l), label: (l.crane?.model || 'Grue') + (l.radius ? ' · ' + l.radius + ' m' : '') });
+    if (['lift', 'all'].includes(mapF.view) && !onlyInsp) for (const l of genRows('lift', false)) if (l.pin && liftReach(l, plans[planId])) out.push({ id: 'lc:' + l.id, circle: { x: l.pin.x, y: l.pin.y, r: liftReach(l, plans[planId]) }, kind: 'lift', color: liftCol(l), label: (l.crane?.model || 'Grue') + (l.radius ? ' · ' + l.radius + ' m' : '') });
     if (['actions', 'obs', ...Object.keys(GEN)].includes(mapF.view) && !onlyInsp) return out;
     for (const e of ps) if (e.area) {
       const one = e.list.length === 1 ? e.list[0] : null;
@@ -5536,7 +5536,7 @@ async function vMap(q) {
       : `<div class="mk-row">${(GEN[mapF.view]?.key || KEY[mapF.view] || KEY.all).map(dot).join('')}</div><div class="mk-foot"><span>${n} ${what}${mapF.el ? ' · ' + esc(mapF.el) : ''}${when}</span>${listBtn}</div>`;
     if (mapF.view !== 'lift' && $('#m-warn')) $('#m-warn').hidden = true;
     if (mapF.view === 'lift') {
-      const L = genRows('lift', false).filter(l => liftReach(l, plans[planId])), sz = MAP_PV?.size?.() || { w: 1, h: 1 }, hits = [];
+      const L = genRows('lift', false).filter(l => l.pin && liftReach(l, plans[planId])), sz = MAP_PV?.size?.() || { w: 1, h: 1 }, hits = [];
       for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j]; if (Math.hypot(a.pin.x - b.pin.x, (a.pin.y - b.pin.y) * (sz.w ? sz.h / sz.w : 1)) < liftReach(a, plans[planId]) + liftReach(b, plans[planId])) hits.push(`${a.crane?.model || a.ref || 'Grue'} ↔ ${b.crane?.model || b.ref || 'Grue'}`); }
       const w = $('#m-warn'); if (w) { w.hidden = !hits.length; w.innerHTML = hits.length ? `${ic('alert', 16)}<span><b>Portées qui se croisent aujourd’hui :</b> ${hits.map(esc).join(' · ')}. Vérifiez la coordination prévue dans les lifting plans.</span>` : ''; }
       k.innerHTML = `<div class="mk-row">${L.map(l => `<span><i style="background:${liftCol(l)}"></i>${esc(l.crane?.model || l.ref || 'Grue')}</span>`).join('') || '<span>Aucun levage validé aujourd’hui</span>'}</div><div class="mk-foot"><span>${n} levage${n > 1 ? 's' : ''} · aujourd’hui</span>${listBtn}</div>`;
@@ -7249,7 +7249,7 @@ async function vLift(id) {
       ${f('Opération <span class="req">*</span>', 'title', 'text', 'placeholder="ex. Pose des chambres fibre VKE"')}
       <label class="f">Entreprise</label><select class="in" data-x="subId"><option value="">JDN-Besix / autre</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === l.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       <div class="btns" style="margin:0"><div>${f('Début <span class="req">*</span>', 'startDate', 'date')}</div><div>${f('Fin <span class="req">*</span>', 'endDate', 'date')}</div></div>
-      ${f('Lien SharePoint du PDF complet <span class="req">*</span>', 'link', 'url', 'placeholder="https://…sharepoint.com/…" inputmode="url" autocomplete="off"')}
+      ${f('Lien SharePoint du PDF complet <span class="muted small">(facultatif)</span>', 'link', 'url', 'placeholder="https://…sharepoint.com/…" inputmode="url" autocomplete="off"')}
     </div>
     <div class="section-head"><span>Grue et charge</span></div><div class="card">
       <label class="f">Engin <span class="req">*</span></label><select class="in" data-c="type">${Object.entries(LIFT_CRANES).map(([k, v]) => `<option value="${k}" ${l.crane.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
@@ -7267,7 +7267,7 @@ async function vLift(id) {
       <label class="f">Remarques</label><textarea class="in" data-x="notes" rows="2">${esc(l.notes || '')}</textarea>
     </div>`;
   const canCal = !cloud.enabled || cloud.isAdmin();
-  const where = plan ? `<div class="section-head"><span>Grue sur le plan</span><span class="muted small">${esc(plan.name || '')}</span></div>
+  const where = plan ? `<div class="section-head"><span>Grue sur le plan <span class="muted small">(facultatif)</span></span><span class="muted small">${esc(plan.name || '')}</span></div>
     <div class="card"><div id="l-plan" class="pv plan-box" style="height:44vh"></div>
       <p class="muted small" id="l-scale" style="margin:8px 0 0"></p>
       ${edit || canCal ? `<div class="lift-tools">${edit ? `<button class="btn" id="l-pin">${ic('pin', 18)} <span>${l.pin ? 'Déplacer la grue' : 'Placer la grue'}</span></button>` : ''}${edit && !plan.scale ? `<button class="btn" id="l-reach" ${l.pin ? '' : 'disabled'}>${ic('target', 18)} Portée max</button>` : ''}${canCal ? `<button class="btn" id="l-cal">${ic('fit', 18)} ${plan.scale ? 'Recalibrer l’échelle' : 'Régler l’échelle du plan'}</button>` : ''}</div>` : ''}
@@ -7326,7 +7326,6 @@ async function vLift(id) {
     save.flush(); const op = g.dataset.lgo;
     if (op === 'submit') {
       if (flagRequired(view)) { toast('Complétez les champs obligatoires'); return; }
-      if (!l.pin || !liftReach(l, plans[l.planId] || planList[0])) { toast('Placez la grue et sa portée sur le plan'); $('#l-plan')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
       if (l.endDate < l.startDate) { toast('La fin est avant le début'); return; }
       if (!teamOn()) { l.status = 'approved'; l.approval = { by: null, at: new Date().toISOString() }; await db.put('lifts', l); render(); return; }
       return personSheet({ title: 'Qui valide ce lifting plan ?', hint: 'Le référent levage (ex. Icham) ou le HSE Manager.', onPick: async pid => { if (!pid) return; l.status = 'pending'; l.approver = pid; l.refusal = null; l.participants = [...new Set([l.owner || cloud.uid(), pid])]; l.submittedAt = new Date().toISOString(); await db.put('lifts', l); toast(`Envoyé à ${personFull(pid)} pour validation`); render(); } });
