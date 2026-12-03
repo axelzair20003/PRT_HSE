@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.68.0';
+export const APP_VERSION = '4.68.1';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4468,10 +4468,10 @@ async function vEquip(id) {
   if (!e || e.deleted) return vNotFound();
   if (e.bulk) { location.replace('#/stock/' + e.id); return; }
   eqNorm(e); await loadDir();
-  if (!eqMgr() && !isMine(e)) return vEquipLite(e);
+  if (!eqMgr() && (eqAs() === 'cond' || !isMine(e))) return vEquipLite(e);
   const { subList, plans, planList } = await maps();
   const st = EQ_ST[eqState(e)], plan = plans[e.planId] || planList[0] || null, P = eqP(e);
-  const ehs = cloud.hasPerm('eqEhs'), store = cloud.hasPerm('store'), edit = cloud.canEdit('registers');
+  const ehs = eqIsEhs(), store = eqIsStore(), edit = cloud.canEdit('registers');
   setTop({ title: e.name || EQ_FR[e.sub] || e.sub || 'Nouvel équipement', sub: 'Équipement QHSE · ' + eqRef(e), back: '#/equipment' });
   const save = debounce(() => db.put('equipment', e), 300);
   onCleanup(() => save.flush());
@@ -4750,16 +4750,16 @@ async function vEquipList() {
   const scrapL = raw.filter(e => !e.bulk && !e.deleted && e.stock === 'scrap');
   const all = raw.filter(e => !e.bulk).map(eqNorm).filter(e => eqF.scrap ? e.stock === 'scrap' : e.stock !== 'scrap').sort((a, b) => (eqNext(a) || '9').localeCompare(eqNext(b) || '9'));
   const n = k => all.filter(e => eqState(e) === k).length;
-  const mgr = cloud.hasPerm('store') || cloud.hasPerm('eqEhs'), store = cloud.hasPerm('store'), u = cloud.uid();
+  const mgr = eqIsStore() || eqIsEhs(), store = eqIsStore(), u = cloud.uid();
   const asked = new Set((await pAll('eqreqs')).filter(r => !r.deleted && r.status === 'pending' && r.owner === u && r.eqId).map(r => r.eqId));
   // matériel disponible : le magasinier l'attribue, le conducteur le demande d'un toucher
   const act = e => !(eqStocked(e) && e.stock === 'store' && eqUsable(e)) ? '' : store ? `<button type="button" class="btn small primary" data-give="${e.id}">Attribuer</button>`
     : cloud.canEdit('registers') ? (asked.has(e.id) ? '<span class="eqr-tag">Demandé</span>' : `<button type="button" class="btn small primary" data-ask="${e.id}">Demander</button>`) : '';
-  const nReq = (await pAll('eqreqs')).filter(r => !r.deleted && r.status === 'pending' && (cloud.hasPerm('store') || r.owner === cloud.uid())).length;
+  const nReq = (await pAll('eqreqs')).filter(r => !r.deleted && r.status === 'pending' && (eqIsStore() || r.owner === cloud.uid())).length;
   const draw = () => {
     if (eqF.view === 'people') { $('#qbody').innerHTML = eqPeopleHTML(all); eqPeopleBind(all, () => render()); return; }
     if (eqF.view === 'stock') {
-      $('#qbody').innerHTML = `${cloud.hasPerm('store') ? `<button class="btn primary block" id="st-new" style="margin-bottom:12px">${ic('plus', 18)} Nouvel article en stock</button>` : ''}<div class="rq-cards">${bulkL.map(a => `<a class="card link inc-card" href="#/stock/${a.id}" style="box-shadow:inset 4px 0 0 ${stLow(a) ? '#C62828' : '#2E7D32'}, var(--sh-1)"><div class="row" style="gap:8px"><span class="grow act-title" style="margin:0">${esc(a.name)}</span><b class="st-n ${stLow(a) ? 'low' : ''}">${a.qty || 0}</b></div><div class="muted small">${esc(a.unit || 'pièces')}${stLow(a) ? ' · stock bas' : ''}</div></a>`).join('') || '<div class="empty">Aucun article. Ajoutez ici le petit matériel compté en quantité.</div>'}</div>`;
+      $('#qbody').innerHTML = `${eqIsStore() ? `<button class="btn primary block" id="st-new" style="margin-bottom:12px">${ic('plus', 18)} Nouvel article en stock</button>` : ''}<div class="rq-cards">${bulkL.map(a => `<a class="card link inc-card" href="#/stock/${a.id}" style="box-shadow:inset 4px 0 0 ${stLow(a) ? '#C62828' : '#2E7D32'}, var(--sh-1)"><div class="row" style="gap:8px"><span class="grow act-title" style="margin:0">${esc(a.name)}</span><b class="st-n ${stLow(a) ? 'low' : ''}">${a.qty || 0}</b></div><div class="muted small">${esc(a.unit || 'pièces')}${stLow(a) ? ' · stock bas' : ''}</div></a>`).join('') || '<div class="empty">Aucun article. Ajoutez ici le petit matériel compté en quantité.</div>'}</div>`;
       $('#st-new')?.addEventListener('click', () => newStockItem()); return;
     }
     const list = lt('equip', all.filter(e => (!eqF.st || (eqF.st === 'assigned' ? e.stock === 'out' : eqF.st === 'store' ? e.stock === 'store' && eqUsable(e) : eqF.st === 'todo' ? ['gates', 'overdue', 'due', 'out', 'repair'].includes(eqState(e)) : eqState(e) === eqF.st)) && (!eqF.cat || e.cat === eqF.cat) && (!eqF.sub || e.subId === eqF.sub)), e => e.arrival || e.createdAt, e => [eqRef(e), e.name, eqType(e), e.serial, e.zone].join(' '));
@@ -4775,7 +4775,7 @@ async function vEquipList() {
           <td>${eqNext(e) ? dateFR(eqNext(e)) : '—'}</td><td>${esc(eqStocked(e) ? eqStockFR(e) : '—')}${act(e) ? `<div style="margin-top:6px">${act(e)}</div>` : ''}</td><td>${esc(subs[e.subId]?.name || 'JDN-Besix')}</tr>`; }).join('')}</tbody></table></div>` : ''}${!mgr && cloud.canEdit('registers') ? `<div class="card eq-ask"><b>Vous ne trouvez pas ce qu’il vous faut ?</b><span class="muted small">Le magasinier vous répond et vous attribue le matériel.</span><button type="button" class="btn primary block" id="q-ask2">${ic('send', 18)} Faire une demande de matériel</button></div>` : ''}`;
     view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = x => { if (!x.target.closest('a, button')) location.hash = r.dataset.href; });
   };
-  view.innerHTML = `<div class="eq-top">${mgr ? `<button class="btn primary big mod-new eq-cta" id="q-new">${ic('plus')}<span>Enregistrer un équipement<small>Nouveau matériel arrivé sur le chantier · il passe par les 3 feux verts</small></span></button>`
+  view.innerHTML = `${eqAsBar()}<div class="eq-top">${mgr ? `<button class="btn primary big mod-new eq-cta" id="q-new">${ic('plus')}<span>Enregistrer un équipement<small>Nouveau matériel arrivé sur le chantier · il passe par les 3 feux verts</small></span></button>`
       : '<p class="eq-intro">Choisissez dans la liste le matériel « Utilisable · Au magasin » et touchez « Demander ». Si vous ne trouvez pas, faites une demande en bas de la liste.</p>'}
     <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>${mgr ? 'Demandes' : 'Mes demandes'}</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div></div>
     <div class="inc-tabs eq-tabs">${[['list', 'Équipements'], ['people', 'Par conducteur'], ...(bulkL.length ? [['stock', 'Stock']] : [])].map(([k, l]) => `<button type="button" class="${eqF.view === k ? 'on' : ''}" data-qv="${k}">${l}${k === 'people' && all.some(eqLate) ? ' <span class="eq-n">' + all.filter(eqLate).length + '</span>' : k === 'stock' && bulkL.some(stLow) ? ' <span class="eq-n">' + bulkL.filter(stLow).length + '</span>' : ''}</button>`).join('')}</div>
@@ -4804,7 +4804,13 @@ async function vEquipList() {
 }
 
 /** v4.68 : vue du conducteur — demander du matériel, voir le sien (sans gestion) */
-const eqMgr = () => (cloud.enabled || localStorage.getItem('eqAs') !== 'cond') && (cloud.hasPerm('store') || cloud.hasPerm('eqEhs'));
+// « Voir comme » (admin seulement) : aperçu de l'écran du magasinier ou du conducteur — les droits réels ne changent pas
+const eqAs = () => { try { return (!cloud.enabled || cloud.isAdmin()) ? localStorage.getItem('eqAs') || '' : ''; } catch { return ''; } };
+function eqIsStore() { const a = eqAs(); return a === 'cond' ? false : a === 'store' ? true : cloud.hasPerm('store'); }
+function eqIsEhs() { const a = eqAs(); return a ? false : cloud.hasPerm('eqEhs'); }
+const eqMgr = () => eqIsStore() || eqIsEhs();
+const eqAsBar = () => (!cloud.enabled || cloud.isAdmin()) ? `<div class="eq-as"><span>Voir comme</span><div class="seg" id="eq-as">${[['', 'Admin'], ['store', 'Magasinier'], ['cond', 'Conducteur']].map(([k, l]) => `<button type="button" data-as="${k}" class="${eqAs() === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : '';
+document.addEventListener('click', e => { const b = e.target.closest('#eq-as [data-as]'); if (!b) return; try { b.dataset.as ? localStorage.setItem('eqAs', b.dataset.as) : localStorage.removeItem('eqAs'); } catch { /* stockage indisponible */ } render(); });
 const askF = { q: '' };
 async function vEquipAsk() {
   setTop({ title: 'Matériel', sub: PROJECT?.name || '' });
@@ -4825,7 +4831,7 @@ async function vEquipAsk() {
         <div class="card eqb-c">${F.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:#2E7D32"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc(info(e))}</small></span></a>${!canAsk ? '' : asked.has(e.id) ? '<span class="eqr-tag">Demandé</span>' : `<button type="button" class="btn small primary" data-ask="${e.id}">Demander</button>`}</div>`).join('') || `<p class="muted small" style="margin:10px 0">${q ? 'Rien ne correspond à votre recherche.' : 'Rien de disponible pour le moment.'}</p>`}</div></section>
       ${canAsk ? `<div class="card eq-ask"><b>Vous ne trouvez pas ce qu’il vous faut ?</b><span class="muted small">Décrivez votre besoin : le magasinier vous répond et vous attribue le matériel.</span><button type="button" class="btn primary block" id="ak-free">${ic('send', 18)} Faire une demande de matériel</button></div>` : ''}`;
   };
-  view.innerHTML = `<p class="eq-intro">Trouvez le matériel et touchez <b>Demander</b> : le magasinier vous l’attribue.</p>
+  view.innerHTML = `${eqAsBar()}<p class="eq-intro">Trouvez le matériel et touchez <b>Demander</b> : le magasinier vous l’attribue.</p>
     <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>Mes demandes</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div>
     <input class="in" type="search" id="ak-q" placeholder="Rechercher : nacelle, élingue, Manitou…" value="${esc(askF.q)}" autocomplete="off" style="margin-bottom:12px">
     <div id="ak-body"></div>`;
@@ -5014,7 +5020,7 @@ async function vStockItem(id) {
   const a = await db.get('equipment', id);
   if (!a || a.deleted || !a.bulk) return vNotFound();
   await loadDir();
-  const store = cloud.hasPerm('store');
+  const store = eqIsStore();
   setTop({ title: a.name, sub: 'Stock · ' + eqRef(a), back: '#/equipment' });
   const out = (a.issues || []).filter(i => i.t === 'out'), byWho = {};
   out.forEach(i => { const k = i.to || 'n:' + i.toName; (byWho[k] ||= { name: personFull(i.to, i.toName || '—'), n: 0 }).n += i.n; });
@@ -5033,11 +5039,11 @@ async function vStockItem(id) {
   $('#st-del')?.addEventListener('click', async () => { if (await confirmBox('Supprimer cet article ?', '', 'Supprimer')) { await db.remove('equipment', a.id); location.replace('#/equipment'); } });
 }
 /** « Par conducteur » : qui a quoi, retours en retard, réception à confirmer */
-function eqPeopleHTML(all, { give = cloud.hasPerm('store') } = {}) {
+function eqPeopleHTML(all, { give = eqIsStore() } = {}) {
   const G = {};
   all.filter(e => !e.bulk && e.stock === 'out').forEach(e => { const k = e.holder || 'n:' + (e.holderName || '—'); (G[k] ||= { k, uid: e.holder, name: eqHolder(e), items: [] }).items.push(e); });
   const groups = Object.values(G).sort((x, y) => y.items.filter(eqLate).length - x.items.filter(eqLate).length || x.name.localeCompare(y.name, 'fr'));
-  const store = cloud.hasPerm('store');
+  const store = eqIsStore();
   return `${give ? `<button class="btn block" id="pp-give" style="margin-bottom:10px">${ic('user', 18)} Attribuer plusieurs équipements à un conducteur</button>` : ''}
     ${groups.map(g => { const late = g.items.filter(eqLate).length, todo = g.items.filter(e => !e.received).length; return `<div class="card eq-person">
       <div class="row" style="gap:10px"><span class="p-av">${initialsOf(g.name)}</span><span class="grow"><b>${esc(g.name)}</b><small class="muted">${g.items.length} équipement${g.items.length > 1 ? 's' : ''}${late ? ` · <span class="eq-late">${late} retour${late > 1 ? 's' : ''} en retard</span>` : ''}${todo ? ` · ${todo} à confirmer` : ''}</small></span>
@@ -5057,7 +5063,7 @@ function eqPeopleBind(all, groupsRender) {
 }
 const rqF = { tab: '' };
 async function vEqReqList() {
-  const store = cloud.hasPerm('store'), u = cloud.uid();
+  const store = eqIsStore(), u = cloud.uid();
   setTop({ title: store ? 'Demandes de matériel' : 'Mes demandes', sub: PROJECT?.name || '', back: '#/equipment' });
   await loadDir();
   const all = (await pAll('eqreqs')).filter(r => !r.deleted && (store || r.owner === u)).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
@@ -5077,7 +5083,7 @@ async function vEqReq(id) {
   const r = await db.get('eqreqs', id);
   if (!r || r.deleted) return vNotFound();
   await loadDir();
-  const store = cloud.hasPerm('store'), mine = r.owner === cloud.uid(), S = RQ_ST[r.status] || RQ_ST.pending;
+  const store = eqIsStore(), mine = r.owner === cloud.uid(), S = RQ_ST[r.status] || RQ_ST.pending;
   setTop({ title: 'Demande ' + rqRef(r), sub: 'Demandes de matériel', back: '#/eqreqs' });
   const eqs = (await pAll('equipment')).filter(e => !e.deleted).map(e => e.bulk ? e : eqNorm(e));
   const given = eqs.filter(e => (r.eqIds || []).includes(e.id));
@@ -5126,10 +5132,10 @@ async function homeInbox(acts, subs, prof) {
   const recent = x => (Date.now() - new Date(x || 0)) < 7 * 864e5;
   const mets = (await pAll('metrics')).filter(m => !m.deleted);
   const eqs = (await pAll('equipment')).filter(e => !e.deleted && !e.bulk).map(eqNorm).filter(e => ['due', 'overdue'].includes(eqState(e)) && (admin || e.owner === u));
-  const eqRaw = (await pAll('equipment')).filter(e => !e.deleted), eqAll = eqRaw.filter(e => !e.bulk).map(eqNorm), isStore = cloud.hasPerm('store') && cloud.can('registers');
+  const eqRaw = (await pAll('equipment')).filter(e => !e.deleted), eqAll = eqRaw.filter(e => !e.bulk).map(eqNorm), isStore = eqIsStore() && cloud.can('registers');
   const lateRet = isStore ? eqAll.filter(eqLate) : [], lowSt = isStore ? eqRaw.filter(e => e.bulk && stLow(e)) : [];
-  const mreq = cloud.hasPerm('store') && cloud.can('registers') ? (await pAll('eqreqs')).filter(r => !r.deleted && r.status === 'pending') : [];
-  const gateEq = cloud.hasPerm('eqEhs') && cloud.can('registers') ? eqAll.filter(e => e.stock !== 'scrap' && e.gates && ['g1', 'g3'].some(g => !e.gates[g]?.st)) : [];
+  const mreq = eqIsStore() && cloud.can('registers') ? (await pAll('eqreqs')).filter(r => !r.deleted && r.status === 'pending') : [];
+  const gateEq = eqIsEhs() && cloud.can('registers') ? eqAll.filter(e => e.stock !== 'scrap' && e.gates && ['g1', 'g3'].some(g => !e.gates[g]?.st)) : [];
   const myEq = eqAll.filter(e => e.stock === 'out' && e.holder && e.holder === u);
   const evInv = (await pAll('events')).filter(e => !e.deleted && (e.participants || []).includes(u) && (e.date || '') >= todayISO()).sort((x, y) => (x.date + (x.time || '')).localeCompare(y.date + (y.time || '')));
   const kb = (await kbAll()).filter(kbToRead);

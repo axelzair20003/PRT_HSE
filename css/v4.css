@@ -1527,3 +1527,9 @@ h1, h2, h3, .section-head { letter-spacing: -0.01em; text-wrap: balance; }
   .eq-top ~ .glance.ev-glance { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: none; }
 }
 .items-table .btn.small { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+.eq-as { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 8px 10px; border-radius: 12px; background: color-mix(in srgb, #6A4BC4 8%, var(--surface)); }
+.eq-as > span { font-size: 13px; font-weight: 600; color: #4B2FA3; flex: none; }
+.eq-as .seg { flex: 1; margin: 0; }
+@media (min-width: 1024px) { .eq-as { max-width: 560px; } }
+.eq-as .seg button { font-size: 13px; padding: 6px 4px; min-height: 36px; white-space: nowrap; }
+.eq-as > span { font-size: 12px; }
