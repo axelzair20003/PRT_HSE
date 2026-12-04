@@ -1811,3 +1811,10 @@ body.is-fiche .section-head { margin: 28px 2px 10px; font-size: 12.5px; letter-s
 @keyframes aiw { from { transform: translateX(-20%); } to { transform: translateX(170%); } }
 @media (prefers-reduced-motion: reduce) { .ai-wait i { animation: none; width: 100%; opacity: .5; } }
 @media (max-width: 1023px) { .ai-card .btn { width: 100%; } }
+
+/* v4.81.1 : bouton flottant « Nouvel équipement » — libellé court seul, et au-dessus de la barre d'aperçu */
+#thumb-new small, #thumb-new .lbl-l { display: none; }
+#thumb-new .lbl-s { display: inline; }
+#thumb-new { max-width: calc(100vw - 32px); white-space: nowrap; }
+#thumb-new > span { display: inline; overflow: hidden; text-overflow: ellipsis; }
+body:has(#viewas-bar) #thumb-new { bottom: calc(var(--safe-b) + 128px); }
