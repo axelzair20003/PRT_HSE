@@ -1764,7 +1764,7 @@ body.has-viewas main, body.has-viewas #view { padding-bottom: 96px; }
 @media (min-width: 1024px) { .seg.obs-filter button { min-height: 38px; } }
 /* 2. PC : les fiches de saisie ne s'étirent plus sur tout l'écran */
 @media (min-width: 1024px) {
-  body.is-fiche #view > * { max-width: 880px; }
+  body.is-fiche main#view:not(.full) { max-width: 944px; }
   .reg-grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
 }
 .seg.obs-filter.a-st { display: flex; margin: 0 0 12px; }
