@@ -489,3 +489,13 @@ export async function rsvp(id, answer) {
   const { error } = await sb.from('docs').update({ data }).eq('id', id); if (error) throw error;
   return data;
 }
+
+/** v4.81 : IA — passe par la fonction serveur « ai » (la clé du service d'IA reste côté serveur). Délai long : la lecture d'un PDF prend 10 à 40 s. */
+export async function ai(task, payload = {}) {
+  if (!enabled || !sb || !session) throw new Error('offline');
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 90000);
+  try {
+    const r = await fetch(`${CLOUD.url}/functions/v1/ai`, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', apikey: CLOUD.anonKey, Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify({ task, ...payload }) });
+    return await r.json();
+  } finally { clearTimeout(t); }
+}

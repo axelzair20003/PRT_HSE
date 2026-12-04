@@ -1793,3 +1793,21 @@ body.is-fiche .section-head { margin: 28px 2px 10px; font-size: 12.5px; letter-s
   .brand-card .btn { width: auto; flex: none !important; }
 }
 @media (max-width: 1023px) { .card.member { flex-wrap: wrap; row-gap: 10px; } .card.member .grow { flex: 1 1 60%; } .card.member .sync-pill { margin-left: 62px; } }
+
+/* v4.81 : IA — fiche produit dangereux depuis la FDS */
+.ai-card { display: flex; align-items: center; gap: 12px; padding: 14px 16px; flex-wrap: wrap; }
+.ai-card .set-ic { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, #6B4EFF 12%, var(--surface)); color: #5B3FE0; }
+.ai-card .grow { flex: 1 1 200px; min-width: 0; } .ai-card small { display: block; margin-top: 2px; color: var(--muted); line-height: 1.35; }
+.ai-card .btn { flex: none; min-height: 44px; }
+.ch-sum { margin-top: 10px; display: grid; gap: 8px; justify-items: start; }
+.ch-sum p { margin: 0; font-size: 14.5px; line-height: 1.45; }
+.ch-ppe { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ch-ppe small { flex-basis: 100%; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.ch-ppe span { padding: 5px 10px; border-radius: 99px; font-size: 13.5px; font-weight: 600; background: color-mix(in srgb, var(--brand) 8%, var(--surface)); color: var(--brand); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 20%, transparent); }
+:root[data-theme="dark"] .ch-ppe span { color: #CFE0FF; }
+.ai-rows { margin: 12px 0; display: grid; gap: 2px; }
+.ai-wait { height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; margin: 16px 0 8px; }
+.ai-wait i { display: block; width: 40%; height: 100%; background: var(--brand); border-radius: 2px; animation: aiw 1.2s ease-in-out infinite alternate; }
+@keyframes aiw { from { transform: translateX(-20%); } to { transform: translateX(170%); } }
+@media (prefers-reduced-motion: reduce) { .ai-wait i { animation: none; width: 100%; opacity: .5; } }
+@media (max-width: 1023px) { .ai-card .btn { width: 100%; } }

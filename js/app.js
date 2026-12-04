@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.80.0';
+export const APP_VERSION = '4.81.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -2706,6 +2706,8 @@ async function vObs(id) {
 const STAGES = { draft: { l: 'Brouillon', c: '#9AA6B8' }, validate: { l: 'Validate', fr: 'À valider', c: '#5EEAD4', fg: '#06302B' }, investigation: { l: 'Investigation', fr: 'Enquête', c: '#3E9AAE', fg: '#fff' }, review: { l: 'Investigation', fr: 'Enquête terminée · à clôturer', c: '#3E9AAE', fg: '#fff' }, closed: { l: 'Closed', fr: 'Clôturé', c: '#0B2D5B', fg: '#fff' }, cancelled: { l: 'Cancelled', fr: 'Annulé', c: '#B26BC4', fg: '#fff' } };
 const sevChip = s => s && SEV[s] ? `<span class="sev-chip" style="--sc:${SEV[s].c};--sf:${SEV[s].fg}">${esc(SEV[s].fr || s)}</span>` : '<span class="muted">—</span>';
 const CH_ST_FR = { 'SDS to be reviewed': 'FDS à vérifier', 'Under HSE Assessment': 'Évaluation HSE en cours', Validated: 'Validé', 'Rejected For Use': 'Refusé' }, chStFR = x => CH_ST_FR[chStage(x)] || chStage(x);
+const CH_PPE = ['Gants de protection', 'Lunettes de protection', 'Écran facial', 'Masque respiratoire', 'Vêtements de protection', 'Chaussures de sécurité'], CH_DANGER = { faible: '#2E7D32', moyen: '#C98A00', 'élevé': '#C62828' };
+const AI_ERR = { not_configured: 'L’IA n’est pas encore activée : la clé du service d’IA doit être ajoutée dans Supabase.', quota: 'Limite du jour atteinte pour l’IA. Réessayez demain.', not_sds: 'Ce document ne ressemble pas à une fiche de données de sécurité.', file: 'Fichier refusé : il faut un PDF de moins de 8 Mo.', busy: 'Le service d’IA est occupé. Réessayez dans une minute.', auth: 'Reconnectez-vous puis réessayez.' };
 const stageChip = st => `<span class="stage-chip" style="--sc:${STAGES[st]?.c || '#999'};--sf:${STAGES[st]?.fg || '#fff'}">${esc(STAGES[st]?.fr || STAGES[st]?.l || st)}</span>`;
 const incTypes = i => (i.types || []).map(t => INC_TYPE_FR[t] || t).join(', ');
 const incOpen = i => !['closed', 'cancelled', 'draft'].includes(i.stage);
@@ -3922,17 +3924,21 @@ async function vRegItem(kind, id) {
       { k: 'hphr', l: 'Hazard statements (H-phrases)', t: 'text' }, { k: 'pphr', l: 'Precautionary statements (P-phrases)', t: 'text' }, { k: 'euh', l: 'Hazard statements EU only (EUH-phrases)', t: 'text' },
       { k: 'classes', l: 'Classification', t: 'multi', o: CH_CLASS, req: 1 }, { k: 'cas', l: 'CAS nr', t: 'text' }, { k: 'ufi', l: 'UFI code', t: 'text' },
       { k: 'iso', l: 'Contains isocyanates?', t: 'yn', req: 1 }, { k: 'nonEU', l: 'Product manufactured and imported from outside EU and used in EU?', t: 'yn', req: 1 },
-      { k: 'sdsDate', l: 'Date SDS was issued', t: 'date', req: 1 }, { k: 'stage', l: 'Stage', t: 'sel', o: CH_STAGES }, { k: 'notes', l: 'Remarques', t: 'area' }];
+      { k: 'sdsDate', l: 'Date SDS was issued', t: 'date', req: 1 }, { k: 'ppe', l: 'EPI obligatoires', t: 'multi', o: CH_PPE }, { k: 'summary', l: 'Résumé des dangers', t: 'area' }, { k: 'firstAid', l: 'Premiers secours', t: 'area' },
+      { k: 'stage', l: 'Stage', t: 'sel', o: CH_STAGES }, { k: 'notes', l: 'Remarques', t: 'area' }];
   if (kind === 'chemical') { x.stage = chStage(x); x.region ||= 'EU'; x.manufacturer ??= x.supplier && !x.manufacturer ? x.supplier : x.manufacturer; }
   view.innerHTML = `
     <div class="card inc-head" style="box-shadow:inset 4px 0 0 ${st ? st.c : R.c}, var(--sh-2)">
-      <div class="row wrap" style="gap:8px">${st ? `<span class="stage-chip" style="--sc:${st.c};--sf:${st.fg}">${st.fr}</span>` : `<span class="stage-chip" style="--sc:${CH_ST_C[x.stage]};--sf:#fff">${esc(x.stage)}</span>${x.iso === true ? '<span class="stage-chip" style="--sc:#7A1010;--sf:#fff">Isocyanates</span>' : ''}`}<span class="grow"></span><span class="muted small">${x.addedBy ? 'ajouté par ' + esc(x.addedBy) : ''}</span></div>
+      <div class="row wrap" style="gap:8px">${st ? `<span class="stage-chip" style="--sc:${st.c};--sf:${st.fg}">${st.fr}</span>` : `<span class="stage-chip" style="--sc:${CH_ST_C[x.stage]};--sf:#fff">${esc(CH_ST_FR[x.stage] || x.stage)}</span>${x.iso === true ? '<span class="stage-chip" style="--sc:#7A1010;--sf:#fff">Isocyanates</span>' : ''}`}<span class="grow"></span><span class="muted small">${x.addedBy ? 'ajouté par ' + esc(x.addedBy) : ''}</span></div>
       <div class="act-head-title">${esc(x.name || (kind === 'equipment' ? 'Nouvel équipement' : 'Nouveau produit'))}</div>
+      ${kind === 'chemical' && (x.danger || (x.ppe || []).length || x.summary) ? `<div class="ch-sum">${x.danger ? `<span class="stage-chip" style="--sc:${CH_DANGER[x.danger] || '#999'};--sf:#fff">Danger ${esc(x.danger)}</span>` : ''}${x.ai && x.stage !== 'Validated' ? '<span class="eqr-tag">Proposé par l’IA · à vérifier</span>' : ''}
+        ${x.summary ? `<p>${esc(x.summary)}</p>` : ''}${(x.ppe || []).length ? `<div class="ch-ppe"><small>EPI obligatoires</small>${x.ppe.map(p => `<span>${esc(p)}</span>`).join('')}</div>` : ''}</div>` : ''}
       ${kind === 'equipment' ? `<div class="ev-stats"><span><b>${x.lastCheck ? dateFR(x.lastCheck).slice(0, 5) : '—'}</b><small>dernier contrôle</small></span><span><b>${x.nextCheck ? dateFR(x.nextCheck).slice(0, 5) : '—'}</b><small>prochain</small></span><span><b>${(x.checks || []).length}</b><small>contrôles</small></span></div>
         <div class="flow-btns"><div class="flow-2"><button class="btn ${x.outOfService ? 'primary' : 'danger'}" id="q-ko">${x.outOfService ? 'Remettre en service' : 'Hors service'}</button><button class="btn primary" id="q-check">${ic('check', 18)} Contrôler</button></div></div>` : ''}
     </div>
     ${kind === 'equipment' ? `<div class="section-head"><span>Type</span></div><div class="card"><div class="chips-wrap">${Object.entries(EQUIP_TYPES).map(([k, [l]]) => `<button type="button" class="pchip ${x.type === k ? 'on' : ''}" data-qt="${k}">${esc(l)}</button>`).join('')}</div></div>`
-      : `<div class="section-head"><span>Bibliothèque BESIX</span><span class="muted small" id="q-libn"></span></div><div class="card"><input class="in" id="q-lib" placeholder="Rechercher un produit (nom, fabricant)…" autocomplete="off"><div class="lib-res" id="q-libr"></div></div>`}
+      : `<div class="card ai-card"><span class="set-ic">${ic('bulb', 20)}</span><div class="grow"><b>Remplir avec l’IA</b><small>Déposez la FDS (PDF) : l’IA propose la fiche, vous vérifiez avant d’appliquer. Le PDF n’est pas conservé.</small></div><label class="btn">${ic('upload', 18)} Choisir la FDS<input type="file" accept="application/pdf,.pdf" class="hidden-input" id="q-ai"></label></div>
+      <div class="section-head"><span>Bibliothèque BESIX</span><span class="muted small" id="q-libn"></span></div><div class="card"><input class="in" id="q-lib" placeholder="Rechercher un produit (nom, fabricant)…" autocomplete="off"><div class="lib-res" id="q-libr"></div></div>`}
     <div class="section-head"><span>Fiche</span></div>
     <div class="card" id="q-f">${F.map(f => fieldHTML(f, x[f.k])).join('')}
       <label class="f">Entreprise</label><select class="in" id="q-sub"><option value="">JDN-Besix / général</option>${subList.filter(s => !s.archived || s.id === x.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === x.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
@@ -3945,6 +3951,32 @@ async function vRegItem(kind, id) {
     ${isMine(x) || cloud.isAdmin() ? `<button class="btn danger block" id="q-del" style="margin-top:16px">${ic('trash')} Supprimer</button>` : ''}`;
   bindFields($('#q-f'), x, fl => fl ? save.flush() : save());
   if (kind === 'chemical') {
+    // v4.81 : FDS (PDF) → proposition de fiche par l'IA ; rien n'est écrit tant que la personne n'a pas validé
+    $('#q-ai').onchange = async e => {
+      const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+      if (!cloud.enabled) return toast('L’IA fonctionne en mode équipe (connexion nécessaire).', 5000);
+      if (!navigator.onLine) return toast('Pas de réseau : l’IA a besoin d’une connexion.', 5000);
+      if (file.size > 8e6 || !/pdf$/i.test(file.type || file.name)) return toast(AI_ERR.file, 5000);
+      const wait = openSheet(`<h3>Lecture de la FDS…</h3><p class="muted">L’IA lit le document. Cela prend 10 à 40 secondes : gardez l’app ouverte.</p><div class="ai-wait"><i></i></div>`);
+      let res;
+      try { const b64 = await new Promise((ok, ko) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = ko; fr.readAsDataURL(file); }); res = await cloud.ai('sds', { pdf: b64 }); }
+      catch (err) { res = { ok: false, error: err?.name === 'AbortError' ? 'busy' : 'service' }; }
+      wait();
+      if (!res?.ok) return toast(AI_ERR[res?.error] || 'L’IA n’a pas pu lire ce document. Remplissez la fiche à la main.', 6000);
+      const p = res.fiche, rows = [['Nom commercial', p.name], ['Fabricant', p.manufacturer], ['Type de produit', p.ptype], ['Classification', (p.classes || []).join(' · ')], ['Mentions H', p.hphr], ['Conseils P', p.pphr], ['Mentions EUH', p.euh], ['CAS', p.cas], ['UFI', p.ufi], ['Isocyanates', p.iso === true ? 'Oui' : p.iso === false ? 'Non' : ''], ['Date de la FDS', p.sdsDate ? dateFR(p.sdsDate) : ''], ['Premiers secours', p.firstAid]].filter(r => r[1]);
+      openSheet(`<h3>Proposition de l’IA</h3>
+        <div class="ch-sum">${p.danger ? `<span class="stage-chip" style="--sc:${CH_DANGER[p.danger] || '#999'};--sf:#fff">Danger ${esc(p.danger)}</span>` : ''}${p.summary ? `<p>${esc(p.summary)}</p>` : ''}${(p.ppe || []).length ? `<div class="ch-ppe"><small>EPI obligatoires</small>${p.ppe.map(v => `<span>${esc(v)}</span>`).join('')}</div>` : ''}</div>
+        <div class="ai-rows">${rows.map(([l, v]) => `<div class="kv ${String(v).length > 40 ? 'kv-long' : ''}"><span>${l}</span><b>${esc(String(v))}</b></div>`).join('')}</div>
+        <p class="muted small">L’IA peut se tromper : comparez avec la FDS avant de valider le produit. La fiche reste « FDS à vérifier ».</p>
+        <div class="flow-2"><button type="button" class="btn" data-close>Annuler</button><button type="button" class="btn primary" id="ai-ok">${ic('check', 18)} Appliquer à la fiche</button></div>`, (el, close) => {
+        el.querySelector('#ai-ok').onclick = () => {
+          for (const k of ['name', 'synonyms', 'manufacturer', 'supplier', 'ptype', 'hphr', 'pphr', 'euh', 'cas', 'ufi', 'summary', 'firstAid', 'danger']) if (p[k]) x[k] = p[k];
+          if ((p.classes || []).length) x.classes = p.classes; if ((p.ppe || []).length) x.ppe = p.ppe; if (typeof p.iso === 'boolean') x.iso = p.iso; if (/^\d{4}-\d{2}-\d{2}$/.test(p.sdsDate || '')) x.sdsDate = p.sdsDate;
+          x.ai = { at: todayISO(), by: cloud.uid() }; if (x.stage === 'Validated') x.stage = 'SDS to be reviewed';
+          save.flush(); close(); render(); toast('Fiche remplie : vérifiez puis validez');
+        };
+      });
+    };
     const lib = (await db.getMeta('catalog', null))?.items || [];
     $('#q-libn').textContent = lib.length ? lib.length + ' produits' : 'pas encore importée';
     const norm = t => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
