@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.79.1';
+export const APP_VERSION = '4.80.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -6439,21 +6439,20 @@ async function vSettings() {
   try { const e = await navigator.storage?.estimate?.(); if (e) est = `${(e.usage / 1048576).toFixed(1)} Mo utilisés`; } catch { /* ignore */ }
   const persisted = await navigator.storage?.persisted?.().catch(() => false);
   view.innerHTML = `
-    ${cloud.enabled && PUSH_READY ? '<div class="section-head"><span>Notifications</span></div><div class="card" id="push-card"><span class="muted small">Vérification…</span></div>' : ''}
-    <div class="menu-list set-list" style="margin-top:12px"><a href="#/privacy">${ic('shield')}<span class="grow"><b>Confidentialité et mentions légales</b><small>Vos données, vos droits, conditions d’utilisation</small></span>${ic('chevron')}</a></div>
     ${cloud.enabled ? `<div class="card row member">
       <span class="avatar">${esc((cloud.myName() || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase())}</span>
       <div class="grow"><b>${esc(cloud.myName())}</b> ${cloud.isAdmin() ? '<span class="chip role">Admin</span>' : '<span class="chip role insp">Inspecteur</span>'}
-        <div class="muted small ellip">${esc(cloud.profile?.email || '')}</div></div></div>
-    <button class="sync-pill" id="sync-now" hidden></button>
+        <div class="muted small ellip">${esc(cloud.profile?.email || '')}</div></div><button class="sync-pill" id="sync-now" hidden></button></div>
 ` : ''}
-    <div class="card">
+    <div class="section-head"><span>Préférences</span></div>
+    <div class="card set-prefs">
       ${cloud.enabled ? '' : `<label class="f" style="margin-top:0">Inspecteur par défaut</label><input class="in" data-s="inspector" list="hse-list" value="${esc(st.inspector)}" autocomplete="off">`}
+      <label class="f" style="margin-top:0">Langue</label><select class="in" id="ui-lang" data-noi18n>${LANGS.map(([v, l]) => `<option value="${v}" ${langPref() === v ? 'selected' : ''}>${v === 'auto' ? { fr: 'Automatique (langue du téléphone)', en: 'Automatic (phone language)', nl: 'Automatisch (taal van de telefoon)' }[lang()] : l}</option>`).join('')}</select>
+      <label class="f">Affichage</label><div class="seg" id="theme">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([v, l]) => `<button data-val="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}" aria-pressed="${(st.theme || 'auto') === v}">${l}</button>`).join('')}</div>
       <label class="row check-line perm-row" style="margin-top:12px"><span class="grow"><b>Joindre les photos aux actions envoyées</b><small>« Envoyer à l’entreprise » : décochez si le client interdit de diffuser les photos du site</small></span>
         <input type="checkbox" class="switch" id="share-ph" ${st.sharePhotos === false ? '' : 'checked'}></label>
-      <label class="f">Langue</label><select class="in" id="ui-lang" data-noi18n>${LANGS.map(([v, l]) => `<option value="${v}" ${langPref() === v ? 'selected' : ''}>${v === 'auto' ? { fr: 'Automatique (langue du téléphone)', en: 'Automatic (phone language)', nl: 'Automatisch (taal van de telefoon)' }[lang()] : l}</option>`).join('')}</select>
-      <label class="f">Affichage</label><div class="seg" id="theme">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([v, l]) => `<button data-val="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}" aria-pressed="${(st.theme || 'auto') === v}">${l}</button>`).join('')}</div>
     </div>
+    ${cloud.enabled && PUSH_READY ? `<div class="section-head"><span>Notifications</span></div><div class="card set-push"><span class="set-ic">${ic('bell', 20)}</span><div class="grow" id="push-card"><span class="muted small">Vérification…</span></div></div>` : ''}
     ${cloud.isAdmin() ? `<div class="section-head"><span>Apparence de l’app</span></div>
     <div class="card brand-card">
       <div class="logo-box brand-logo" id="b-logo"><img alt="" src="${esc(BRAND.logo)}"></div>
@@ -6473,6 +6472,7 @@ async function vSettings() {
       <a href="#" id="set-viewas">${ic('eye')}<span class="grow"><b>Voir l’app comme…</b><small>Conducteur, magasinier, HSE, sous-traitant : aperçu de leur écran</small></span>${ic('chevron')}</a>
     </div>` : ''}
     <div class="section-head"><span>Aide</span></div>
+    <div class="menu-list set-list" style="margin-bottom:8px"><a href="#/privacy">${ic('shield')}<span class="grow"><b>Confidentialité et mentions légales</b><small>Vos données, vos droits, conditions d’utilisation</small></span>${ic('chevron')}</a></div>
     <div class="menu-list set-list">
       <button type="button" id="guide">${ic('lifebuoy')}<span class="grow"><b>Guide de démarrage</b><small>Les 4 onglets de l’app en 30 secondes</small></span>${ic('chevron')}</button>
     </div>

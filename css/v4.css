@@ -1770,3 +1770,26 @@ body.has-viewas main, body.has-viewas #view { padding-bottom: 96px; }
 .seg.obs-filter.a-st { display: flex; margin: 0 0 12px; }
 .seg.obs-filter.a-st button { flex: none; flex-direction: row; width: auto; }
 @media (max-width: 1023px) { .seg.obs-filter button { padding: 0 10px; font-size: 13.5px; gap: 5px; } .seg.obs-filter button b { min-width: 20px; height: 20px; line-height: 20px; padding: 0 5px; font-size: 12px; } }
+
+/* v4.80 : Réglages plus agréables — profil en tête, sections nettes */
+body.is-fiche .section-head { margin: 28px 2px 10px; font-size: 12.5px; letter-spacing: .08em; color: var(--muted); }
+.card.member { padding: 16px; gap: 14px; align-items: center; margin-bottom: 0; }
+.card.member .avatar { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--brand); color: #fff; font-weight: 600; font-size: 16px; }
+.card.member b { font-size: 16.5px; }
+.card.member .sync-pill { flex: none; margin: 0; font-size: 13px; padding: 6px 10px; }
+.set-prefs { padding: 16px; }
+.set-prefs .check-line { margin-top: 16px !important; padding-top: 14px; border-top: 1px solid var(--line); align-items: center; gap: 12px; }
+.set-prefs .check-line small { display: block; margin-top: 2px; color: var(--muted); font-weight: 400; line-height: 1.35; }
+.set-push { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; }
+.set-push .set-ic { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--brand) 9%, var(--surface)); color: var(--brand); }
+.set-push #push-card { min-width: 0; align-self: center; font-size: 14.5px; line-height: 1.4; }
+:root[data-theme="dark"] .set-push .set-ic { color: #CFE0FF; }
+@media (min-width: 1024px) {
+  .set-prefs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; }
+  .set-prefs > .check-line, .set-prefs > input.in, .set-prefs > label.f:first-child:not(:has(+ select)) { grid-column: 1 / -1; }
+  .set-prefs > label.f { margin-top: 0; }
+  .set-prefs > #ui-lang { grid-column: 1; grid-row: 2; } .set-prefs > #theme { grid-column: 2; grid-row: 2; }
+  .set-prefs > label.f:has(+ #ui-lang) { grid-column: 1; grid-row: 1; } .set-prefs > label.f:has(+ #theme) { grid-column: 2; grid-row: 1; }
+  .brand-card .btn { width: auto; flex: none !important; }
+}
+@media (max-width: 1023px) { .card.member { flex-wrap: wrap; row-gap: 10px; } .card.member .grow { flex: 1 1 60%; } .card.member .sync-pill { margin-left: 62px; } }
