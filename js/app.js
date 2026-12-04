@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.78.0';
+export const APP_VERSION = '4.79.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -288,7 +288,7 @@ async function projectSheet() {
     <div class="proj-list">${list.map(p => {
       const n = insps.filter(i => pid(i) === p.id).length;
       return `<button class="proj-item ${p.id === PROJECT?.id ? 'on' : ''}" data-p="${p.id}">
-        <span class="mono" style="--c:${esc(p.color || '#0B2D5B')}">${esc((p.code || p.name).replace(/\s/g, '').slice(0, 5).toUpperCase())}</span>
+        <span class="mono" style="--c:${esc(p.color || '#0B2D5B')}">${esc(p.code && p.code.length <= 4 ? p.code.toUpperCase() : initialsOf(p.name || p.code || ''))}</span>
         <span class="grow"><b>${esc(p.name)}</b><span class="muted small">${esc(p.site || '')}${p.site ? ' · ' : ''}${n} audit${n > 1 ? 's' : ''}</span></span>
         ${p.id === PROJECT?.id ? ic('check') : ''}</button>`;
     }).join('')}</div>
@@ -1893,20 +1893,30 @@ function lt(key, arr, dateOf, textOf) {
   const out = arr.filter(x => ltOK(key, dateOf(x)) && (!q || ltNorm(textOf(x)).includes(q)));
   LT.last[key] = out; const n = view.querySelector(`[data-lt="${key}"] .lt-n`); if (n) n.textContent = out.length; return out;
 }
-function ltBar(key) {
+function ltBar(key, opt = {}) {
   const f = LT.f[key] ||= {}, y = new Date().getFullYear();
-  return `<div class="lt-wrap" data-lt="${key}"><label class="lt-s">${ic('search', 18)}<input class="lt-q" type="search" placeholder="Rechercher" value="${esc(f.q || '')}" aria-label="Rechercher" enterkeyhint="search"></label>
+  if (opt.tog === false) (LT.noTog ||= {})[key] = 1; const tog = !LT.noTog?.[key];
+  return `<div class="lt-wrap${tog ? ' lt-g' : ''}${tog && f.open ? ' open' : ''}" data-lt="${key}"><label class="lt-s">${ic('search', 18)}<input class="lt-q" type="search" placeholder="Rechercher" value="${esc(f.q || '')}" aria-label="Rechercher" enterkeyhint="search"></label>
+    ${tog ? `<button type="button" class="btn lt-tog" aria-expanded="${!!f.open}">${ic('filter', 18)}<span>Filtres</span><span class="eq-n lt-fn" hidden></span></button>` : ''}
     <div class="lt-bar"><span class="lt-pw ${f.p ? 'set' : ''}">${ic('clock', 16)}<select class="lt-p" aria-label="Période">${LT_P.map(([v, l]) => `<option value="${v}" ${(f.p || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>${ic('chevron', 14)}</span>
     <button type="button" class="lt-x" title="Exporter la liste affichée (Excel)">${ic('download', 16)}<span>Exporter</span><small class="lt-n"></small></button></div>
     ${f.p === 'y' ? `<div class="lt-more"><select class="in lt-y">${[0, 1, 2, 3, 4].map(k => `<option ${f.y === String(y - k) ? 'selected' : ''}>${y - k}</option>`).join('')}</select></div>` : ''}
-    ${f.p === 'range' ? `<div class="lt-more"><input class="in lt-a" type="date" value="${esc(f.a || '')}" aria-label="Début"><span class="muted">au</span><input class="in lt-b" type="date" value="${esc(f.b || '')}" aria-label="Fin"></div>` : ''}</div>`;
+    ${f.p === 'range' ? `<div class="lt-more"><input class="in lt-a" type="date" value="${esc(f.a || '')}" aria-label="Début"><span class="muted">au</span><input class="in lt-b" type="date" value="${esc(f.b || '')}" aria-label="Fin"></div>` : ''}${tog ? '<div class="lt-extra"></div>' : ''}</div>`;
 }
 /** sheet = nom de la feuille de l'export (Incidents, Permis, …) */
 function ltBind(key, draw, sheet) {
-  const f = LT.f[key] ||= {};
+  const f = LT.f[key] ||= {}; let keep = null;
   const bind = () => {
     const w = view.querySelector(`[data-lt="${key}"]`); if (!w) return;
-    w.querySelector('.lt-p').onchange = e => { f.p = e.target.value; if (f.p === 'y' && !f.y) f.y = String(new Date().getFullYear()); w.outerHTML = ltBar(key); bind(); draw(); };
+    // v4.79 : les filtres propres au module (entreprise, type…) rejoignent la barre ; sur téléphone tout est replié derrière « Filtres »
+    const ex = w.querySelector('.lt-extra');
+    if (ex) {
+      (keep || [...view.querySelectorAll(':scope > select.in')]).forEach(el => ex.append(el)); keep = null;
+      const cnt = () => { const n = (f.p ? 1 : 0) + [...ex.querySelectorAll('select')].filter(x => x.value).length, b = w.querySelector('.lt-fn'); if (b) { b.textContent = n; b.hidden = !n; } };
+      cnt(); w.addEventListener('change', () => setTimeout(cnt, 30));
+      w.querySelector('.lt-tog').onclick = () => { f.open = !f.open; w.classList.toggle('open', f.open); w.querySelector('.lt-tog').setAttribute('aria-expanded', String(f.open)); };
+    }
+    w.querySelector('.lt-p').onchange = e => { f.p = e.target.value; if (f.p === 'y' && !f.y) f.y = String(new Date().getFullYear()); keep = ex ? [...ex.children] : null; w.outerHTML = ltBar(key); bind(); draw(); };
     w.querySelector('.lt-q').oninput = debounce(e => { f.q = e.target.value; draw(); }, 200);
     w.querySelector('.lt-x').addEventListener('click', async () => {
       const l = LT.last[key] || []; if (!l.length) return toast('Rien à exporter avec ces filtres');
@@ -2107,7 +2117,7 @@ async function vActions(q) {
       const team = teamOn(), th = (k, l) => `<th data-sort="${k}" class="${f.sort.k === k ? 'on' : ''}">${l}${f.sort.k === k ? (f.sort.d > 0 ? ' ↑' : ' ↓') : ''}</th>`;
       const canW = a => editable && canWork(a) && a.status !== 'Closed', canV = a => (roleOn(a).owner || roleOn(a).admin) && canWork(a) && !['Closed', 'To verify'].includes(a.status);
       $('#abody').innerHTML = `
-        <div class="tabs3 dg-tabs">${tabs.map(([k, l]) => `<button data-view="${k}" class="${f.view === k ? 'on' : ''}">${l} <em>${pool.filter(k === 'all' ? () => true : views[k]).length}</em></button>`).join('')}</div>
+        <div class="seg obs-filter">${tabs.map(([k, l]) => `<button data-view="${k}" class="${f.view === k ? 'on' : ''}">${l}<b>${pool.filter(k === 'all' ? () => true : views[k]).length}</b></button>`).join('')}</div>
         <div class="dg-bulk" ${f.sel.size ? '' : 'hidden'}><b>${f.sel.size} sélectionnée${f.sel.size > 1 ? 's' : ''}</b>${team ? '<button type="button" class="btn" data-bulk="assignee">Assigner à…</button>' : ''}<button type="button" class="btn" data-bulk="due">Échéance…</button><button type="button" class="btn" data-bulk="prio">Priorité…</button><button type="button" class="link" data-bulk="none">Désélectionner</button></div>
         <div class="card dg-wrap"><table class="dg"><thead><tr><th class="dg-c"><input type="checkbox" data-all ${list.length && list.every(a => f.sel.has(a.id)) ? 'checked' : ''} aria-label="Tout sélectionner"></th>
           ${th('ref', 'N°')}${th('obs', 'Constat')}${th('sub', 'Entreprise')}${th('zone', 'Zone')}${th('prio', 'Priorité')}${th('due', 'Échéance')}${team ? th('who', 'Assignée à') + th('ver', 'Vérificateur') : ''}${th('st', 'Statut')}</tr></thead>
@@ -2125,7 +2135,7 @@ async function vActions(q) {
     } else {
       const list = pool.filter(views[f.view]).sort(sorter);
       $('#abody').innerHTML = `
-        <div class="tabs3">${[['todo', 'À faire'], ['late', 'En retard'], ['done', 'Clôturées']].map(([k, l]) => `<button data-view="${k}" class="${f.view === k ? 'on' : ''}">${l} <em>${pool.filter(views[k]).length}</em></button>`).join('')}</div>
+        <div class="seg obs-filter">${[['todo', 'À faire'], ['late', 'En retard'], ['done', 'Clôturées']].map(([k, l]) => `<button data-view="${k}" class="${f.view === k ? 'on' : ''}">${l}<b>${pool.filter(views[k]).length}</b></button>`).join('')}</div>
         ${mine ? `<div class="card small row">${mine === 'approve' ? 'Actions à approuver par moi' : 'Actions assignées par moi'}<span class="grow"></span><a href="#/actions">Tout afficher</a></div>` : ''}
         ${list.map(a => actionCard(a, subs)).join('') || `<div class="empty">${!pool.length
           ? 'Aucune action pour l’instant.<br><span class="muted small">Elles se créent automatiquement quand un critère est noté 0, 1 ou 2 pendant un audit.</span>'
@@ -2694,8 +2704,9 @@ async function vObs(id) {
 }
 
 const STAGES = { draft: { l: 'Brouillon', c: '#9AA6B8' }, validate: { l: 'Validate', fr: 'À valider', c: '#5EEAD4', fg: '#06302B' }, investigation: { l: 'Investigation', fr: 'Enquête', c: '#3E9AAE', fg: '#fff' }, review: { l: 'Investigation', fr: 'Enquête terminée · à clôturer', c: '#3E9AAE', fg: '#fff' }, closed: { l: 'Closed', fr: 'Clôturé', c: '#0B2D5B', fg: '#fff' }, cancelled: { l: 'Cancelled', fr: 'Annulé', c: '#B26BC4', fg: '#fff' } };
-const sevChip = s => s && SEV[s] ? `<span class="sev-chip" style="--sc:${SEV[s].c};--sf:${SEV[s].fg}">${esc(s)}</span>` : '<span class="muted">—</span>';
-const stageChip = st => `<span class="stage-chip" style="--sc:${STAGES[st]?.c || '#999'};--sf:${STAGES[st]?.fg || '#fff'}">${esc(STAGES[st]?.l || st)}</span>`;
+const sevChip = s => s && SEV[s] ? `<span class="sev-chip" style="--sc:${SEV[s].c};--sf:${SEV[s].fg}">${esc(SEV[s].fr || s)}</span>` : '<span class="muted">—</span>';
+const CH_ST_FR = { 'SDS to be reviewed': 'FDS à vérifier', 'Under HSE Assessment': 'Évaluation HSE en cours', Validated: 'Validé', 'Rejected For Use': 'Refusé' }, chStFR = x => CH_ST_FR[chStage(x)] || chStage(x);
+const stageChip = st => `<span class="stage-chip" style="--sc:${STAGES[st]?.c || '#999'};--sf:${STAGES[st]?.fg || '#fff'}">${esc(STAGES[st]?.fr || STAGES[st]?.l || st)}</span>`;
 const incTypes = i => (i.types || []).map(t => INC_TYPE_FR[t] || t).join(', ');
 const incOpen = i => !['closed', 'cancelled', 'draft'].includes(i.stage);
 const incGrave = i => incOpen(i) && ['Major', 'Serious'].includes(i.severity);
@@ -3262,7 +3273,7 @@ async function vPermit(id) {
   $('#p-chq')?.addEventListener('input', e => {
     const q = ltNorm(e.target.value).trim();
     const hits = q.length < 1 ? [] : chems.filter(c => !(p.chems || []).includes(c.id) && ltNorm([c.name, c.manufacturer].join(' ')).includes(q)).slice(0, 6);
-    $('#p-chr').innerHTML = hits.map(c => `<button type="button" class="lib-hit" data-cha="${c.id}"><b>${esc(c.name)}</b><small>${esc([c.manufacturer, chStage(c), (c.classes || []).join(', ')].filter(Boolean).join(' · '))}</small></button>`).join('');
+    $('#p-chr').innerHTML = hits.map(c => `<button type="button" class="lib-hit" data-cha="${c.id}"><b>${esc(c.name)}</b><small>${esc([c.manufacturer, chStFR(c), (c.classes || []).join(', ')].filter(Boolean).join(' · '))}</small></button>`).join('');
   });
   $('#p-chs')?.parentElement.addEventListener('click', e => {
     const a = e.target.closest('[data-cha]'), x = e.target.closest('[data-chx]');
@@ -3355,7 +3366,7 @@ async function vPermits() {
     view.querySelectorAll('.inc-table tr[data-href]').forEach(tr => { tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href; }; });
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="p-new">${ic('plus')} Demander un permis</button>${ltBar('perm')}
-    <div class="seg" id="p-mine" style="margin-bottom:10px"><button type="button" data-pm="" class="${!permF.mine ? 'on' : ''}">Tous les permis</button><button type="button" data-pm="1" class="${permF.mine ? 'on' : ''}">Mes permis</button></div>
+    <div class="seg u-tabs" id="p-mine"><button type="button" data-pm="" class="${!permF.mine ? 'on' : ''}">Tous les permis</button><button type="button" data-pm="1" class="${permF.mine ? 'on' : ''}">Mes permis</button></div>
     <select class="in" id="p-type" style="margin-bottom:10px"><option value="">Tous les types</option>${Object.entries(PERMIT_TYPES).map(([k, t]) => `<option value="${k}" ${permF.type === k ? 'selected' : ''}>${esc(t.l)}</option>`).join('')}</select>
     <div id="pbody"></div>`;
   draw(); ltBind('perm', draw, 'Permis');
@@ -3789,7 +3800,7 @@ async function vEvents() {
   const people = list => list.reduce((s, e) => s + ((e.attendees || []).length || e.headcount || 0), 0);
   const draw = () => {
     const list = lt('ev', all.filter(e => !evF.type || e.type === evF.type), e => e.date, e => [e.title, e.presenter, e.zone].join(' '));
-    $('#ebody').innerHTML = `<div class="chips-wrap" style="margin-bottom:12px"><button type="button" class="pchip ${!evF.type ? 'on' : ''}" data-ef="">Toutes · ${all.length}</button>${Object.entries(EVENT_TYPES).filter(([k]) => all.some(e => e.type === k)).map(([k, t]) => `<button type="button" class="pchip ${evF.type === k ? 'on' : ''}" data-ef="${k}">${esc(t.l)} · ${all.filter(e => e.type === k).length}</button>`).join('')}</div>
+    $('#ebody').innerHTML = `<div class="seg obs-filter"><button type="button" class="${!evF.type ? 'on' : ''}" data-ef="">Toutes<b>${all.length}</b></button>${Object.entries(EVENT_TYPES).filter(([k]) => all.some(e => e.type === k)).map(([k, t]) => `<button type="button" class="${evF.type === k ? 'on' : ''}" data-ef="${k}">${esc(t.l)}<b>${all.filter(e => e.type === k).length}</b></button>`).join('')}</div>
       ${list.map(e => { const t = EVENT_TYPES[e.type] || EVENT_TYPES.comm, np = (e.attendees || []).length || e.headcount || 0; return `<a class="card link inc-card" href="#/event/${e.id}" style="box-shadow:inset 4px 0 0 ${t.c}, var(--sh-1)">
         <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${t.c};--sf:#fff">${esc(t.l)}</span>${e.certifying === true ? '<span class="stage-chip" style="--sc:#0B7285;--sf:#fff">Certifiante</span>' : ''}<span class="grow"></span><span class="muted small">${dateFR(e.date)}</span></div>
         <div class="act-title">${esc(e.title || 'À compléter')}</div>
@@ -3858,11 +3869,11 @@ async function vRegList(kind) {
         <div class="act-title">${esc(x.name || EQUIP_TYPES[x.type]?.[0] || 'Équipement')}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([EQUIP_TYPES[x.type]?.[0], x.serial ? 'N° ' + x.serial : '', x.zone ? 'Zone ' + x.zone : ''].filter(Boolean).join(' · '))}</span>${subs[x.subId] ? subChip(subs[x.subId]) : ''}</div></a>`
       : `<a class="card link inc-card" href="${R.item}${x.id}" style="box-shadow:inset 4px 0 0 ${R.c}, var(--sh-1)">
-        <div class="row" style="gap:6px"><span class="stage-chip" style="--sc:${CH_ST_C[chStage(x)]};--sf:#fff">${esc(chStage(x))}</span><span class="muted small ellip">${esc((x.classes || []).join(' · '))}</span><span class="grow"></span>${x.approved === false ? '<span class="stage-chip" style="--sc:#C62828;--sf:#fff">Refusé</span>' : ''}</div>
+        <div class="row" style="gap:6px"><span class="stage-chip" style="--sc:${CH_ST_C[chStage(x)]};--sf:#fff">${esc(chStFR(x))}</span><span class="muted small ellip">${esc((x.classes || []).join(' · '))}</span><span class="grow"></span>${x.approved === false ? '<span class="stage-chip" style="--sc:#C62828;--sf:#fff">Refusé</span>' : ''}</div>
         <div class="act-title">${esc(x.name || 'Produit à compléter')}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([x.supplier, x.quantity ? x.quantity + ' ' + (x.unit || '') : '', x.storage ? 'Stockage : ' + x.storage : (x.zone ? 'Zone ' + x.zone : '')].filter(Boolean).join(' · '))}</span>${subs[x.subId] ? subChip(subs[x.subId]) : ''}</div></a>`).join('')
       || `<div class="empty">${all.length ? 'Rien pour ce filtre.' : `Aucun ${R.one} pour l’instant.`}</div>`;
-    if (kind === 'chemical' && list.length) $('#gbody').innerHTML = `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Produit</th><th>Stage</th><th>Fabricant</th><th>Type</th><th>Classification</th><th>Isocyanates</th><th>Date FDS</th><th>Entreprise</th><th>Zone</th></tr></thead><tbody>${list.map(x => `<tr data-href="#/chem/${x.id}" tabindex="0"><td class="it-what"><b>${esc(x.name || '—')}</b></td><td><span class="st-chip" style="--sc:${CH_ST_C[chStage(x)]}">${esc(chStage(x))}</span></td><td>${esc(x.manufacturer || '—')}</td><td>${esc(x.ptype || '—')}</td><td class="it-what">${esc((x.classes || []).join(', ') || '—')}</td><td>${x.iso === true ? 'Oui' : x.iso === false ? 'Non' : '—'}</td><td class="it-due">${x.sdsDate ? dateFR(x.sdsDate) : '—'}</td><td>${subs[x.subId] ? subChip(subs[x.subId]) : '—'}</td><td>${esc(x.zone || '—')}</td></tr>`).join('')}</tbody></table></div><div class="inc-cards">${$('#gbody').innerHTML}</div>`;
+    if (kind === 'chemical' && list.length) $('#gbody').innerHTML = `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Produit</th><th>Statut</th><th>Fabricant</th><th>Type</th><th>Classification</th><th>Isocyanates</th><th>Date FDS</th><th>Entreprise</th><th>Zone</th></tr></thead><tbody>${list.map(x => `<tr data-href="#/chem/${x.id}" tabindex="0"><td class="it-what"><b>${esc(x.name || '—')}</b></td><td><span class="st-chip" style="--sc:${CH_ST_C[chStage(x)]}">${esc(chStFR(x))}</span></td><td>${esc(x.manufacturer || '—')}</td><td>${esc(x.ptype || '—')}</td><td class="it-what">${esc((x.classes || []).join(', ') || '—')}</td><td>${x.iso === true ? 'Oui' : x.iso === false ? 'Non' : '—'}</td><td class="it-due">${x.sdsDate ? dateFR(x.sdsDate) : '—'}</td><td>${subs[x.subId] ? subChip(subs[x.subId]) : '—'}</td><td>${esc(x.zone || '—')}</td></tr>`).join('')}</tbody></table></div><div class="inc-cards">${$('#gbody').innerHTML}</div>`;
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="g-new">${ic('plus')} Ajouter un ${R.one}</button>${kind === 'chemical' ? ltBar('chem') : ''}
     ${kind === 'equipment' ? `<div class="glance ev-glance"><a data-gst="todo" class="${counts.due ? 'is-late' : ''}"><b>${counts.due + counts.soon + counts.new}</b><span>À contrôler</span></a><a data-gst="ko"><b>${counts.ko}</b><span>Hors service</span></a><a data-gst=""><b>${all.length}</b><span>Au total</span></a></div>`
@@ -4296,7 +4307,7 @@ async function vKb() {
   };
   view.innerHTML = `${admin ? `<button class="btn primary big mod-new" id="k-new">${ic('plus')} Ajouter un article</button>` : ''}
     <input class="in" type="search" id="k-q" placeholder="Rechercher un titre ou un mot…" value="${esc(kbF.q)}" autocomplete="off" style="margin-bottom:12px">
-    <div class="kb-blocks"><button type="button" data-kc="" class="${!kbF.cat ? 'on' : ''}"><b>${all.length}</b><span>Tout</span></button>${cats.map(c => `<button type="button" data-kc="${esc(c)}" class="${kbF.cat === c ? 'on' : ''}"><b>${all.filter(a => (a.category || 'Autre') === c).length}</b><span>${esc(c)}</span></button>`).join('')}${toRead ? `<button type="button" class="kb-toread" data-kc="__read"><b>${toRead}</b><span>À lire</span></button>` : ''}</div>
+    <div class="kb-blocks" ${all.length ? '' : 'hidden'}><button type="button" data-kc="" class="${!kbF.cat ? 'on' : ''}"><b>${all.length}</b><span>Tout</span></button>${cats.map(c => `<button type="button" data-kc="${esc(c)}" class="${kbF.cat === c ? 'on' : ''}"><b>${all.filter(a => (a.category || 'Autre') === c).length}</b><span>${esc(c)}</span></button>`).join('')}${toRead ? `<button type="button" class="kb-toread" data-kc="__read"><b>${toRead}</b><span>À lire</span></button>` : ''}</div>
     <div id="kbody"></div>`;
   draw();
   $('#k-new')?.addEventListener('click', () => newArticle());
@@ -4814,7 +4825,7 @@ async function vEquipList() {
       : '<p class="eq-intro">Choisissez dans la liste le matériel « Utilisable · Au magasin » et touchez « Demander ». Si vous ne trouvez pas, faites une demande en bas de la liste.</p>'}
     <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>${mgr ? '<span class="lbl-l">Demandes reçues des conducteurs</span><span class="lbl-s">Demandes</span>' : 'Mes demandes'}</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div></div>
     <div class="inc-tabs eq-tabs">${[['list', 'Équipements'], ['people', 'Par conducteur'], ...(bulkL.length ? [['stock', 'Stock']] : [])].map(([k, l]) => `<button type="button" class="${eqF.view === k ? 'on' : ''}" data-qv="${k}">${l}${k === 'people' && all.some(eqLate) ? ' <span class="eq-n">' + all.filter(eqLate).length + '</span>' : k === 'stock' && bulkL.some(stLow) ? ' <span class="eq-n">' + bulkL.filter(stLow).length + '</span>' : ''}</button>`).join('')}</div>
-    ${eqF.view === 'list' ? `<div class="eq-lh"><div class="eq-fbar${eqF.fOpen ? ' open' : ''}">${ltBar('equip')}<button type="button" class="btn eq-ftog" id="q-ftog" aria-expanded="${!!eqF.fOpen}">${ic('filter', 18)}<span>Filtres</span><span class="eq-n" id="q-fn" hidden></span></button>` : ''}
+    ${eqF.view === 'list' ? `<div class="eq-lh"><div class="eq-fbar${eqF.fOpen ? ' open' : ''}">${ltBar('equip', { tog: false })}<button type="button" class="btn eq-ftog" id="q-ftog" aria-expanded="${!!eqF.fOpen}">${ic('filter', 18)}<span>Filtres</span><span class="eq-n" id="q-fn" hidden></span></button>` : ''}
     ${eqF.view === 'list' ? `<div class="glance ev-glance eq-kpi"><a data-qst="store"><b>${all.filter(e => e.stock === 'store' && eqUsable(e)).length}</b><span>Disponible</span></a><a data-qst="assigned"><b>${all.filter(e => e.stock === 'out').length}</b><span>Attribué</span></a><a data-qst="todo" class="${n('overdue') + n('out') ? 'is-late' : ''}"><b>${n('gates') + n('overdue') + n('due') + n('out') + n('repair')}</b><span>À régler</span></a></div>
     <div class="btns eq-sels"><select class="in" id="q-fcat"><option value="">Tous les types</option>${Object.entries(EQ_CATS).filter(([k]) => !EQ_HIDE_CAT.includes(k) || all.some(e => e.cat === k)).map(([k, c]) => `<option value="${k}" ${eqF.cat === k ? 'selected' : ''}>${esc(c.fr || c.l)}</option>`).join('')}</select>
       <select class="in" id="q-fsub"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${eqF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
@@ -5697,7 +5708,7 @@ let auditSub = '';
 /** Onglets de la page Audits (+ « Équipe » pour un HSE qui a le droit d'aperçu) */
 const auditTabs = on => {
   const tabs = [['date', '#/audits', 'Par date'], ['sub', '#/subs', 'Par entreprise'], ...(cloud.can('team') ? [['team', '#/audits-team', 'Équipe']] : [])];
-  return `<div class="tabs3 ${tabs.length === 2 ? 'two' : ''}">${tabs.map(([k, h, l]) => `<a class="${k === on ? 'on' : ''}" href="${h}">${l}</a>`).join('')}</div>`;
+  return `<div class="tabs3 u-tabs">${tabs.map(([k, h, l]) => `<a class="${k === on ? 'on' : ''}" href="${h}">${l}</a>`).join('')}</div>`;
 };
 /** Aperçu d'un audit d'un autre HSE : chiffres et lieu, sans le détail */
 const teamLabel = (a, subs) => { const n = (a.subIds || []).map(id => subs[id]?.name).filter(Boolean); return n.length ? n.join(' + ') : a.zone ? `Zone · ${a.zone}` : 'Audit de zone'; };
@@ -5762,7 +5773,7 @@ async function vAudits(q) {
     const base = insps.filter(i => (!auditF.sub || hasSub(i, auditF.sub)) && (!auditF.hse || hseSplit(i.inspectors).some(n => hseKey(n) === auditF.hse)) && (!qk || text(i).includes(qk)));
     const counts = { '': base.filter(i => !staleDraft(i)).length, wip: 0, done: 0, draft: 0 };
     base.forEach(i => counts[info.get(i.id).st]++);
-    $('#a-st').innerHTML = [['', 'Tous'], ['wip', 'En cours'], ['done', 'Terminés'], ['draft', 'Brouillons']].map(([k, l]) => `<button data-st="${k}" class="${auditF.st === k ? 'on' : ''}">${l}<em>${counts[k]}</em></button>`).join('');
+    $('#a-st').innerHTML = [['', 'Tous'], ['wip', 'En cours'], ['done', 'Terminés'], ['draft', 'Brouillons']].map(([k, l]) => `<button data-st="${k}" class="${auditF.st === k ? 'on' : ''}">${l}<b>${counts[k]}</b></button>`).join('');
     const list = base.filter(i => auditF.st ? info.get(i.id).st === auditF.st : !staleDraft(i)).sort((a, b) => (b.date + (b.updatedAt || '')).localeCompare(a.date + (a.updatedAt || '')));
     // tranches : aujourd'hui, 7 derniers jours, puis un bloc par mois (les mois passés sont repliés)
     const buckets = new Map();
@@ -5794,7 +5805,7 @@ async function vAudits(q) {
       ${sel('a-sub', 'Entreprises', active.map(s => [s.id, s.name]), auditF.sub)}
       ${people.length > 1 || auditF.hse ? sel('a-hse', 'Tous les HSE', people.map(p => [p.k, p.n]), auditF.hse) : ''}
     </div>
-    <div class="seg a-st" id="a-st"></div>
+    <div class="seg obs-filter a-st" id="a-st"></div>
     <div id="alist"></div>`;
   draw();
   $('#a-fbtn').onclick = () => { const f = $('#a-filters'); f.hidden = !f.hidden; $('#a-fbtn').setAttribute('aria-expanded', String(!f.hidden)); };
@@ -6125,7 +6136,7 @@ async function vProjects() {
     ${list.map(p => {
       const n = insps.filter(i => pid(i) === p.id).length, np = plans.filter(x => pid(x) === p.id).length;
       return `<a class="card link proj-card ${p.archived ? 'archived' : ''}" href="#/project/${p.id}" style="--c:${esc(p.color || '#0B2D5B')}">
-        <span class="mono">${esc((p.code || p.name).replace(/\s/g, '').slice(0, 5).toUpperCase())}</span>
+        <span class="mono">${esc(p.code && p.code.length <= 4 ? p.code.toUpperCase() : initialsOf(p.name || p.code || ''))}</span>
         <span class="grow"><b>${esc(p.name)}</b>${p.id === PROJECT?.id ? ' <span class="chip role">Actif</span>' : ''}${p.archived ? ' <span class="chip role insp">Archivé</span>' : ''}
           <span class="muted small">${esc(p.site || '—')}</span>
           <span class="proj-stats">${n} audit${n > 1 ? 's' : ''} · ${(p.companyIds || []).length} entreprises · ${np} plan${np > 1 ? 's' : ''}</span></span>
@@ -6357,11 +6368,11 @@ async function vCompanies() {
     view.querySelectorAll('[data-cf]').forEach(b => b.classList.toggle('on', b.dataset.cf === compFilter));
   };
   view.innerHTML = `
-    <div class="tabs3"><button data-cf="">Toutes</button><button data-cf="entreprise">${COMPANY_TYPES.entreprise.plural}</button><button data-cf="sub">${COMPANY_TYPES.sub.plural}</button></div>
+    <div class="seg obs-filter" id="c-f"><button data-cf="">Toutes</button><button data-cf="entreprise">${COMPANY_TYPES.entreprise.plural}</button><button data-cf="sub">${COMPANY_TYPES.sub.plural}</button></div>
     <div id="clist"></div>
     <button class="link-btn" id="bulk" style="display:block;margin:10px auto">Import rapide</button>`;
   draw();
-  view.querySelector('.tabs3').onclick = e => { const b = e.target.closest('[data-cf]'); if (b) { compFilter = b.dataset.cf; draw(); } };
+  $('#c-f').onclick = e => { const b = e.target.closest('[data-cf]'); if (b) { compFilter = b.dataset.cf; draw(); } };
   $('#bulk').onclick = () => openSheet(`<h3>Import rapide</h3>
     <p class="muted small">Un nom par ligne (copier-coller depuis Excel possible). Elles sont ajoutées au projet en cours.</p>
     <textarea class="in" id="bulk-t" style="min-height:180px" placeholder="Entreprise A&#10;Entreprise B"></textarea>
@@ -7352,7 +7363,7 @@ function vNotFound() { setTop({ title: 'Introuvable', back: '#/' }); view.innerH
 // ROUTEUR
 // =====================================================================
 const routes = [
-  [/^\/privacy$/, () => vPrivacy(), 'home'],
+  [/^\/privacy$/, () => vPrivacy(), 'more'],
   [/^\/?$/, vHome, 'home'],
   [/^\/new$/, vNew, 'home'],
   [/^\/join$/, () => { location.replace('#/'); }, 'home'],
@@ -7373,12 +7384,12 @@ const routes = [
   [/^\/sub\/([^/]+)$/, vSub, 'subs'],
   [/^\/sub\/([^/]+)\/edit$/, vSubEdit, 'subs'],
   [/^\/plans$/, vProjects, 'home'],
-  [/^\/settings$/, vSettings, 'home'],
-  [/^\/projects$/, vProjects, 'home'],
+  [/^\/settings$/, vSettings, 'more'],
+  [/^\/projects$/, vProjects, 'more'],
   [/^\/project\/([^/]+)$/, vProject, 'home'],
   [/^\/plan\/([^/]+)\/zones$/, vZones, 'home'],
-  [/^\/companies$/, vCompanies, 'home'],
-  [/^\/team$/, vTeam, 'home'],
+  [/^\/companies$/, vCompanies, 'more'],
+  [/^\/team$/, vTeam, 'more'],
   [/^\/invite$/, vInvite, 'home'],
   [/^\/member\/([^/]+)$/, vMember, 'home'],
   [/^\/levels$/, vLevels, 'home'],
@@ -7444,6 +7455,7 @@ async function render() {
     const m = path.match(re);
     if (!m) continue;
     document.querySelectorAll('#tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
+    document.body.classList.toggle('is-fiche', /^\/(obs|action|incident|permit|rams|event|equip|chem|metric|lift|eqreq|start)\/[^/]+$|^\/(settings|privacy|start|projects|companies|team)$/.test(path));
     lateBadge();
     try {
       const args = m.slice(1), perm = routePerm(path), lvl = perm ? cloud.level(perm) : 'all';
