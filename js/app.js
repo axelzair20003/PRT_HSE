@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.77.0';
+export const APP_VERSION = '4.78.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -4802,7 +4802,7 @@ async function vEquipList() {
     $('#qbody').innerHTML = `<div class="inc-cards">${list.map(e => { const S = EQ_ST[eqState(e)]; return `<a class="card link inc-card${on(e)}"${pk(e)} href="#/equip/${e.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
         <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${eqNext(e) ? 'avant le ' + dateFR(eqNext(e)) : ''}</span></div>
         <div class="act-title">${esc(e.name || EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr)}</div>
-        <div class="muted small act-meta"><span class="ellip">${esc([eqType(e), e.serial ? 'N° ' + e.serial : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '))}</span>${subs[e.subId] ? subChip(subs[e.subId]) : ''}</div>
+        <div class="muted small act-meta"><span class="ellip">${esc([EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr, e.serial ? 'N° ' + e.serial : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '))}</span>${subs[e.subId] ? subChip(subs[e.subId]) : ''}</div>
         ${eqStocked(e) && e.stock !== 'scrap' ? `<div class="row eq-card-f"><span class="small eq-stock-line s-${esc(e.stock)} grow">${esc(eqStockFR(e))}</span>${act(e)}</div>` : ''}</a>`; }).join('') || '<div class="empty">Aucun équipement pour ce filtre.</div>'}</div>
       ${list.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Équipement</th><th>Statut</th><th>N° de série</th><th>Prochain contrôle</th><th>Magasin</th><th>Entreprise</th><th></th></tr></thead><tbody>
         ${list.map(e => { const S = EQ_ST[eqState(e)]; return `<tr data-href="#/equip/${e.id}"${pk(e)} class="${on(e)}"><td>${eqF.sel ? `<span class="eq-pickbox">${eqF.sel.has(e.id) ? ic('check', 14) : ''}</span>` : ''}<a href="#/equip/${e.id}"><b>${esc(eqName(e))}</b></a><div class="muted small">${esc([EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr, e.zone ? 'zone ' + e.zone : '', eqRef(e)].filter(Boolean).join(' · '))}</div></td><td><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span></td><td>${esc(e.serial || '')}</td>
@@ -4810,11 +4810,11 @@ async function vEquipList() {
     view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = x => { if (eqF.sel || x.target.closest('a, button')) return; location.hash = r.dataset.href; });
     eqSelBar(list);
   };
-  view.innerHTML = `<div class="eq-top">${mgr ? `<button class="btn primary big mod-new eq-cta" id="q-new">${ic('plus')}<span>Enregistrer un équipement<small>Nouveau matériel arrivé sur le chantier · il passe par les 3 feux verts</small></span></button>`
+  view.innerHTML = `<div class="eq-top">${mgr ? `<button class="btn primary big mod-new eq-cta" id="q-new">${ic('plus')}<span><span class="lbl-l">Enregistrer un équipement</span><span class="lbl-s">Nouvel équipement</span><small>Nouveau matériel arrivé sur le chantier · il passe par les 3 feux verts</small></span></button>`
       : '<p class="eq-intro">Choisissez dans la liste le matériel « Utilisable · Au magasin » et touchez « Demander ». Si vous ne trouvez pas, faites une demande en bas de la liste.</p>'}
-    <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>${mgr ? 'Demandes reçues des conducteurs' : 'Mes demandes'}</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div></div>
+    <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>${mgr ? '<span class="lbl-l">Demandes reçues des conducteurs</span><span class="lbl-s">Demandes</span>' : 'Mes demandes'}</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div></div>
     <div class="inc-tabs eq-tabs">${[['list', 'Équipements'], ['people', 'Par conducteur'], ...(bulkL.length ? [['stock', 'Stock']] : [])].map(([k, l]) => `<button type="button" class="${eqF.view === k ? 'on' : ''}" data-qv="${k}">${l}${k === 'people' && all.some(eqLate) ? ' <span class="eq-n">' + all.filter(eqLate).length + '</span>' : k === 'stock' && bulkL.some(stLow) ? ' <span class="eq-n">' + bulkL.filter(stLow).length + '</span>' : ''}</button>`).join('')}</div>
-    ${eqF.view === 'list' ? `<div class="eq-lh"><div class="eq-fbar">${ltBar('equip')}` : ''}
+    ${eqF.view === 'list' ? `<div class="eq-lh"><div class="eq-fbar${eqF.fOpen ? ' open' : ''}">${ltBar('equip')}<button type="button" class="btn eq-ftog" id="q-ftog" aria-expanded="${!!eqF.fOpen}">${ic('filter', 18)}<span>Filtres</span><span class="eq-n" id="q-fn" hidden></span></button>` : ''}
     ${eqF.view === 'list' ? `<div class="glance ev-glance eq-kpi"><a data-qst="store"><b>${all.filter(e => e.stock === 'store' && eqUsable(e)).length}</b><span>Disponible</span></a><a data-qst="assigned"><b>${all.filter(e => e.stock === 'out').length}</b><span>Attribué</span></a><a data-qst="todo" class="${n('overdue') + n('out') ? 'is-late' : ''}"><b>${n('gates') + n('overdue') + n('due') + n('out') + n('repair')}</b><span>À régler</span></a></div>
     <div class="btns eq-sels"><select class="in" id="q-fcat"><option value="">Tous les types</option>${Object.entries(EQ_CATS).filter(([k]) => !EQ_HIDE_CAT.includes(k) || all.some(e => e.cat === k)).map(([k, c]) => `<option value="${k}" ${eqF.cat === k ? 'selected' : ''}>${esc(c.fr || c.l)}</option>`).join('')}</select>
       <select class="in" id="q-fsub"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${eqF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
@@ -4827,6 +4827,10 @@ async function vEquipList() {
   $('#q-new')?.addEventListener('click', () => newEquip());
   $('#q-ask')?.addEventListener('click', () => newEqReq());
   $('#q-sel')?.addEventListener('click', () => { eqF.sel = eqF.sel ? null : new Set(); render(); });
+  // v4.78 : téléphone — période, types, entreprises, export et sélection repliés derrière « Filtres » (pastille = filtres actifs)
+  const fCount = () => { const n = (LT.f.equip?.p ? 1 : 0) + (eqF.cat ? 1 : 0) + (eqF.sub ? 1 : 0), b = $('#q-fn'); if (b) { b.textContent = n; b.hidden = !n; } };
+  fCount(); view.querySelector('.eq-fbar')?.addEventListener('change', () => setTimeout(fCount, 50));
+  $('#q-ftog')?.addEventListener('click', () => { eqF.fOpen = !eqF.fOpen; view.querySelector('.eq-fbar')?.classList.toggle('open', eqF.fOpen); $('#q-ftog').setAttribute('aria-expanded', String(eqF.fOpen)); });
   onCleanup(() => document.getElementById('eq-selbar')?.remove());
   view.addEventListener('click', ev => {
     const pk = eqF.sel && ev.target.closest('[data-pick]');
@@ -5152,11 +5156,11 @@ function eqPeopleHTML(all, { give = eqIsStore() } = {}) {
   all.filter(e => !e.bulk && e.stock === 'out').forEach(e => { const k = e.holder || 'n:' + (e.holderName || '—'); (G[k] ||= { k, uid: e.holder, name: eqHolder(e), items: [] }).items.push(e); });
   const groups = Object.values(G).sort((x, y) => y.items.filter(eqLate).length - x.items.filter(eqLate).length || x.name.localeCompare(y.name, 'fr'));
   const store = eqIsStore();
-  return `${give ? `<button class="btn block" id="pp-give" style="margin-bottom:10px">${ic('user', 18)} Attribuer plusieurs équipements à un conducteur</button>` : ''}
+  return `${give ? `<button class="btn block" id="pp-give" style="margin-bottom:10px">${ic('plus', 18)} Attribuer du matériel</button>` : ''}
     ${groups.map(g => { const late = g.items.filter(eqLate).length, todo = g.items.filter(e => !e.received).length; return `<div class="card eq-person">
-      <div class="row" style="gap:10px"><span class="p-av">${initialsOf(g.name)}</span><span class="grow"><b>${esc(g.name)}</b><small class="muted">${g.items.length} équipement${g.items.length > 1 ? 's' : ''}${late ? ` · <span class="eq-late">${late} retour${late > 1 ? 's' : ''} en retard</span>` : ''}${todo ? ` · ${todo} à confirmer` : ''}</small></span>
-        ${store ? `<button class="btn small eq-tap" data-pret="${esc(g.k)}">Rendu</button>` : g.uid === cloud.uid() && todo ? `<button class="btn small primary" data-prcv="${esc(g.k)}">Bien reçu</button>` : ''}</div>
-      <div class="eq-person-l">${g.items.map(e => `<a href="#/equip/${e.id}" class="${eqLate(e) ? 'late' : ''}"><span class="grow ellip">${esc(eqName(e))}</span><small>${e.due ? (eqLate(e) ? 'en retard · ' : 'retour ') + dateFR(e.due).slice(0, 5) : ''}${e.received ? '' : ' · à confirmer'}</small></a>`).join('')}</div></div>`; }).join('') || '<p class="muted small" style="margin:0 4px 8px">Aucun matériel attribué pour le moment.</p>'}`;
+      <div class="row" style="gap:10px"><span class="p-av">${initialsOf(g.name)}</span><span class="grow"><b>${esc(g.name)}</b><small class="muted">${g.items.length} équipement${g.items.length > 1 ? 's' : ''}${late ? ` · <span class="eq-late">${late} en retard</span>` : ''}${todo ? ` · ${todo} à confirmer` : ''}</small></span>
+        ${store ? `<button class="btn small eq-tap eq-ret" data-pret="${esc(g.k)}">Tout rendu</button>` : g.uid === cloud.uid() && todo ? `<button class="btn small primary" data-prcv="${esc(g.k)}">Bien reçu</button>` : ''}</div>
+      <div class="eq-person-l">${g.items.map(e => `<a href="#/equip/${e.id}" class="${eqLate(e) ? 'late' : ''}"><span class="grow ellip">${esc(eqName(e))}</span><small>${eqLate(e) ? '<span class="eq-late">en retard</span> · ' : ''}${e.due ? 'retour ' + dateFR(e.due).slice(0, 5) : ''}${e.received ? '' : `${e.due || eqLate(e) ? ' · ' : ''}à confirmer`}</small></a>`).join('')}</div></div>`; }).join('') || '<p class="muted small" style="margin:0 4px 8px">Aucun matériel attribué pour le moment.</p>'}`;
 }
 function eqPeopleBind(all, groupsRender) {
   const G = k => all.filter(e => !e.bulk && e.stock === 'out' && (e.holder || 'n:' + (e.holderName || '—')) === k);
