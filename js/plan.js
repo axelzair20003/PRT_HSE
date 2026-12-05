@@ -71,7 +71,7 @@ export function createPlanViewer(container, opts) {
       if (a.kind !== 'seclab') { // seclab = nom de secteur seul (pas de forme)
         const poly = document.createElementNS(NS, 'polygon');
         poly.setAttribute('points', a.pts.map(p => `${p.x * W},${p.y * H}`).join(' '));
-        poly.setAttribute('class', 'pv-area k-' + (a.kind || 'zone') + (a.dim ? ' pv-dim' : '') + (a.on ? ' pv-on' : ''));
+        poly.setAttribute('class', 'pv-area k-' + (a.kind || 'zone') + (a.dim ? ' pv-dim' : '') + (a.on ? ' pv-on' : '') + (a.hot ? ' pv-hot' : ''));
         poly.style.setProperty('--c', a.color || '#1A56A8');
         svg.appendChild(poly);
       }

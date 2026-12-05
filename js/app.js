@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.81.1';
+export const APP_VERSION = '4.83.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -94,6 +94,21 @@ function setTop({ title, sub = '', back = null, actions = [], onTitle = null }) 
     ta.appendChild(btn);
   }
 }
+// v4.82 : sur PC, l'action principale de la liste (« Nouvelle action »…) passe dans le bandeau, en jaune
+(() => {
+  const top = document.getElementById('topbar'); if (!top) return;
+  const b = document.createElement('button'); b.id = 'band-new'; b.type = 'button'; top.appendChild(b);
+  let src = null;
+  const sync = () => {
+    const m = document.querySelector('#view > .mod-new');
+    if (m === src && b.classList.contains('on') === !!m) return;
+    src = m; b.classList.toggle('on', !!m);
+    if (m) { const t = [...m.childNodes].filter(n => n.nodeType === 3 || (n.nodeType === 1 && !/^(SMALL|SVG)$/i.test(n.tagName) && !n.classList.contains('lbl-s'))).map(n => n.textContent).join(' ').replace(/\s+/g, ' ').trim();
+      b.innerHTML = ic('plus', 18) + `<span>${esc(t)}</span>`; b.setAttribute('aria-label', t); }
+  };
+  b.onclick = () => src?.click();
+  let q = 0; new MutationObserver(() => { if (!q) q = requestAnimationFrame(() => { q = 0; sync(); }); }).observe(document.body, { childList: true, subtree: true });
+})();
 // logo du menu latéral (PC) → accueil, comme dans Oasis
 document.querySelector('.side-brand')?.addEventListener('click', () => { location.hash = '#/'; });
 document.querySelector('.side-brand')?.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); location.hash = '#/'; } });
@@ -232,10 +247,10 @@ new MutationObserver(() => document.querySelectorAll('.pick-grid:not([data-srch]
   .observe(document.body, { childList: true, subtree: true });
 
 /** Nom et logo de l'app (réglables par l'administrateur dans Réglages → Apparence) */
-const BRAND = { name: 'Audit HSE', logo: 'icons/logo-hse.svg' };
+const BRAND = { name: 'Atlas', logo: 'icons/logo-hse.svg' };
 async function applyBrand() {
   const cache = await db.getMeta('brand', null);
-  const name = (PROJECT?.appName || cache?.name || '').trim() || 'Audit HSE';
+  const name = (PROJECT?.appName || cache?.name || '').trim() || 'Atlas';
   const logoId = PROJECT ? PROJECT.appLogoId : cache?.logoId;
   let logo = 'icons/logo-hse.svg';
   if (logoId && logoId === BRAND.logoId) logo = BRAND.logo; // déjà lu
@@ -870,7 +885,7 @@ async function firstName() {
 }
 async function vHome() {
   setTimeout(homePush, 300);
-  setTop({ title: PROJECT?.name || 'Audit HSE', sub: PROJECT?.site || 'Changer de projet', onTitle: projectSheet, actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }] });
+
   const [{ subs, subList }, insps, acts, incsH, permsH] = await Promise.all([maps(), pAll('inspections'), pAll('actions'), pAll('incidents'), pAll('permits')]);
   const late = acts.filter(isLate).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const today = new Date().toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
@@ -884,17 +899,23 @@ async function vHome() {
   const resume = cloud.can('audit') ? await resumeCard(subs) : '';
   const fn = await firstName();
   const hello = new Date().getHours() >= 18 ? 'Bonsoir' : 'Bonjour';
+  // v4.82 : sur PC le bandeau porte la salutation (le projet se change dans le menu de gauche)
+  const pcW = matchMedia('(min-width: 1024px)').matches, today1 = today.charAt(0).toUpperCase() + today.slice(1);
+  setTop(pcW ? { title: hello + (fn ? ' ' + fn : ''), sub: [today1, PROJECT?.name].filter(Boolean).join(' · '), actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }]  }
+    : { title: PROJECT?.name || BRAND.name, sub: PROJECT?.site || 'Changer de projet', onTitle: projectSheet, actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }]  });
   const nActive = subList.filter(s => !s.archived).length;
   const teamAdmin = cloud.enabled && cloud.isAdmin();
   const prof = cloud.enabled ? await db.getMeta('profiles', {}) : {};
   const teamCard = teamAdmin ? await teamWeekCard() : '';
+  const eqSt = (await pAll('equipment')).filter(e => !e.deleted && !e.bulk).map(eqNorm).map(eqState), eqDue = eqSt.filter(x => x === 'due' || x === 'overdue').length, eqLateN = eqSt.filter(x => x === 'overdue').length;
   view.classList.add('v-home');
   view.innerHTML = `
     ${cloud.enabled ? '<button class="sync-pill" id="sync-now" hidden></button>' : ''}
     <div class="greet-row"><section class="greet"><small>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</small><h1>${hello}${fn ? ' ' + esc(fn) : ''}</h1></section></div>
     ${(() => { const incO = incsH.filter(i => !i.deleted && !['closed', 'cancelled', 'draft'].includes(i.stage)), grave = incO.filter(i => ['Major', 'Serious'].includes(i.severity)).length, permP = permsH.filter(p => !p.deleted && p.status === 'pending').length;
       const k = (href, n, l, warn) => `<a class="hk ${warn && n ? 'warn' : ''}" href="${href}"><b>${n}</b><span>${l}</span></a>`;
-      return `<nav class="home-kpi" aria-label="Chantier en bref">${k('#/incidents', incO.length, grave ? `incident${incO.length > 1 ? 's' : ''} · ${grave} grave${grave > 1 ? 's' : ''}` : `incident${incO.length > 1 ? 's' : ''} ouvert${incO.length > 1 ? 's' : ''}`, grave)}${k('#/actions', late.length, `action${late.length > 1 ? 's' : ''} en retard`, true)}${k('#/permits', permP, 'permis à approuver', false)}</nav>`; })()}
+      return `<nav class="home-kpi" aria-label="Chantier en bref">${k('#/incidents', incO.length, grave ? `incident${incO.length > 1 ? 's' : ''} · ${grave} grave${grave > 1 ? 's' : ''}` : `incident${incO.length > 1 ? 's' : ''} ouvert${incO.length > 1 ? 's' : ''}`, grave)}${k('#/actions', late.length, `action${late.length > 1 ? 's' : ''} en retard`, true)}${k('#/permits', permP, 'permis à approuver', false)}${eqDue ? `<a class="hk pc-block ${eqLateN ? 'warn' : ''}" href="#/equipment"><b>${eqDue}</b><span>équipement${eqDue > 1 ? 's' : ''} à contrôler${eqLateN ? ` · ${eqLateN} en retard` : ''}</span></a>` : ''}</nav>`; })()}
+    ${pcW ? '<button type="button" class="btn primary big mod-new" id="h-new" hidden>' + ic('plus') + ' Enregistrer</button>' : ''}
     <a class="todo-banner" id="todo-banner" href="#/todo" hidden></a>
     ${notices}
     <section class="home-hero">
@@ -931,6 +952,7 @@ async function vHome() {
     $('#hero-logo').src = BRAND.logo;
   })();
   bindRegisterGrid(); setTodoBadge();
+  $('#h-new')?.addEventListener('click', () => { const g = view.querySelector('.reg-grid'); g?.scrollIntoView({ behavior: 'smooth', block: 'center' }); g?.querySelector('button, a')?.focus({ preventScroll: true }); });
   view.querySelector('[data-help]')?.addEventListener('click', () => helpMail('help'));
   view.querySelector('[data-idea]')?.addEventListener('click', () => helpMail('idea'));
   bindItems(acts, subs, prof);
@@ -950,7 +972,7 @@ async function vHome() {
 function noCompanyCard() {
   // app vierge sur le téléphone d'un nouvel HSE : le kit reçu est le chemin le plus simple → bouton principal
   const kit = !cloud.enabled;
-  return `<div class="card empty-proj"><b>${kit ? 'Bienvenue dans Audit HSE' : `Aucune entreprise dans ${esc(PROJECT?.name || 'ce projet')}`}</b>
+  return `<div class="card empty-proj"><b>${kit ? 'Bienvenue dans Atlas' : `Aucune entreprise dans ${esc(PROJECT?.name || 'ce projet')}`}</b>
     ${kit ? `<p class="muted small">Vous avez reçu un fichier « kit de démarrage » (.json) ? Importez-le : projet, plan et entreprises seront prêts.</p>
     <label class="btn primary block">${ic('upload')} Importer le kit de démarrage<input type="file" accept="application/json,.json" class="hidden-input" id="kit-in"></label>` : ''}
     <p class="muted small" style="margin:${kit ? '14px' : '0'} 0 8px">${cloud.isAdmin() ? (kit ? 'Sinon, choisissez vous-même les entreprises qui travaillent sur ce projet.' : 'Choisissez dans l’annuaire les entreprises qui travaillent sur ce projet.') : 'L’administrateur HSE doit d’abord ajouter les entreprises de ce projet.'}</p>
@@ -3667,7 +3689,7 @@ function evICS(ev, T) {
   const st = new Date(y, mo - 1, d, h, mi), en = new Date(st.getTime() + evDurMin(ev) * 60000);
   const f = x => `${x.getFullYear()}${pad(x.getMonth() + 1)}${pad(x.getDate())}T${pad(x.getHours())}${pad(x.getMinutes())}00`;
   const tx = t => String(t || '').replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n');
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Audit HSE//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT', `UID:${ev.id}@audit-hse`, `DTSTAMP:${f(new Date())}`, `DTSTART:${f(st)}`, `DTEND:${f(en)}`,
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Atlas//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT', `UID:${ev.id}@audit-hse`, `DTSTAMP:${f(new Date())}`, `DTSTART:${f(st)}`, `DTEND:${f(en)}`,
     `SUMMARY:${tx(`${T.l} · ${ev.title || ''}`)}`, `LOCATION:${tx([PROJECT?.name, ev.zone ? 'zone ' + ev.zone : ''].filter(Boolean).join(' · '))}`, `DESCRIPTION:${tx([ev.topics, ev.presenter ? 'Animateur : ' + ev.presenter : ''].filter(Boolean).join('\n'))}`,
     'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
 }
@@ -4332,6 +4354,7 @@ async function vKb() {
     const q = kbF.q.trim().toLowerCase();
     const list = all.filter(a => (!kbF.cat || (a.category || 'Autre') === kbF.cat) && (!q || (a.name || '').toLowerCase().includes(q) || (a.body || '').toLowerCase().includes(q)));
     view.querySelectorAll('[data-kc]').forEach(b => b.classList.toggle('on', b.dataset.kc === kbF.cat));
+    if (!list.length) { $('#kbody').innerHTML = `<div class="empty">${all.length ? 'Aucun article ne correspond.' : 'Aucun article pour le moment.' + (admin ? ' Ajoutez les consignes à lire par l’équipe.' : '')}</div>`; return; }
     $('#kbody').innerHTML = `<div class="inc-cards">${list.map(a => `<a class="card link kb-card" href="#/kb/${a.id}"><span class="grow"><b>${esc(a.name || 'Sans titre')}</b><small class="muted">${esc(a.category || '')}${a.status !== 'published' ? ' · Brouillon' : ''}</small></span>${kbToRead(a) ? '<span class="kb-new">À lire</span>' : ''}${ic('chevron', 18)}</a>`).join('') || '<div class="empty">Aucun article.</div>'}</div>
       ${list.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Nom</th><th>Workflow</th><th>Catégorie</th><th>Projets</th><th>Créé le</th><th>À lire et confirmer</th>${admin ? '<th>Lu par</th>' : ''}</tr></thead><tbody>
         ${list.map(a => `<tr data-href="#/kb/${a.id}"><td><a href="#/kb/${a.id}">${esc(a.name || 'Sans titre')}</a></td><td>${(KB_ST[a.status] || KB_ST.draft).fr}</td><td>${esc(a.category || '')}</td><td>${a.restrict ? (a.projects || []).length + ' projet(s)' : 'Tous'}</td><td>${a.createdAt ? dtFR(a.createdAt) : ''}</td><td>${a.ack ? (kbToRead(a) ? '<span class="kb-new">À lire</span>' : 'Oui') : '—'}</td>${admin ? `<td class="num">${a.ack ? (a.acks || []).length : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : ''}`;
@@ -4789,7 +4812,7 @@ async function eqLabelsPDF(list) {
     doc.setTextColor(20); doc.setFontSize(8.5); doc.text(doc.splitTextToSize(e.name || EQ_FR[e.sub] || e.sub || 'Équipement', tw).slice(0, 2), tx, y + 15.5);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(90);
     doc.text(doc.splitTextToSize([e.serial ? 'N° ' + e.serial : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · ') || (EQ_CATS[e.cat]?.fr || ''), tw).slice(0, 2), tx, y + 23.5);
-    doc.setFontSize(6.5); doc.setTextColor(130); doc.text(doc.splitTextToSize((PROJECT?.name || 'Audit HSE') + ' · scanner pour contrôler', tw).slice(0, 2), tx, y + 31);
+    doc.setFontSize(6.5); doc.setTextColor(130); doc.text(doc.splitTextToSize((PROJECT?.name || 'Atlas') + ' · scanner pour contrôler', tw).slice(0, 2), tx, y + 31);
   }
   const blob = doc.output('blob'), name = `Etiquettes-QR-${todayISO()}.pdf`;
   readySheet(new File([blob], name, { type: 'application/pdf' }));
@@ -5399,9 +5422,9 @@ async function vMap(q) {
   const team = cloud.can('team') ? (await cloud.teamAudits()).filter(a => (!PROJECT || a.projectId === PROJECT.id)) : [];
   const active = subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name));
   const pctOf = i => overallScore(i.scores, i.bonus, i.penalty).pct;
-  const VIEWS = [['all', 'Tout'], ['audits', 'Audits'], ['obs', 'Observations'], ['actions', 'Actions'], ['inc', 'Incidents'], ['perm', 'Permis'], ['lift', 'Levages'], ['equip', 'Équipements'], ['chem', 'Produits']];
+  const VIEWS = [['all', 'Tout'], ['risk', 'Risques'], ['audits', 'Audits'], ['obs', 'Observations'], ['actions', 'Actions'], ['inc', 'Incidents'], ['perm', 'Permis'], ['lift', 'Levages'], ['equip', 'Équipements'], ['chem', 'Produits']];
   // thèmes visibles selon les droits (le serveur applique les mêmes règles)
-  const VOK = { inc: 'incident', perm: 'permit', equip: 'registers', chem: 'registers' };
+  const VOK = { risk: 'incident', inc: 'incident', perm: 'permit', equip: 'registers', chem: 'registers' };
   for (let n = VIEWS.length - 1; n >= 0; n--) if (VOK[VIEWS[n][0]] && !cloud.can(VOK[VIEWS[n][0]])) VIEWS.splice(n, 1);
   if (!VIEWS.some(v => v[0] === mapF.view)) mapF.view = 'all';
   if (mapF.view === 'zones') { mapF.view = 'audits'; mapF.scores = true; }
@@ -5489,6 +5512,36 @@ async function vMap(q) {
   const secOK = f => { const zs = secZones(); if (!zs) return true; const pt = f.pin || (f.x !== undefined ? f : null); return zs.some(z => (pt && inPoly(pt, z.pts)) || (f.zone && f.zone === z.name)); };
   const visActs = () => acts.filter(a => a.planId === planId && a.pin && a.status !== 'Closed' && (!mapF.sub || a.subId === mapF.sub) && (mapF.view !== 'actions' || fOK('actions', a)));
   const visObs = (withEl = true) => obs.filter(o => (o.planId || '') === planId && o.pin && o.date >= since() && (!mapF.sub || o.subId === mapF.sub) && (mapF.view !== 'obs' || fOK('obs', o)) && (!withEl || !mapF.el || (OBS_TYPES[o.type]?.l || 'Observation') === mapF.el));
+  /** v4.83 — carte des risques : chaque zone reçoit un score à partir de ce qui y est ouvert
+   *  incident grave 3 · autre incident ouvert 2 · action en retard 2 · action ouverte 1 · acte dangereux 2 · condition dangereuse 1 · équipement en retard / hors service 1 */
+  const RISK_LV = [[6, '#C62828', 'Critique'], [3, '#EF6C00', 'Élevé'], [1, '#F5A300', 'À surveiller'], [0, '#2E7D32', 'Sous contrôle']];
+  const riskLv = n => RISK_LV.find(([m]) => n >= m);
+  const zArea = z => bbox(z.pts).w * bbox(z.pts).h;
+  const zoneOfRec = r => { const zs = planZones(); if (r.pin) { const z = zs.filter(q => inPoly(r.pin, q.pts)).sort((a, b) => zArea(a) - zArea(b))[0]; if (z) return z; } return r.zone ? zs.find(q => q.name === r.zone) || null : null; };
+  const onPlan = r => !r.deleted && (!r.planId || r.planId === planId) && (!mapF.sub || r.subId === mapF.sub);
+  const riskData = () => {
+    const m = new Map(planZones().map(z => [z.id, { z, n: 0, c: { grave: 0, inc: 0, late: 0, act: 0, unsafe: 0, cond: 0, eq: 0 }, items: [] }]));
+    const add = (r, k, w, it) => { const z = zoneOfRec(r); if (!z) return; const e = m.get(z.id); e.n += w; e.c[k]++; e.items.push({ ...it, w, pin: r.pin, date: it.date || '' }); };
+    if (cloud.can('incident')) for (const i of incs) if (onPlan(i) && incOpen(i)) add(i, incGrave(i) ? 'grave' : 'inc', incGrave(i) ? 3 : 2, { id: 'g:inc:' + i.id, icon: 'alert', color: incGrave(i) ? PST.bad : PST.watch, what: incGrave(i) ? 'Incident grave' : 'Incident ouvert', text: i.title || i.ref, href: '#/incident/' + i.id, date: i.date });
+    for (const a of acts) if (onPlan(a) && a.status !== 'Closed') add(a, isLate(a) ? 'late' : 'act', isLate(a) ? 2 : 1, { id: 'a:' + a.id, icon: 'action', color: isLate(a) ? PST.bad : PST.watch, what: isLate(a) ? 'Action en retard' : 'Action ouverte', text: a.corrective || a.observation, href: '#/action/' + a.id, date: a.dueDate });
+    for (const o of obs) if (onPlan(o) && (o.date || '') >= since() && (o.type === 'act' || o.type === 'condition')) add(o, o.type === 'act' ? 'unsafe' : 'cond', o.type === 'act' ? 2 : 1, { id: 'o:' + o.id, icon: 'eye', color: OBS_ST[o.type], what: OBS_TYPES[o.type]?.l || 'Observation', text: o.description, href: '#/obs/' + o.id, date: o.date });
+    if (cloud.can('registers')) for (const e of eqs) if (onPlan(e) && ['overdue', 'out'].includes(eqState(e))) add(e, 'eq', 1, { id: 'g:equip:' + e.id, icon: EQ_IC[eqNorm(e).sub] || 'shield', color: EQ_PST[eqState(e)], what: EQ_ST[eqState(e)].fr, text: e.name || eqType(e), href: '#/equip/' + e.id, date: eqNext(e) });
+    return [...m.values()];
+  };
+  const RISK_TXT = [['grave', 'incident grave', 'incidents graves'], ['inc', 'incident', 'incidents'], ['late', 'action en retard', 'actions en retard'], ['unsafe', 'acte dangereux', 'actes dangereux'], ['cond', 'condition dangereuse', 'conditions dangereuses'], ['act', 'action ouverte', 'actions ouvertes'], ['eq', 'équipement non conforme', 'équipements non conformes']];
+  const riskWhy = e => RISK_TXT.filter(([k]) => e.c[k]).map(([k, one, many]) => `${e.c[k]} ${e.c[k] > 1 ? many : one}`).join(' · ');
+  const riskRows = list => { const max = Math.max(6, ...list.map(e => e.n)); return list.map((e, i) => { const [, c, l] = riskLv(e.n); return `
+    <button type="button" class="rk-row" data-z="${esc(e.z.id)}"><span class="rk-i">${i + 1}</span>
+      <span class="grow"><span class="rk-t"><b class="ellip">${esc(e.z.name)}</b>${e.z.sector ? `<small>${esc(e.z.sector)}</small>` : ''}</span><small class="rk-why">${esc(riskWhy(e))}</small><i class="rk-bar"><i style="width:${Math.round(e.n / max * 100)}%;background:${c}"></i></i></span>
+      <span class="rk-n" style="--c:${c}" title="${esc(l)}">${e.n}</span></button>`; }).join(''); };
+  const riskSheet = (zid, at) => {
+    const e = riskData().find(x => x.z.id === zid); if (!e) return;
+    const [, c, l] = riskLv(e.n);
+    openSheet(`<div class="rk-sh-h"><span class="rk-n big" style="--c:${c}">${e.n}</span><span class="grow"><h3>Zone ${esc(e.z.name)}</h3><p class="muted small">${esc([e.z.sector, l].filter(Boolean).join(' · '))}</p></span></div>
+      ${e.items.length ? `<div class="mf-list">${e.items.sort((a, b) => b.w - a.w).map(it => `<a class="mf-row" href="${it.href}" data-close><span class="mf-tag" style="--c:${esc(it.color)}">${ic(it.icon, 16)}</span><span class="grow"><b class="ellip">${esc(it.what)}</b>${it.text ? `<small class="ellip mf-text">${esc(it.text)}</small>` : ''}</span><span class="mf-date">${it.date ? esc(dateFR(it.date).slice(0, 5)) : ''}</span></a>`).join('')}</div>` : '<p class="muted">Rien d’ouvert dans cette zone.</p>'}
+      <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="rk-new">${ic('plus', 18)} Ajouter ici</button><button class="btn block" data-close>Fermer</button></div>`,
+    (el, close) => { el.querySelector('#rk-new').onclick = () => { close(); const p = at || centroid(e.z.pts); setTimeout(() => newObservationHere(planId, p, subList, e.z.name, 'obs', ''), 220); }; });
+  };
   const computeAreas = () => {
     const ps = places(), used = new Set(ps.map(e => e.area?.zoneId).filter(Boolean));
     const zonesView = V() === 'zones';
@@ -5501,8 +5554,12 @@ async function vMap(q) {
       if (!zs.some(z => inPoly(at, z.pts))) at = centroid(zs.slice().sort((a, b) => ar(b) - ar(a))[0].pts);
       out.push({ id: 's:' + n, pts: zs[0].pts, at, kind: 'seclab', label: n, color: '#0B2D5B' });
     }
-    if (['lift', 'all'].includes(mapF.view) && !onlyInsp) for (const l of genRows('lift', false)) if (l.pin && liftReach(l, plans[planId])) out.push({ id: 'lc:' + l.id, circle: { x: l.pin.x, y: l.pin.y, r: liftReach(l, plans[planId]) }, kind: 'lift', color: liftCol(l), label: (l.crane?.model || 'Grue') + (l.radius ? ' · ' + l.radius + ' m' : '') });
-    if (['actions', 'obs', ...Object.keys(GEN)].includes(mapF.view) && !onlyInsp) return out;
+    if (mapF.view === 'risk' && !onlyInsp) {
+      const rz = riskData().map(e => { const [, c] = riskLv(e.n); return { id: 'z:' + e.z.id, pts: e.z.pts, kind: e.n ? 'risk' : 'risk0', color: c, tap: true, hot: e.n >= 6, label: e.n ? `${e.z.name} · ${e.n}` : '', dim: !!mapF.sec && e.z.sector !== mapF.sec }; });
+      out.splice(0, out.length, ...rz.filter(a => a.kind === 'risk0'), ...rz.filter(a => a.kind === 'risk').sort((a, b) => a.hot - b.hot));
+    }
+    if (['lift', 'all', 'risk'].includes(mapF.view) && !onlyInsp) for (const l of genRows('lift', false)) if (l.pin && liftReach(l, plans[planId])) out.push({ id: 'lc:' + l.id, circle: { x: l.pin.x, y: l.pin.y, r: liftReach(l, plans[planId]) }, kind: 'lift', color: liftCol(l), label: (l.crane?.model || 'Grue') + (l.radius ? ' · ' + l.radius + ' m' : '') });
+    if (['actions', 'obs', 'risk', ...Object.keys(GEN)].includes(mapF.view) && !onlyInsp) return out;
     for (const e of ps) if (e.area) {
       const one = e.list.length === 1 ? e.list[0] : null;
       const color = zonesView ? (e.pct === null ? '#9E9E9E' : rating(e.pct).color) : one && subIdsOf(one).length ? auditColor(one, subs) : '#1A56A8';
@@ -5520,6 +5577,7 @@ async function vMap(q) {
       acts.filter(a => a.planId === planId && a.pin && a.inspectionId === onlyInsp).forEach(a => out.push({ id: 'a:' + a.id, ...a.pin, label: '!', kind: 'action' }));
       return out;
     }
+    if (mapF.view === 'risk') return []; // la zone porte l'information : pas d'épingles, plan lisible d'un coup d'œil
     if (GEN[mapF.view]) { const g = GEN[mapF.view]; return genRows(mapF.view).filter(secOK).map(r => ({ id: `g:${mapF.view}:${r.id}`, ...r.pin, color: g.c(r), icon: g.icon(r) })); }
     if (mapF.view === 'actions' || mapF.view === 'all') visActs().forEach(a => out.push({ id: 'a:' + a.id, ...a.pin, icon: 'action', color: isLate(a) ? PST.bad : PST.watch }));
     if (mapF.view === 'obs' || mapF.view === 'all') visObs().forEach(o => out.push({ id: 'o:' + o.id, ...o.pin, color: OBS_ST[o.type] || PST.none, icon: 'eye' }));
@@ -5540,6 +5598,7 @@ async function vMap(q) {
   const feed = () => feedAll().filter(secOK);
   const feedAll = () => {
     if (mapF.view === 'all') { const keep = mapF.view; const all = ['audits', 'obs', 'actions'].flatMap(v => { mapF.view = v; const l = feedAll(); mapF.view = keep; return l; }); return all; }
+    if (mapF.view === 'risk') return riskData().flatMap(e => e.items.map(it => ({ ...it, who: it.what, zone: e.z.name, tag: '' })));
     if (GEN[mapF.view]) { const g = GEN[mapF.view]; return genRows(mapF.view).map(r => ({ id: `g:${mapF.view}:${r.id}`, pin: r.pin, date: g.date(r), due: g.due, late: g.due && g.date(r) && g.date(r) < todayISO(), color: g.c(r), tag: '',
       what: g.what(r), who: g.text(r) || subs[r.subId]?.name || '', text: g.text(r) && subs[r.subId] ? subs[r.subId].name : '', zone: r.zone || '', icon: g.icon(r) })); }
     if (mapF.view === 'obs') return visObs().map(o => ({ id: 'o:' + o.id, pin: o.pin, date: o.date, color: OBS_ST[o.type] || PST.none, tag: '', icon: 'eye',
@@ -5581,6 +5640,21 @@ async function vMap(q) {
     k.innerHTML = V() === 'zones'
       ? `<div class="mk-row">${RATINGS.map((r, i) => `<span><i style="background:${r.color}"></i>${['≥ 90 %', '80–89', '70–79', '50–69', '< 50 %'][i]}</span>`).join('')}<span><i style="background:#9E9E9E"></i>non noté</span></div><div class="mk-foot"><span>${n} ${what}${when}</span>${listBtn}</div>`
       : `<div class="mk-row">${(GEN[mapF.view]?.key || KEY[mapF.view] || KEY.all).map(dot).join('')}</div><div class="mk-foot"><span>${n} ${what}${mapF.el ? ' · ' + esc(mapF.el) : ''}${when}</span>${listBtn}</div>`;
+    if (mapF.view === 'risk') {
+      const R = riskData().filter(e => !mapF.sec || e.z.sector === mapF.sec), hot = R.filter(e => e.n > 0).sort((a, b) => b.n - a.n || a.z.name.localeCompare(b.z.name));
+      const cnt = lv => R.filter(e => riskLv(e.n)[2] === lv).length;
+      k.innerHTML = `<div class="mk-row">${RISK_LV.slice().reverse().map(([m, c, l]) => `<span><i style="background:${c}"></i>${esc(l)}${m ? ` <small>${m === 6 ? '≥ 6' : m === 3 ? '3–5' : '1–2'}</small>` : ''}</span>`).join('')}</div><div class="mk-foot"><span>${hot.length} zone${hot.length > 1 ? 's' : ''} à risque sur ${R.length}</span>${listBtn}</div>`;
+      const top = `<div class="rk-kpis">${RISK_LV.slice(0, 3).map(([, c, l]) => `<span style="--c:${c}"><b>${cnt(l)}</b><small>${esc(l)}</small></span>`).join('')}</div>`;
+      const body = !planZones().length ? '<div class="empty small">Ce plan n’a pas encore de zones : découpez-le dans Projets → Plans → Zones.</div>' : hot.length ? `<div class="rk-list">${riskRows(hot)}</div>` : '<div class="empty small">Aucune zone à risque : tout est sous contrôle.</div>';
+      if (side) { side.hidden = false; side.innerHTML = `<div class="mf-head"><b>Zones à risque</b><span class="muted small">${mapF.sec ? esc(mapF.sec) : 'Tout le plan'}</span></div>${top}${body}<p class="rk-how muted small">Score = ce qui est ouvert dans la zone : incident grave 3 · incident 2 · action en retard 2 · acte dangereux 2 · action, condition dangereuse, équipement non conforme 1.</p>`; }
+      $('#mk-list')?.addEventListener('click', () => openSheet(`<h3>Zones à risque</h3>${top}${hot.length ? `<div class="rk-list">${riskRows(hot)}</div>` : '<p class="muted">Aucune zone à risque.</p>'}<button class="btn block" data-close style="margin-top:10px">Fermer</button>`,
+        (el, close) => el.addEventListener('click', e => { const r = e.target.closest('[data-z]'); if (r) { close(); setTimeout(() => riskFocus(r.dataset.z), 220); } })));
+      k.insertAdjacentHTML('afterbegin', '<button type="button" class="mk-info" id="mk-info" aria-label="Légende">i</button>');
+      k.classList.toggle('open', !!mapF.keyOpen);
+      $('#mk-info').onclick = () => { mapF.keyOpen = !mapF.keyOpen; k.classList.toggle('open', mapF.keyOpen); };
+      if ($('#m-warn')) $('#m-warn').hidden = true;
+      return;
+    }
     if (mapF.view !== 'lift' && $('#m-warn')) $('#m-warn').hidden = true;
     if (mapF.view === 'lift') {
       const L = genRows('lift', false).filter(l => l.pin && liftReach(l, plans[planId])), sz = MAP_PV?.size?.() || { w: 1, h: 1 }, hits = [];
@@ -5596,7 +5670,8 @@ async function vMap(q) {
       <div class="mf-list">${feedHTML(feed())}</div><button class="btn block" data-close style="margin-top:10px">Fermer</button>`,
       (el, close) => el.addEventListener('click', e => { const r = e.target.closest('[data-f]'); if (r) { close(); setTimeout(() => focusItem(r.dataset.f), 220); } })));
   };
-  $('#m-side')?.addEventListener('click', e => { const r = e.target.closest('[data-f]'); if (r) focusItem(r.dataset.f); });
+  $('#m-side')?.addEventListener('click', e => { const z = e.target.closest('[data-z]'); if (z) return riskFocus(z.dataset.z); const r = e.target.closest('[data-f]'); if (r) focusItem(r.dataset.f); });
+  const riskFocus = zid => { const z = planZones().find(q => q.id === zid); if (!z) return; pv.focusArea(z.pts); setTimeout(() => riskSheet(zid), 250); };
   const obsPinSheet = id => {
     const o = obs.find(x => x.id === id); if (!o) return;
     openSheet(`<h3>${esc(OBS_TYPES[o.type]?.l || 'Observation')}</h3>
@@ -5627,7 +5702,7 @@ async function vMap(q) {
     imageURL: await db.blobURL(plans[planId].blobId), pins: computePins(), areas: computeAreas(), cover: 6, cluster: !onlyInsp,
     focus: onlyInsp ? (insps.find(i => i.id === onlyInsp)?.pin) : onlyTeam ? team.find(a => a.id === onlyTeam)?.pin : null,
     onPinTap: p => p.id.startsWith('g:') ? genSheet(p.id) : p.id.startsWith('t:') ? teamSheet(team.find(a => a.id === p.id.slice(2)), subs) : p.id.startsWith('p:') ? placeSheet(p.id.slice(2)) : p.id.startsWith('o:') ? obsPinSheet(p.id.slice(2)) : pinSheet(p.id, { subs, insps, acts }),
-    onZoneTap: (z, x, y) => z.id.startsWith('p:') ? placeSheet(z.id.slice(2)) : z.id.startsWith('ta:') ? teamSheet(team.find(a => a.id === z.id.slice(3)), subs) : (z.id.startsWith('z:') ? zoneSheet(z.id.slice(2), x, y) : newObservationHere(planId, { x, y }, subList)),
+    onZoneTap: (z, x, y) => z.id.startsWith('p:') ? placeSheet(z.id.slice(2)) : z.id.startsWith('ta:') ? teamSheet(team.find(a => a.id === z.id.slice(3)), subs) : (z.id.startsWith('z:') ? (mapF.view === 'risk' ? riskSheet(z.id.slice(2), { x, y }) : zoneSheet(z.id.slice(2), x, y)) : newObservationHere(planId, { x, y }, subList)),
     // appui long sur une épingle puis glisser : on la déplace
     onPinMove: cloud.can('actions') ? async (p, x, y) => {
       const [kind, id] = p.id.split(':');
@@ -5686,7 +5761,7 @@ async function vMap(q) {
   if (mapF.sec) { const zs = secZones(); if (zs?.length) setTimeout(() => pv.fitArea(zs.flatMap(z => z.pts)), 150); }
   $('#m-filt')?.addEventListener('click', () => openSheet(`<h3>Filtres · ${esc(VIEWS.find(v => v[0] === mapF.view)?.[1] || '')}</h3>
     ${(FILT[mapF.view] || []).map(([k, l, opts]) => `<label class="f" style="margin-top:0">${esc(l)}</label><div class="map-chips mf-grp" data-g="${mapF.view}.${k}"><button type="button" data-v="" class="${!mapF.f[mapF.view + '.' + k] ? 'on' : ''}">Tous</button>${opts.map(([v, t]) => `<button type="button" data-v="${esc(v)}" class="${mapF.f[mapF.view + '.' + k] === v ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>`).join('')}
-    ${['all', 'audits', 'obs', 'inc'].includes(mapF.view) ? `<label class="f" style="margin-top:${(FILT[mapF.view] || []).length ? 14 : 0}px">Période</label><div class="seg" id="mf-per">${[[7, '7 j'], [30, '30 j'], [90, '3 mois'], [0, 'Tout']].map(([v, l]) => `<button type="button" data-v="${v}" class="${mapF.period === v ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
+    ${['all', 'risk', 'audits', 'obs', 'inc'].includes(mapF.view) ? `<label class="f" style="margin-top:${(FILT[mapF.view] || []).length ? 14 : 0}px">Période</label><div class="seg" id="mf-per">${[[7, '7 j'], [30, '30 j'], [90, '3 mois'], [0, 'Tout']].map(([v, l]) => `<button type="button" data-v="${v}" class="${mapF.period === v ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
     <label class="f">Entreprise</label><select class="in" id="mf-sub"><option value="">Toutes les entreprises</option>${active.map(x => `<option value="${x.id}" ${mapF.sub === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
     ${planList.length > 1 ? `<label class="f">Plan</label><select class="in" id="mf-plan">${planList.map(x => `<option value="${x.id}" ${x.id === planId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
     ${['all', 'audits'].includes(mapF.view) ? `<label class="perm-row" style="margin-top:14px"><span class="grow"><b>Scores PRT des zones</b><small>colore les zones auditées selon leur dernier score</small></span><input type="checkbox" class="switch" id="mf-sc" ${mapF.scores ? 'checked' : ''}></label>` : ''}
@@ -6431,7 +6506,7 @@ async function homePush() {
   if (cloud.pushNeedsInstall()) { box.innerHTML = `<div class="card push-cta"><span class="help-ic">${ic('megaphone', 20)}</span><span class="grow"><b>Recevoir les notifications</b><small>Ajoutez d’abord l’app à l’écran d’accueil : Partager → « Sur l’écran d’accueil », puis ouvrez-la depuis son icône.</small></span></div>`; return; }
   const st = await cloud.pushState().catch(() => 'unsupported');
   if (st === 'on' || st === 'unsupported') return;
-  box.innerHTML = `<div class="card push-cta"><span class="help-ic">${ic('megaphone', 20)}</span><span class="grow"><b>${st === 'denied' ? 'Notifications bloquées' : 'Activer les notifications'}</b><small>${st === 'denied' ? 'Autorisez-les : Réglages de l’iPhone → Notifications → Audit HSE.' : 'Incident à valider, permis à approuver, action assignée…'}</small></span>${st === 'denied' ? '' : '<button class="btn primary" id="hp-on">Activer</button>'}</div>`;
+  box.innerHTML = `<div class="card push-cta"><span class="help-ic">${ic('megaphone', 20)}</span><span class="grow"><b>${st === 'denied' ? 'Notifications bloquées' : 'Activer les notifications'}</b><small>${st === 'denied' ? 'Autorisez-les : Réglages de l’iPhone → Notifications → Atlas.' : 'Incident à valider, permis à approuver, action assignée…'}</small></span>${st === 'denied' ? '' : '<button class="btn primary" id="hp-on">Activer</button>'}</div>`;
   $('#hp-on')?.addEventListener('click', async () => {
     try { await cloud.pushEnable(); toast('Notifications activées sur ce téléphone'); box.innerHTML = ''; }
     catch (err) { toast('Notifications : ' + (err?.message || err), 7000); homePush(); }
@@ -6444,7 +6519,7 @@ async function pushCard() {
   const install = cloud.pushNeedsInstall();
   box.innerHTML = install ? `<p style="margin:0"><b>Installez d’abord l’app</b> sur l’écran d’accueil : bouton Partager de Safari → « Sur l’écran d’accueil ». Ouvrez-la ensuite depuis son icône pour activer les notifications.</p>`
     : st === 'unsupported' ? '<p class="muted" style="margin:0">Ce navigateur ne permet pas les notifications.</p>'
-    : st === 'denied' ? '<p style="margin:0">Notifications bloquées. Autorisez-les dans les réglages du téléphone (Notifications → Audit HSE).</p>'
+    : st === 'denied' ? '<p style="margin:0">Notifications bloquées. Autorisez-les dans les réglages du téléphone (Notifications → Atlas).</p>'
     : `<div class="push-head"><span class="push-ic ${st === 'on' ? 'on' : ''}">${ic('bell', 22)}</span><span class="grow"><b>${st === 'on' ? 'Activées sur ce téléphone' : 'Désactivées'}</b><small>${st === 'on' ? 'Vous êtes prévenu même app fermée' : 'Soyez prévenu quand on a besoin de vous'}</small></span>
       <button class="btn ${st === 'on' ? 'ghost-sm' : 'primary'}" id="push-tg">${st === 'on' ? 'Couper' : 'Activer'}</button></div>`;
   if (st === 'on') {
@@ -6559,7 +6634,7 @@ async function vSettings() {
     for (const pr of await db.all('projects')) { Object.assign(pr, patch); await db.put('projects', pr); }
     BRAND.applied = false; await loadProject(); await applyBrand();
   };
-  $('#b-name')?.addEventListener('change', async e => { await setBrand({ appName: e.target.value.trim() || 'Audit HSE' }); toast('Nom de l’app enregistré'); });
+  $('#b-name')?.addEventListener('change', async e => { await setBrand({ appName: e.target.value.trim() || 'Atlas' }); toast('Nom de l’app enregistré'); });
   $('#b-in')?.addEventListener('change', async e => {
     const f = e.target.files[0]; if (!f) return;
     const id = await db.putBlob(await compressImage(f, 512, 0.92)); await setBrand({ appLogoId: id }); toast('Logo enregistré'); render();

@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Audit HSE — Inspections chantier",
-  "short_name": "Audit HSE",
+  "name": "Atlas — Inspections chantier",
+  "short_name": "Atlas",
   "description": "Inspections HSE des sous-traitants sur chantier, hors ligne.",
   "lang": "fr",
   "start_url": "./",

@@ -432,7 +432,7 @@ export async function pushState() {
 }
 export async function pushEnable() {
   const perm = await Notification.requestPermission();
-  if (perm !== 'granted') throw new Error(perm === 'denied' ? 'autorisation refusée sur le téléphone (Réglages iPhone → Notifications → Audit HSE)' : 'autorisation non donnée');
+  if (perm !== 'granted') throw new Error(perm === 'denied' ? 'autorisation refusée sur le téléphone (Réglages iPhone → Notifications → Atlas)' : 'autorisation non donnée');
   const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('service de l’app non prêt : fermez complètement l’app et rouvrez-la')), 8000))]);
   if (!session?.user) throw new Error('reconnectez-vous puis réessayez');
   const key = Uint8Array.from(atob(VAPID_PUBLIC.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - VAPID_PUBLIC.length % 4) % 4)), ch => ch.charCodeAt(0));

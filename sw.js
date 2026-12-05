@@ -1,6 +1,6 @@
 // Service worker : tout le code de l'app est mis en cache → fonctionnement 100 % hors ligne.
 // Pour publier une mise à jour : modifier CACHE (ex. v1.0.1), puis rouvrir l'app 2 fois.
-const CACHE = 'prt-hse-v4.81.1';
+const CACHE = 'prt-hse-v4.83.0';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/v4.css',
   'js/app.min.js', 'js/config.js', 'i18n/en.json', 'i18n/nl.json',
@@ -39,8 +39,8 @@ self.addEventListener('fetch', e => {
 
 // notifications (Web Push) : affichage et ouverture de l'élément concerné
 self.addEventListener('push', e => {
-  let d = {}; try { d = e.data.json(); } catch { d = { title: 'Audit HSE', body: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Audit HSE', { body: d.body || '', tag: d.tag, data: { url: d.url }, icon: 'icons/icon-192.png', badge: 'icons/badge-96.png' }));
+  let d = {}; try { d = e.data.json(); } catch { d = { title: 'Atlas', body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Atlas', { body: d.body || '', tag: d.tag, data: { url: d.url }, icon: 'icons/icon-192.png', badge: 'icons/badge-96.png' }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
