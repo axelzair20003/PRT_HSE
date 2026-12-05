@@ -196,7 +196,7 @@ async function push() {
       }
       // permis : demandeur + approbateurs ; RAMS : auteur, approbateur, superviseur et EHS lead (qui font signer)
       if (store === 'permits') data.participants = [...new Set([owner, rec.approver, ...(rec.approvals || []).map(a => a.by), rec.refusal?.by, ...(rec.participants || [])].filter(Boolean))];
-      if (store === 'lifts') data.participants = [...new Set([owner, rec.approver, rec.approval?.by, rec.refusal?.by, ...(rec.participants || [])].filter(Boolean))];
+      if (store === 'lifts') data.participants = [...new Set([owner, rec.approver, ...(rec.approvals || []).map(a => a.by), rec.approval?.by, rec.refusal?.by, ...(rec.participants || [])].filter(Boolean))];
       if (store === 'rams') {
         data.editors = [...new Set([rec.supervisor, rec.ehsLead].filter(Boolean))];
         data.participants = [...new Set([owner, rec.approver, ...(rec.approvals || []).map(a => a.by), rec.approval?.by, rec.refusal?.by, ...data.editors, ...(rec.participants || [])].filter(Boolean))];

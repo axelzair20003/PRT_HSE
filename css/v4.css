@@ -2022,3 +2022,13 @@ a.mf-row, a.mf-row:hover { text-decoration: none; color: var(--ink); }
 /* v4.90 : palette B — marine + ambre ; le rouge est réservé aux vraies alertes */
 :root { --ill-a: #1E4E9C; --ill-b: #E89B00; }
 :root[data-theme="dark"] { --ill-a: #7FA8F0; --ill-b: #F5B731; }
+/* v4.91 : accueil téléphone — les icônes d'abord (comme sur PC), les chiffres et « À traiter » en dessous */
+@media (max-width: 1023px) {
+  main.v-home { display: flex; flex-direction: column; }
+  main.v-home > .greet-row { order: -6; }
+  main.v-home > .section-head:has(+ .reg-grid) { order: -5; display: none; }
+  main.v-home > .reg-grid { order: -4; margin-bottom: 20px; }
+  main.v-home > .reg-links { order: -3; }
+  main.v-home > .greet-row h1 { font-size: 28px; line-height: 1.15; }
+  main.v-home > .greet-row { margin-bottom: 12px; }
+}

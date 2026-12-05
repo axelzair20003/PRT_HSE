@@ -184,6 +184,10 @@ export const PERMIT_TYPES = {
 
 // chaîne d'approbation (décision d'Axel) : 4 étapes pour tous les types
 export const PERMIT_STEPS = [{ job: 'cm', l: 'Construction Manager' }, { job: 'hsem', l: 'HSE Manager' }, { job: 'client_cm', l: 'Construction Manager client' }, { job: 'client_hse', l: 'HSE Manager client' }];
+/** v4.91 : une RAMS est approuvée par le client ; un lifting plan par le lift director du projet puis par le client */
+export const CLIENT_JOBS = ['client_hse', 'client_cm'];
+export const RAMS_STEPS = [{ jobs: CLIENT_JOBS, l: 'Client', s: 'Client' }];
+export const LIFT_STEPS = [{ lift: true, l: 'Lift director', s: 'Lift director' }, { jobs: CLIENT_JOBS, l: 'Client', s: 'Client' }];
 
 // ---------- Équipement QHSE (modèle Oasis : types et sous-types, exigences d'inspection / d'étalonnage, statuts) ----------
 export const EQ_CATS = {
