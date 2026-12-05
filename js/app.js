@@ -14,8 +14,8 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.94.0';
-try { window.Sentry?.setTag?.('version', '4.94.0'); } catch { /* suivi des erreurs absent */ }
+export const APP_VERSION = '4.95.0';
+try { window.Sentry?.setTag?.('version', '4.95.0'); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -857,6 +857,98 @@ async function helpMail(kind) {
     : [`${BRAND.name} — demande d’aide`, 'Bonjour,\n\nMon problème :\n' + ctx];
   location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
+/** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
+const CHANGELOG = [
+  ['4.95', 'Décembre 2026', ['Onglet Aide : urgence, guides pas à pas, nouveautés', 'Proposer une idée ou signaler un problème, avec suivi de la réponse']],
+  ['4.94', 'Décembre 2026', ['Circuits de validation réglables par projet', 'Accès réglables pour Sous-traitants, Metrics, Pilotage et Knowledge base']],
+  ['4.93', 'Décembre 2026', ['Fonctions, hiérarchie, couleurs et noms des modules propres à chaque projet', 'Aperçu de l’app comme une autre fonction']],
+];
+const FB_ST = { new: ['Reçu', '#5B6B7F'], kept: ['Retenu', '#1E4E9C'], doing: ['En cours', '#B45309'], done: ['Livré', '#1F8A4C'], no: ['Écarté', '#6B7280'] };
+const fbChip = st => `<span class="fb-st" style="--c:${(FB_ST[st] || FB_ST.new)[1]}">${(FB_ST[st] || FB_ST.new)[0]}</span>`;
+let lastScreen = '';
+/** Guides pas à pas, montrés seulement à ceux qui ont le droit de faire l'action */
+function helpGuides() {
+  const me = DIR[cloud.uid()] || {}, can = p => !cloud.enabled || cloud.canEdit(p), off = k => modOff(k);
+  const approver = teamOn() && ['permit', 'rams', 'lift'].some(k => flowIds(k).some(id => id === me.job || (id === '@client' && CLIENT_JOBS.includes(me.job)) || (id === '@lift' && (PROJECT?.liftDirectors || []).includes(cloud.uid()))));
+  return [
+    [can('obs') && !off('observation'), 'eye', `Signaler ce que je vois (${modName('observation', 'Observation')})`, ['Sur l’accueil, touchez la tuile.', 'Choisissez le type : acte dangereux, condition dangereuse ou bonne pratique.', 'Prenez une photo et touchez la zone sur le plan.', 'Envoyez : la fiche part au HSE du chantier.']],
+    [can('permit') && !off('permit'), 'permit', 'Demander un permis de travail', ['Ouvrez Permis puis « Nouveau ».', 'Choisissez le type de permis et la RAMS approuvée qui couvre le travail.', 'Indiquez la zone, les dates et les personnes.', 'Envoyez pour approbation : vous voyez à chaque instant chez qui il se trouve.']],
+    [approver, 'check', 'Approuver ou refuser une demande', ['Les demandes qui vous attendent sont sur l’accueil, dans « À faire ».', 'Ouvrez la fiche et relisez-la.', 'Touchez Approuver, ou Refuser en écrivant la raison.', 'La personne voit tout de suite votre réponse.']],
+    [can('incident') && !off('incident'), 'siren', 'Déclarer un incident', ['Mettez d’abord les personnes en sécurité et prévenez les secours si besoin.', 'Ouvrez Incident puis « Nouveau ».', 'Décrivez ce qui s’est passé, où et quand. Une photo aide beaucoup.', 'Envoyez : le HSE valide et lance l’enquête.']],
+    [can('actions') && !off('action'), 'action', 'Traiter une action qu’on m’a donnée', ['Vos actions sont dans « À faire », les plus urgentes en premier.', 'Ouvrez l’action, corrigez sur le terrain, prenez une photo.', 'Passez-la à « Fait » : la personne qui vérifie est prévenue.']],
+    [true, 'download', 'Installer l’app sur mon téléphone', ['iPhone : ouvrez le lien dans Safari, touchez Partager puis « Sur l’écran d’accueil ».', 'Android : ouvrez le lien dans Chrome, puis « Installer l’application ».', 'L’icône apparaît comme une vraie app.']],
+    [true, 'check', 'Travailler sans réseau', ['Tout ce que vous saisissez est gardé sur le téléphone.', 'Dès que le réseau revient, l’envoi se fait tout seul.', 'Le petit compteur « en attente d’envoi » vous dit ce qui reste à partir.']],
+  ].filter(g => g[0]);
+}
+/** Formulaire « idée ou problème » : part chez les créateurs de l'app, avec la version et l'écran d'où l'on vient */
+function feedbackSheet(done) {
+  openSheet(`<h3>Aidez-nous à améliorer l’app</h3>
+    <div class="seg type-seg" id="fb-type"><button type="button" class="on" data-t="idea">Une idée<small>ce qui serait utile</small></button><button type="button" data-t="bug">Un problème<small>quelque chose ne marche pas</small></button></div>
+    <label class="f" for="fb-text">Dites-le avec vos mots</label>
+    <textarea class="in" id="fb-text" rows="4" maxlength="800" placeholder="ex. Sur la fiche permis, j’aimerais voir le nom du sous-traitant en haut."></textarea>
+    <p class="muted small" style="margin:8px 0 0">Nous joignons la version de l’app et l’écran où vous étiez, rien d’autre.</p>
+    <div style="display:grid;gap:10px;margin-top:14px"><button class="btn primary block" id="fb-ok">Envoyer</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+    let type = 'idea';
+    el.querySelector('#fb-type').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; type = b.dataset.t; el.querySelectorAll('#fb-type button').forEach(x => x.classList.toggle('on', x === b)); };
+    el.querySelector('#fb-ok').onclick = async () => {
+      const text = el.querySelector('#fb-text').value.trim();
+      if (text.length < 8) { toast('Écrivez au moins une phrase'); return; }
+      await db.put('feedback', { type, text, status: 'new', projectId: PROJECT?.id || null, owner: cloud.uid() || null, authorName: cloud.enabled ? cloud.myName() : '', at: new Date().toISOString(),
+        ctx: { v: APP_VERSION, screen: lastScreen || '/', device: matchMedia('(min-width: 1024px)').matches ? 'PC' : /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Téléphone' } });
+      close(); toast('Merci : votre message est parti chez les créateurs de l’app', 3500); done?.();
+    };
+  });
+}
+/** v4.95 : onglet Aide — urgence du chantier, guides, contact HSE, idées et problèmes, nouveautés */
+async function vHelp() {
+  view.className = 'v-help';
+  setTop({ title: 'Aide', sub: PROJECT?.name || '', back: '#/' });
+  const em = (PROJECT?.emergency || []).filter(x => x && x.n), mine = (await db.all('feedback')).filter(f => !f.deleted && (!cloud.enabled || f.owner === cloud.uid())).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+  const to = await helpTo(), guides = helpGuides();
+  view.innerHTML = `
+    <section class="card sos"><div class="sos-h">${ic('siren', 22)}<b>En cas d’urgence</b></div>
+      <div class="sos-n"><a class="sos-call main" href="tel:112"><b>112</b><span>Secours</span></a>${em.map(x => `<a class="sos-call" href="tel:${esc(String(x.n).replace(/[^+\d]/g, ''))}"><b>${esc(x.n)}</b><span>${esc(x.l || 'Chantier')}</span></a>`).join('')}</div>
+      ${PROJECT?.assembly ? `<p class="sos-p">${ic('pin', 16)} Point de rassemblement : <b>${esc(PROJECT.assembly)}</b></p>` : ''}
+      ${!em.length && !PROJECT?.assembly && cloud.isAdmin() ? `<p class="sos-p muted">Ajoutez les numéros du chantier et le point de rassemblement dans <a href="#/project/${esc(PROJECT?.id || '')}">la configuration du projet</a>.</p>` : ''}</section>
+    <div class="section-head"><span>Comment faire</span></div>
+    <div class="card guides">${guides.map(([, icon, t, steps]) => `<details><summary><span class="set-ic">${ic(icon, 18)}</span><b>${esc(t)}</b>${ic('chevron', 18)}</summary><ol>${steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>`).join('')}</div>
+    <div class="section-head"><span>Une question sur le chantier</span></div>
+    <button type="button" class="st-tool" id="h-mail"><span class="set-ic">${ic('mail', 20)}</span><span class="grow"><b>Écrire au HSE du chantier</b><small>${to ? esc(to) : 'Aucun contact HSE réglé pour ce projet'}</small></span>${ic('chevron', 18)}</button>
+    <div class="section-head"><span>Améliorer l’app</span></div>
+    <button type="button" class="st-tool" id="h-fb"><span class="set-ic">${ic('bulb', 20)}</span><span class="grow"><b>Proposer une idée ou signaler un problème</b><small>Lu par les créateurs de l’app. Vous verrez leur réponse ici.</small></span>${ic('chevron', 18)}</button>
+    ${mine.length ? `<div class="card fb-mine">${mine.slice(0, 6).map(f => `<div class="fb-row"><div class="fb-top">${fbChip(f.status)}<small>${dateFR((f.at || '').slice(0, 10))}</small></div><p>${esc(f.text)}</p>${f.reply ? `<p class="fb-reply"><b>Réponse :</b> ${esc(f.reply)}</p>` : ''}</div>`).join('')}</div>` : ''}
+    <div class="section-head"><span>Nouveautés</span><span class="muted small">Version ${APP_VERSION}</span></div>
+    <div class="card news">${CHANGELOG.map(([v, d, lines]) => `<div class="nw"><b>Version ${v}</b><small>${d}</small><ul>${lines.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div>`;
+  $('#h-mail').onclick = () => helpMail('help');
+  $('#h-fb').onclick = () => feedbackSheet(() => render());
+}
+/** v4.95 : boîte des retours (créateurs) — chaque idée ou problème reçoit un statut et une réponse que l'auteur voit dans son Aide */
+async function vFeedback(q) {
+  if (!cloud.isOwner()) return vNotFound();
+  view.className = 'v-studio';
+  setTop({ title: 'Retours et idées', sub: 'Amélioration continue', back: '#/studio' });
+  await loadDir();
+  const all = (await db.all('feedback')).filter(f => !f.deleted).sort((a, b) => (b.at || '').localeCompare(a.at || '')), cur = q?.get?.('s') || 'open';
+  const sets = { open: f => ['new', 'kept', 'doing'].includes(f.status || 'new'), done: f => f.status === 'done', no: f => f.status === 'no' };
+  const list = all.filter(sets[cur] || sets.open), n = k => all.filter(sets[k]).length;
+  view.innerHTML = `
+    <div class="st-lead"><p>Chaque remarque de l’équipe arrive ici. Donnez-lui un statut et une réponse courte : la personne la voit dans son onglet Aide. Ce qui est « Livré » part chez tout le monde à la prochaine version.</p></div>
+    <div class="seg fb-tabs" role="tablist">${[['open', 'À traiter'], ['done', 'Livré'], ['no', 'Écarté']].map(([k, l]) => `<a role="tab" class="${cur === k ? 'on' : ''}" href="#/feedback?s=${k}">${l} <small>${n(k)}</small></a>`).join('')}</div>
+    ${list.map(f => `<article class="card fb-card" data-fb="${esc(f.id)}">
+      <div class="fb-top"><span class="fb-type ${f.type === 'bug' ? 'bug' : ''}">${ic(f.type === 'bug' ? 'alert' : 'bulb', 16)} ${f.type === 'bug' ? 'Problème' : 'Idée'}</span>
+        <small>${esc([personFull(f.owner, f.authorName || 'Quelqu’un'), dateFR((f.at || '').slice(0, 10)), f.ctx?.v ? 'v' + f.ctx.v : '', f.ctx?.device, f.ctx?.screen].filter(Boolean).join(' · '))}</small></div>
+      <p class="fb-text">${esc(f.text)}</p>
+      <div class="fb-sts" role="radiogroup" aria-label="Statut">${Object.entries(FB_ST).map(([k, [l, c]]) => `<button type="button" role="radio" aria-checked="${(f.status || 'new') === k}" class="${(f.status || 'new') === k ? 'on' : ''}" data-st="${k}" style="--c:${c}">${l}</button>`).join('')}</div>
+      <label class="f" for="rp-${esc(f.id)}">Réponse à la personne</label>
+      <textarea class="in" id="rp-${esc(f.id)}" rows="2" maxlength="400" data-rp placeholder="ex. Bonne idée, ce sera dans la prochaine version.">${esc(f.reply || '')}</textarea>
+    </article>`).join('') || `<div class="card empty-state">${ic('check', 28)}<b>${cur === 'open' ? 'Aucun retour à traiter' : 'Rien ici pour le moment'}</b><span class="muted">Les idées et les problèmes signalés depuis l’onglet Aide arrivent ici.</span></div>`}`;
+  const of = el => all.find(f => f.id === el.closest('[data-fb]')?.dataset.fb);
+  view.addEventListener('click', async e => { const b = e.target.closest('[data-st]'); if (!b) return; const f = of(b); if (!f) return;
+    f.status = b.dataset.st; f.handledBy = cloud.uid() || null; f.handledAt = new Date().toISOString(); await db.put('feedback', f);
+    b.parentElement.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); toast(`Statut : ${FB_ST[f.status][0]}`); });
+  const saveReply = debounce(async el => { const f = of(el); if (!f) return; f.reply = el.value.trim(); await db.put('feedback', f); }, 600);
+  view.addEventListener('input', e => { if (e.target.matches('[data-rp]')) saveReply(e.target); });
+}
 /** Aide : contacter l'admin HSE, proposer une amélioration, barème */
 async function helpSheet() {
   const to = await helpTo();
@@ -971,8 +1063,8 @@ async function vHome() {
   const hello = new Date().getHours() >= 18 ? 'Bonsoir' : 'Bonjour';
   // v4.82 : sur PC le bandeau porte la salutation (le projet se change dans le menu de gauche)
   const pcW = matchMedia('(min-width: 1024px)').matches, today1 = today.charAt(0).toUpperCase() + today.slice(1);
-  setTop(pcW ? { title: hello + (fn ? ' ' + fn : ''), sub: [today1, PROJECT?.name].filter(Boolean).join(' · '), actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'me', aria: 'Mon compte et réglages', onClick: () => location.hash = '#/settings' }]  }
-    : { title: PROJECT?.name || BRAND.name, sub: PROJECT?.site || 'Changer de projet', onTitle: projectSheet, actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'me', aria: 'Mon compte et réglages', onClick: () => location.hash = '#/settings' }]  });
+  setTop(pcW ? { title: hello + (fn ? ' ' + fn : ''), sub: [today1, PROJECT?.name].filter(Boolean).join(' · '), actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide', onClick: () => { location.hash = '#/help'; } }, { icon: 'me', aria: 'Mon compte et réglages', onClick: () => location.hash = '#/settings' }]  }
+    : { title: PROJECT?.name || BRAND.name, sub: PROJECT?.site || 'Changer de projet', onTitle: projectSheet, actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide', onClick: () => { location.hash = '#/help'; } }, { icon: 'me', aria: 'Mon compte et réglages', onClick: () => location.hash = '#/settings' }]  });
   const nActive = subList.filter(s => !s.archived).length;
   const teamAdmin = cloud.enabled && cloud.isAdmin();
   const prof = cloud.enabled ? await db.getMeta('profiles', {}) : {};
@@ -6443,7 +6535,7 @@ async function vStudio() {
   const [projects, plans, subs] = await Promise.all([db.all('projects'), db.all('plans'), db.all('subs')]);
   await loadDir();
   const list = projects.sort((a, b) => (a.archived - b.archived) || (b.id === PROJECT?.id) - (a.id === PROJECT?.id) || a.name.localeCompare(b.name));
-  const nPeople = Object.keys(DIR).length, nComp = subs.filter(x => !x.deleted && !x.archived).length;
+  const nPeople = Object.keys(DIR).length, nComp = subs.filter(x => !x.deleted && !x.archived).length, nFb = (await db.all('feedback')).filter(f => !f.deleted && ['new', 'kept', 'doing'].includes(f.status || 'new')).length;
   const card = p => {
     const L = projLamps(p, plans), todo = L.filter(x => !x.ok), pl = plans.find(x => pid(x) === p.id && x.blobId), nMod = PROJECT_MODS.length - (p.modulesOff || []).length;
     return `<article class="st-card ${p.archived ? 'archived' : ''}" style="--c:${esc(p.color || '#0B2D5B')}">
@@ -6467,6 +6559,7 @@ async function vStudio() {
     <div class="st-tools">
       ${tool('href="#/team"', 'users', 'Personnes et droits', teamOn() ? `${nPeople} compte${nPeople > 1 ? 's' : ''} · inviter, attribuer une fonction et des projets` : 'Disponible en mode équipe')}
       ${tool('href="#/companies"', 'building', 'Annuaire des entreprises', `${nComp} entreprise${nComp > 1 ? 's' : ''} · à cocher ensuite projet par projet`)}
+      ${own ? tool('href="#/feedback"', 'bulb', 'Retours et idées', nFb ? `${nFb} à traiter · ce que l’équipe propose ou signale` : 'Ce que l’équipe propose ou signale') : ''}
       ${tool('data-tool="rules"', 'permit', 'Qui valide quoi', 'Permis, RAMS et lifting plans : les règles appliquées')}
       ${teamOn() ? tool('data-tool="viewas"', 'eye', 'Voir comme…', 'Vérifier ce que voit un conducteur, un client, un HSE') : ''}
       ${teamOn() && own ? tool('data-tool="backup"', 'download', 'Sauvegarde complète', 'Télécharger toutes les données et les photos du serveur') : ''}
@@ -6721,6 +6814,12 @@ async function vProject(id) {
       <div class="sw-row" role="radiogroup" aria-label="Couleur d’accent">${LOOK_ACCENTS.map(([c, l]) => `<button type="button" role="radio" aria-checked="${(p.look?.accent || LOOK_ACCENTS[0][0]) === c}" class="sw ${(p.look?.accent || LOOK_ACCENTS[0][0]) === c ? 'on' : ''}" data-look="accent" data-c="${c}" style="--sw:${c}" aria-label="${l}" title="${l}">${ic('check', 18)}</button>`).join('')}</div>
       <p class="muted small" style="margin:10px 0 0">En-tête, boutons et icônes prennent ces couleurs pour toute l’équipe du projet.${p.id === PROJECT?.id ? '' : ' Ouvrez ce projet pour voir le résultat.'}</p>
     </div>
+    <div class="section-head" id="sec-sos"><span>Urgence</span></div>
+    <p class="muted small" style="margin:-4px 2px 8px">Affiché en haut de l’onglet Aide de toute l’équipe, avec le 112. Un toucher lance l’appel.</p>
+    <div class="card">${[0, 1, 2].map(k => { const x = (p.emergency || [])[k] || {}; return `<div class="btns" style="margin:${k ? 10 : 0}px 0 0"><div><label class="f" style="margin-top:0">${k ? 'Autre contact' : 'Contact du chantier'}</label><input class="in" data-em="${k}:l" value="${esc(x.l || '')}" placeholder="${['Poste de garde', 'Secouriste', 'HSE de garde'][k]}" maxlength="30" autocomplete="off"></div>
+        <div><label class="f" style="margin-top:0">Numéro</label><input class="in" data-em="${k}:n" value="${esc(x.n || '')}" type="tel" inputmode="tel" placeholder="Numéro de téléphone" maxlength="20" autocomplete="off"></div></div>`; }).join('')}
+      <label class="f">Point de rassemblement</label><input class="in" data-k="assembly" value="${esc(p.assembly || '')}" placeholder="ex. Parking visiteurs, entrée nord" maxlength="80" autocomplete="off">
+    </div>
     <div class="section-head" id="sec-set"><span>Réglages du projet</span></div>
     <div class="card">
       <div class="btns" style="margin-top:0">
@@ -6744,7 +6843,7 @@ async function vProject(id) {
     drawRail = () => { const L = projLamps(p, plans), todo = L.filter(x => !x.ok).length;
       rail.innerHTML = `<div class="cfg-id" style="--c:${esc(p.color || '#0B2D5B')}"><span class="mono big">${esc(p.code && p.code.length <= 4 ? p.code.toUpperCase() : initialsOf(p.name || p.code || ''))}</span><span><b>${esc(p.name || 'Projet')}</b><small class="${todo ? '' : 'ok'}">${todo ? `${todo} réglage${todo > 1 ? 's' : ''} à faire` : 'Prêt pour l’équipe'}</small></span></div>
         <ol class="lamps">${L.map((x, k) => `<li><button type="button" class="${x.ok ? 'ok' : 'todo'}" data-go="${x.sec}" style="--i:${k}"><i>${x.ok ? ic('check', 12) : ''}</i><span><b>${x.l}</b><small>${x.hint}</small></span></button></li>`).join('')}</ol>
-        <div class="cfg-more"><button type="button" data-go="sec-roles">Fonctions</button><button type="button" data-go="sec-flow">Qui valide quoi</button><button type="button" data-go="sec-mods">Modules</button><button type="button" data-go="sec-look">Apparence</button><button type="button" data-go="sec-set">Réglages</button></div>
+        <div class="cfg-more"><button type="button" data-go="sec-roles">Fonctions</button><button type="button" data-go="sec-flow">Qui valide quoi</button><button type="button" data-go="sec-mods">Modules</button><button type="button" data-go="sec-look">Apparence</button><button type="button" data-go="sec-sos">Urgence</button><button type="button" data-go="sec-set">Réglages</button></div>
         ${p.id !== PROJECT?.id && !p.archived ? `<button type="button" class="btn block" id="cfg-open">Ouvrir ce projet</button>` : ''}`; };
     drawRail(); setTimeout(() => rail.classList.remove('first'), 900);
     rail.addEventListener('click', async e => {
@@ -6757,6 +6856,8 @@ async function vProject(id) {
   view.addEventListener('input', e => {
     const k = e.target.dataset.k;
     if (k) { p[k] = k === 'code' ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : k === 'ramsDays' ? (e.target.value ? Math.min(365, Math.max(1, parseInt(e.target.value, 10) || 90)) : null) : e.target.value; if (PROJECT?.id === p.id) PROJECT[k] = p[k]; save(); drawRail(); }
+    const em = e.target.dataset.em;
+    if (em) { const [k, f] = em.split(':'); const list = [0, 1, 2].map(n => ({ ...((p.emergency || [])[n] || {}) })); list[+k][f] = e.target.value.trim(); p.emergency = list; if (PROJECT?.id === p.id) PROJECT.emergency = list; save(); }
     const lb = e.target.dataset.lbl;
     if (lb) { p.labels = { ...(p.labels || {}), [lb]: e.target.value.trim() }; if (PROJECT?.id === p.id) PROJECT.labels = p.labels; save(); applyNavAccess(); }
     const pn = e.target.dataset.pn;
@@ -7919,6 +8020,8 @@ const routes = [
   [/^\/plans$/, vStudio, 'studio'],
   [/^\/studio$/, vStudio, 'studio'],
   [/^\/settings$/, vSettings, 'more'],
+  [/^\/help$/, vHelp, 'home'],
+  [/^\/feedback$/, vFeedback, 'studio'],
   [/^\/projects$/, vStudio, 'studio'],
   [/^\/project\/([^/]+)\/role\/([^/]+)$/, vRole, 'studio'],
   [/^\/project\/([^/]+)$/, vProject, 'studio'],
@@ -8004,6 +8107,7 @@ async function render() {
       if (seq === renderSeq && lvl === 'view') readOnlyView(fresh, args.length > 0);
       if (seq === renderSeq && fresh.querySelector('[list="hse-list"]')) fillHseList();
       if (seq === renderSeq && path !== lastPath && !matchMedia('(prefers-reduced-motion: reduce)').matches) fresh.animate?.([{ opacity: 0.35 }, { opacity: 1 }], { duration: 170, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+      if (path !== '/help') lastScreen = path.replace(/\/[0-9a-f-]{8,}.*$/i, '/…');
       lastPath = path;
     } catch (err) { console.error(err); if (seq === renderSeq) fresh.innerHTML = `<div class="empty">Erreur : ${esc(err.message)}</div>`; }
     window.scrollTo(0, 0);
