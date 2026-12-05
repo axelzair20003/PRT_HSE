@@ -1873,14 +1873,14 @@ body:has(#viewas-bar) #thumb-new { bottom: calc(var(--safe-b) + 128px); }
 @media (min-width: 1024px) {
   main.v-home > .greet-row { display: none; }
   main#view.v-home { padding-top: calc(var(--band-h) - var(--band-over)); }
-  main.v-home > .home-kpi { order: -2; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: 16px; margin: 0 0 24px; }
+  main.v-home > .home-kpi { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: 16px; margin: 0 0 24px; }
   main.v-home > .home-kpi .hk { min-height: 0; padding: 20px 22px; gap: 8px; border-radius: 16px; background: var(--surface); box-shadow: 0 1px 2px rgba(11,45,91,.08), 0 12px 32px rgba(11,45,91,.12); }
   main.v-home > .home-kpi .hk b { font-size: 44px; font-weight: 700; letter-spacing: -.03em; line-height: 1.05; color: var(--ink); }
   main.v-home > .home-kpi .hk span { font-size: 14px; font-weight: 500; color: var(--muted); }
   main.v-home > .home-kpi .hk.warn { background: var(--surface); box-shadow: 0 1px 2px rgba(11,45,91,.08), 0 12px 32px rgba(11,45,91,.12); }
   main.v-home > .home-kpi .hk.warn b { color: var(--c-red); }
   main.v-home > .home-kpi .hk:hover { transform: translateY(-2px); }
-  main.v-home > #my-items { order: -1; margin-bottom: 8px; }
+  main.v-home > #my-items { margin-bottom: 8px; }
   main.v-home > #my-items .items-title { text-align: left; font-size: 19px; font-weight: 700; letter-spacing: -.01em; margin: 0 2px 12px; }
   :root[data-theme="dark"] main.v-home > .home-kpi .hk b { color: var(--ink); }
   :root[data-theme="dark"] main.v-home > .home-kpi .hk.warn b { color: var(--danger); }
@@ -1922,3 +1922,17 @@ body:has(#viewas-bar) #thumb-new { bottom: calc(var(--safe-b) + 128px); }
 a.mf-row, a.mf-row:hover { text-decoration: none; color: var(--ink); }
 .rk-kpis b { color: color-mix(in srgb, var(--c) 78%, #000); }
 .rk-n { background: color-mix(in srgb, var(--c) 88%, #000); }
+
+/* v4.83.1 : bandeau cliquable (le contenu ne capte plus les clics dans sa marge haute) ; accueil PC : les tuiles d'abord */
+@media (min-width: 1024px) {
+  main#view { pointer-events: none; }
+  main#view > * { pointer-events: auto; }
+  main.v-home > .section-head:has(+ .reg-grid) { display: none; }
+  main.v-home > .reg-grid { margin-bottom: 28px; }
+  main.v-home > .reg-grid .reg-tile { box-shadow: 0 1px 2px rgba(11,45,91,.08), 0 10px 28px rgba(11,45,91,.12); }
+}
+@media (min-width: 1024px) {
+  main.v-home > .reg-grid { order: -3; } main.v-home > .reg-links { order: -2; margin-bottom: 32px; }
+  main.v-home > .home-kpi { margin-bottom: 32px; }
+  main.v-home > #my-items .items-title { margin-top: 8px; }
+}
