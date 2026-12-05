@@ -2149,3 +2149,20 @@ a.mf-row, a.mf-row:hover { text-decoration: none; color: var(--ink); }
 .r-lv .icon-btn { width: 44px; height: 44px; border-radius: 12px; background: var(--surface-2); color: var(--brand); border: 0; display: grid; place-items: center; }
 .r-lv .muted { flex: 1; min-width: 200px; }
 .r-acts { display: grid; gap: 10px; margin: 16px 0 8px; }
+/* v4.94 : circuits réglables + petites animations (moments rares seulement) */
+.fl-steps li { display: flex; flex-direction: column; }
+.fl-x { position: absolute; top: -8px; right: -8px; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--muted); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.fl-x::after { content: ''; position: absolute; inset: -9px; }
+.fl-add { max-width: 420px; }
+/* ouverture de l'app : les tuiles de l'accueil arrivent l'une après l'autre, une seule fois par session */
+@keyframes tile-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+.intro .reg-tile { animation: tile-in 380ms var(--ease-out) both; }
+.intro .reg-tile:nth-child(2) { animation-delay: 35ms; } .intro .reg-tile:nth-child(3) { animation-delay: 70ms; } .intro .reg-tile:nth-child(4) { animation-delay: 105ms; }
+.intro .reg-tile:nth-child(5) { animation-delay: 140ms; } .intro .reg-tile:nth-child(6) { animation-delay: 175ms; } .intro .reg-tile:nth-child(7) { animation-delay: 205ms; }
+.intro .reg-tile:nth-child(8) { animation-delay: 235ms; } .intro .reg-tile:nth-child(9) { animation-delay: 260ms; } .intro .reg-tile:nth-child(10) { animation-delay: 285ms; }
+.intro .reg-tile:nth-child(11) { animation-delay: 305ms; } .intro .reg-tile:nth-child(n+12) { animation-delay: 325ms; }
+/* une validation réussie : la coche du message apparaît avec un léger rebond */
+#toast.ok { display: flex; align-items: center; gap: 10px; }
+#toast.ok::before { content: ''; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--lamp-ok) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center / 14px no-repeat; animation: ok-pop 420ms cubic-bezier(.34, 1.4, .64, 1) both; }
+@keyframes ok-pop { from { opacity: 0; transform: scale(.6); } }
+@media (prefers-reduced-motion: reduce) { .intro .reg-tile, #toast.ok::before { animation: none; } }
