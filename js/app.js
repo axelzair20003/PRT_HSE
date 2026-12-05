@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.83.1';
+export const APP_VERSION = '4.84.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -915,7 +915,6 @@ async function vHome() {
     ${(() => { const incO = incsH.filter(i => !i.deleted && !['closed', 'cancelled', 'draft'].includes(i.stage)), grave = incO.filter(i => ['Major', 'Serious'].includes(i.severity)).length, permP = permsH.filter(p => !p.deleted && p.status === 'pending').length;
       const k = (href, n, l, warn) => `<a class="hk ${warn && n ? 'warn' : ''}" href="${href}"><b>${n}</b><span>${l}</span></a>`;
       return `<nav class="home-kpi" aria-label="Chantier en bref">${k('#/incidents', incO.length, grave ? `incident${incO.length > 1 ? 's' : ''} · ${grave} grave${grave > 1 ? 's' : ''}` : `incident${incO.length > 1 ? 's' : ''} ouvert${incO.length > 1 ? 's' : ''}`, grave)}${k('#/actions', late.length, `action${late.length > 1 ? 's' : ''} en retard`, true)}${k('#/permits', permP, 'permis à approuver', false)}${eqDue ? `<a class="hk pc-block ${eqLateN ? 'warn' : ''}" href="#/equipment"><b>${eqDue}</b><span>équipement${eqDue > 1 ? 's' : ''} à contrôler${eqLateN ? ` · ${eqLateN} en retard` : ''}</span></a>` : ''}</nav>`; })()}
-    ${pcW ? '<button type="button" class="btn primary big mod-new" id="h-new" hidden>' + ic('plus') + ' Enregistrer</button>' : ''}
     <a class="todo-banner" id="todo-banner" href="#/todo" hidden></a>
     ${notices}
     <section class="home-hero">
