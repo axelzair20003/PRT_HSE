@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.97.0';
+export const APP_VERSION = '4.98.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -38,10 +38,27 @@ const STATUS_COL = { Open: 'Ouvertes', 'In progress': 'En cours', 'To verify': '
 const DUE_BY_PRIO = { High: 1, Medium: 7, Low: 14 };
 
 let cleanups = [];
+// v4.98 : une fiche ouverte par erreur et quittée sans rien y écrire ne laisse pas de brouillon vide derrière elle.
+// On ne supprime que si rien n'a changé depuis la création, ni à l'écran ni dans la base, et seulement en revenant à une liste ou à l'accueil.
+const FRESH = new Map();
+const sigOf = d => JSON.stringify(d, (k, v) => (k === 'updatedAt' ? undefined : v));
+const markFresh = d => { FRESH.set(d.id, null); return d; };
+function ghost(store, doc) {
+  if (!FRESH.has(doc.id)) return;
+  if (FRESH.get(doc.id) === null) FRESH.set(doc.id, sigOf(doc));
+  const s0 = FRESH.get(doc.id);
+  cleanups.push(() => {
+    if (location.hash.includes(doc.id)) return; // la même fiche se redessine
+    FRESH.delete(doc.id);
+    if (/^#\/(action|obs|incident|rams|lift|permit|event|equip|chem)\//.test(location.hash)) return; // on part vers une fiche liée : on garde
+    if (sigOf(doc) !== s0) return;
+    db.get(store, doc.id).then(cur => { if (cur && !cur.deleted && sigOf(cur) === s0) return db.remove(store, doc.id); }).catch(() => {});
+  });
+}
 const onCleanup = f => cleanups.push(f);
 
 function toast(msg, ms = 2200) {
-  const t = $('#toast'); t.textContent = msg; t.classList.toggle('ok', /^(Observation enregistrée|Permis approuvé|RAMS approuvée|Lifting plan validé|Approuvée? ·|Validé ·|Projet créé|Accès appliqués)/.test(msg)); t.classList.add('show');
+  const t = $('#toast'); t.textContent = msg; t.classList.toggle('ok', /^(Observation enregistrée|Action enregistrée|Permis approuvé|RAMS approuvée|Lifting plan validé|Approuvée? ·|Validé ·|Projet créé|Accès appliqués)/.test(msg)); t.classList.add('show');
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
 }
 
@@ -835,7 +852,7 @@ async function newActionSheet() {
     (el, close) => el.addEventListener('click', async e => {
       const b = e.target.closest('[data-s]'); if (!b) return;
       close();
-      const a = await createAction(null, { subId: b.dataset.s || null });
+      const a = markFresh(await createAction(null, { subId: b.dataset.s || null }));
       location.hash = '#/action/' + a.id;
     }));
 }
@@ -859,6 +876,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['4.98', 'Décembre 2026', ['Une fiche ouverte par erreur ne laisse plus de brouillon vide', 'Action corrective : bouton « Enregistrer » sous le pouce', 'Textes plus lisibles en plein soleil (barre du bas, étiquettes)', 'L’onglet du bas s’appelle « Accueil »']],
   ['4.97', 'Décembre 2026', ['Ouverture un peu plus rapide au premier lancement', 'Observation : bouton « Terminé » toujours sous le pouce', 'Bouton d’accueil plus facile à toucher en haut de l’écran']],
   ['4.96', 'Décembre 2026', ['Un levage prévu aujourd’hui ou demain s’affiche sur l’accueil de toute l’équipe', 'Rappel le matin aux personnes concernées par le levage']],
   ['4.95', 'Décembre 2026', ['Onglet Aide : urgence, guides pas à pas, nouveautés', 'Proposer une idée ou signaler un problème, avec suivi de la réponse']],
@@ -2529,7 +2547,7 @@ function flowButtons(a) {
   if (!canWork(a)) return a.assignee ? `<p class="flow-wait">${ic('clock', 18)}<span>À traiter par <b>${esc(personFull(a.assignee))}</b></span></p>` : '';
   const check = needsCheck(a);
   return `<div class="flow-2 ${a.status === 'Open' ? '' : 'one'}">${a.status === 'Open' ? `<button class="btn" data-go="start">Commencer</button>` : ''}
-    <button class="btn primary" data-go="finish">${ic('check', 18)} ${check ? 'Terminé' : 'Clôturer'}</button></div>
+    <button class="btn ${a.observation || a.corrective ? 'primary' : ''}" data-go="finish">${ic('check', 18)} ${check ? 'Terminé' : 'Clôturer'}</button></div>
     ${check ? `<p class="muted small flow-hint">${a.verifier ? `${esc(personFull(a.verifier))} recevra l’action pour la vérifier.` : 'Pas encore de vérificateur : l’administrateur HSE la vérifiera.'}</p>` : ''}`;
 }
 const dtFR = iso => { try { return new Date(iso).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' ·'); } catch { return ''; } };
@@ -2548,6 +2566,7 @@ function historyHTML(a) {
 async function vAction(id) {
   const a = await db.get('actions', id);
   if (!a || a.deleted) return vNotFound();
+  ghost('actions', a);
   const { subs, subList, plans, planList } = await maps();
   const insp = a.inspectionId ? await db.get('inspections', a.inspectionId) : null;
   setTop({ title: 'Action corrective', sub: PRIO_FR[a.priority] ? 'Priorité ' + PRIO_FR[a.priority].toLowerCase() : '', back: true });
@@ -2601,7 +2620,8 @@ async function vAction(id) {
     <div class="section-head"><span>Historique</span></div>
     <div class="card">${historyHTML(a)}</div>
     ${roleOn(a).owner || roleOn(a).admin ? `<button class="btn danger block" id="del" style="margin-top:20px">${ic('trash')} Supprimer l’action</button>` : ''}
-    <p class="muted small" style="text-align:center">Enregistrement automatique</p>`;
+    <p class="muted small" style="text-align:center">Enregistrement automatique</p>
+    ${work && a.status === 'Open' ? `<div class="done-bar"><button class="btn primary block" id="a-done">${ic('check', 20)} Enregistrer</button></div>` : ''}`;
 
   if (!work) view.insertAdjacentHTML('afterbegin', `<div class="card muted small ro-note">${ic(canVerify(a) && a.status === 'To verify' ? 'shield' : 'check', 16)} ${canVerify(a) && a.status === 'To verify' ? 'Vous êtes vérificateur : approuvez ou refusez ci-dessous.' : roleOn(a).verifier ? `Vous vérifierez cette action quand ${esc(personFull(a.assignee || a.owner, 'la personne'))} l’aura terminée.` : 'Action d’une autre personne — consultation seule.'}</div>`);
   if (!work) { // lecture seule (droits, ou action d'une autre personne)
@@ -2682,6 +2702,11 @@ async function vAction(id) {
   const readOnly = !work;
   // après suppression : retour à la liste des actions (history.back() ne faisait rien quand l'action
   // avait été ouverte directement, l'écran restait sur l'action supprimée)
+  // v4.98 : bouton « Enregistrer » à portée de pouce (l'enregistrement reste automatique)
+  $('#a-done')?.addEventListener('click', async () => {
+    if (!(a.observation || '').trim()) { toast('Décrivez d’abord ce qui a été constaté'); window.scrollTo({ top: 0, behavior: 'smooth' }); view.querySelector('textarea')?.focus(); return; }
+    await save.flush(); toast('Action enregistrée'); location.hash = '#/actions';
+  });
   if ($('#del')) $('#del').onclick = async () => { if (await confirmBox('Supprimer cette action ?', 'Elle disparaîtra de la liste et des rapports.', 'Supprimer')) { await db.remove('actions', id); toast('Action supprimée'); location.replace('#/actions'); } };
 
   if (!(a.planId && plans[a.planId])) await bindPlace('ac', a, planList?.[0] || null, { edit: work, color: '#2E7D32', label: 'A', onChange: fl => fl ? save.flush() : save() });
@@ -2775,7 +2800,7 @@ async function createObservation({ planId = null, pin = null, zone = '', themeRe
     owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, date: todayISO(), type: null, themeRef, subId, planId, pin, zone,
     description: '', immediate: '', photos: [], scores: {}, rate: false, inspectors: cloud.enabled ? cloud.myName() : (await getSettings()).inspector || '',
   });
-  location.hash = '#/obs/' + o.id;
+  markFresh(o); location.hash = '#/obs/' + o.id;
 }
 function obsCard(o, subs) {
   const T = OBS_TYPES[o.type], th = o.themeRef && THEMES.find(t => t.ref === o.themeRef);
@@ -2810,6 +2835,7 @@ async function vObservations() {
 async function vObs(id) {
   const o = await db.get('observations', id);
   if (!o || o.deleted) return vNotFound();
+  ghost('observations', o);
   const { subs, subList, plans, planList } = await maps();
   const theme = o.themeRef ? THEMES.find(t => t.ref === o.themeRef) : null;
   setTop({ title: 'Observation', sub: theme ? themeLabel(o.themeRef) : 'Observation générale', back: true });
@@ -2977,7 +3003,7 @@ async function newIncident(at = {}) {
     hotWork: null, witnesses: null, firstReporter: '', qhse, manager: null, info: [], subId: at.subId || null, zone: at.zone || '', planId: at.planId || null, pin: at.pin || null,
     photos: [], injury: {}, investigation: {}, witnessList: [], team: [], involved: [], reporterName: cloud.enabled ? cloud.myName() : (await getSettings()).inspector || '',
   });
-  location.hash = '#/incident/' + i.id;
+  markFresh(i); location.hash = '#/incident/' + i.id;
 }
 /** Choisir plusieurs personnes (QHSE responsables, équipe d'enquête, pour info…) */
 async function peopleSheet({ title, hint = '', current = [], onDone }) {
@@ -3013,6 +3039,7 @@ const incTab = { id: null, tab: 'decl' };
 async function vIncident(id) {
   const i = await db.get('incidents', id);
   if (!i || i.deleted) return vNotFound();
+  ghost('incidents', i);
   i.ref ||= 'INC-' + String(i.id).replace(/[^a-z0-9]/gi, '').slice(-6).toUpperCase();
   await loadDir();
   const { subs, subList, plans, planList } = await maps();
@@ -3636,7 +3663,7 @@ async function newRams() {
     description: '', link: '', folderLink: '', startDate: start, validUntil: until, preparedBy: cloud.enabled ? cloud.myName() : '', supervisor: null, ehsLead: null, contractorEhs: '',
     chemicals: '', hra: [], permits: [], areas: '', equipment: '', ppe: [], training: '', risks: [], signatures: [], photos: [], createdDate: start, packageLead: '', projectLeadPhone: '', ehsLeadPhone: '',
   });
-  location.hash = '#/rams/' + r.id;
+  markFresh(r); location.hash = '#/rams/' + r.id;
 }
 const ramsTab = { id: null, tab: 'sum' };
 const areaList = r => String(r.areas || '').split(/\s*[,;]\s*/).filter(Boolean);
@@ -3648,6 +3675,7 @@ async function vRams(id) {
   let ramsPV = null;
   const r = fixStep(await db.get('rams', id));
   if (!r || r.deleted) return vNotFound();
+  ghost('rams', r);
   await loadDir();
   const { subs, subList, plans, planList } = await maps();
   const ramsPlan = plans[r.planId] || planList[0];
@@ -7794,7 +7822,7 @@ async function newLift() {
   const l = await db.put('lifts', { ref: '', rev: 'R0', title: '', owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, status: 'draft', approver: null,
     subId: null, company: '', startDate: todayISO(), endDate: todayISO(7), link: '', crane: { type: 'mobile', model: '', supplier: '', serial: '', inspection: '' },
     maxLoad: null, radius: null, capacity: null, windMax: null, supName: '', supPhone: '', opName: '', interference: '', planId: null, pin: null, reach: null, notes: '' });
-  location.hash = '#/lift/' + l.id;
+  markFresh(l); location.hash = '#/lift/' + l.id;
 }
 async function vLiftList() {
   setTop({ title: 'Lifting plans', sub: PROJECT?.name || '' });
@@ -7825,6 +7853,7 @@ let MAP_PV = null; // visionneuse du plan général (taille de l'image pour les 
 async function vLift(id) {
   const l = await db.get('lifts', id);
   if (!l || l.deleted) return vNotFound();
+  ghost('lifts', l);
   l.crane ||= {};
   await loadDir();
   const { subs, subList, plans, planList } = await maps();

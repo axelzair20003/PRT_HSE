@@ -2239,3 +2239,7 @@ a.mf-row, a.mf-row:hover { text-decoration: none; color: var(--ink); }
 @media (min-width: 1024px) { .done-bar { display: flex; justify-content: flex-end; } .done-bar .btn { width: auto; min-width: 220px; } }
 /* v4.97 : pastille d'envoi, zone de toucher agrandie sans changer son dessin */
 #net-bar { min-height: 36px; } #net-bar::after { content: ''; position: absolute; inset: -6px -4px; }
+/* v4.98 : lisibilité en plein soleil (contraste d'au moins 4,5:1) */
+#tabbar a { color: #556072; }
+.obs-tag { color: color-mix(in srgb, var(--oc) 80%, #000); }
+:root[data-theme="dark"] .tb-date.late { color: #FF8A80; }
