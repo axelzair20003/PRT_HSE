@@ -30,6 +30,8 @@ try { VIEW = JSON.parse(localStorage.getItem('viewAs') || 'null'); } catch { VIE
 export const viewAs = () => (VIEW && realAdmin() ? VIEW : null);
 export function setViewAs(v) { VIEW = v || null; try { v ? localStorage.setItem('viewAs', JSON.stringify(v)) : localStorage.removeItem('viewAs'); } catch { /* stockage indisponible */ } }
 export const isAdmin = () => !viewAs() && realAdmin();
+/** v4.92 : créateur de l'app (au-dessus des admins de chantier). Tant que le serveur n'a pas la colonne, les admins comptent comme créateurs. */
+export const isOwner = () => !viewAs() && realAdmin() && (!enabled || profile?.owner !== false);
 export const myName = () => profile?.name || profile?.email || '';
 export const myEmail = () => profile?.email || '';
 
@@ -308,7 +310,7 @@ export async function team() {
   const [p, i] = await Promise.all([sb.from('profiles').select('*').order('name'), sb.from('invites').select('*').order('created_at')]);
   if (p.error) throw friendly(p.error);
   if (i.error) throw friendly(i.error);
-  await db.setMeta('profiles', Object.fromEntries(p.data.map(x => [x.id, { name: x.name, email: x.email, role: x.role, active: x.active, audit: !!x.perms?.audit, job: x.job || '', company: x.company || '', manager: x.manager || null }])));
+  await db.setMeta('profiles', Object.fromEntries(p.data.map(x => [x.id, { name: x.name, email: x.email, role: x.role, owner: x.owner === true, active: x.active, audit: !!x.perms?.audit, job: x.job || '', company: x.company || '', manager: x.manager || null }])));
   return { profiles: p.data, invites: i.data };
 }
 export async function invite(email, name, role = 'inspector', perms = null, projects = null, job = '', company = '', manager = null) {
@@ -324,8 +326,9 @@ export async function inviteCode(email) {
   return data?.code || '';
 }
 /** Modifier les accès d'un membre (rôle, droits, projets autorisés) */
-export async function setAccess(id, { role, perms, projects, job, company, manager }) {
+export async function setAccess(id, { role, perms, projects, job, company, manager, owner }) {
   const patch = {};
+  if (owner !== undefined) patch.owner = !!owner;
   if (manager !== undefined) patch.manager = manager || null;
   if (job !== undefined) patch.job = job || null;
   if (company !== undefined) patch.company = (company || '').trim() || null;

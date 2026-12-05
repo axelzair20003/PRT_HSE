@@ -14,8 +14,8 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, RAMS_STEPS, LIFT_STEPS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.91.0';
-try { window.Sentry?.setTag?.('version', '4.91.0'); } catch { /* suivi des erreurs absent */ }
+export const APP_VERSION = '4.92.0';
+try { window.Sentry?.setTag?.('version', '4.92.0'); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -697,7 +697,8 @@ const ROUTE_MOD = [[/^\/(audits|insp\/)/, 'inspection'], [/^\/(observations|obs\
 function applyNavAccess() {
   document.querySelectorAll('#tabbar a[data-tab]').forEach(a => {
     const t = a.dataset.tab, m = TAB_MOD[t], perm = TAB_PERM[t];
-    a.hidden = (m && modOff(m)) || (perm && cloud.enabled && cloud.level(perm) === 'false');
+    if (t === 'studio' && a.lastChild?.nodeType === 3) a.lastChild.textContent = cloud.isOwner() ? 'Espace créateur' : 'Configuration';
+    a.hidden = t === 'studio' ? !cloud.isAdmin() : (m && modOff(m)) || (perm && cloud.enabled && cloud.level(perm) === 'false');
   });
   document.querySelectorAll('#tabbar .side-g').forEach(g => {
     let n = g.nextElementSibling, any = false;
@@ -988,7 +989,7 @@ async function vHome() {
     const plan = (await maps()).planList[0];
     const hero = view.querySelector('.home-hero');
     if (plan?.blobId && hero) hero.style.setProperty('--hero-img', `url("${await db.blobURL(plan.blobId)}")`);
-    $('#hero-logo').src = BRAND.logo;
+    { const hl = $('#hero-logo'); if (hl) hl.src = BRAND.logo; }
   })();
   bindRegisterGrid(); setTodoBadge();
   $('#h-new')?.addEventListener('click', () => { const g = view.querySelector('.reg-grid'); g?.scrollIntoView({ behavior: 'smooth', block: 'center' }); g?.querySelector('button, a')?.focus({ preventScroll: true }); });
@@ -2795,7 +2796,7 @@ const sevChip = s => s && SEV[s] ? `<span class="sev-chip" style="--sc:${SEV[s].
 const CH_ST_FR = { 'SDS to be reviewed': 'FDS à vérifier', 'Under HSE Assessment': 'Évaluation HSE en cours', Validated: 'Validé', 'Rejected For Use': 'Refusé' }, chStFR = x => CH_ST_FR[chStage(x)] || chStage(x);
 const CH_PPE = ['Gants de protection', 'Lunettes de protection', 'Écran facial', 'Masque respiratoire', 'Vêtements de protection', 'Chaussures de sécurité'], CH_DANGER = { faible: '#2E7D32', moyen: '#C98A00', 'élevé': '#C62828' };
 const blobB64 = b => new Promise((ok, ko) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = ko; fr.readAsDataURL(b); });
-const aiReady = () => { if (!cloud.enabled) { toast('L’IA fonctionne en mode équipe (connexion nécessaire).', 5000); return false; } if (!navigator.onLine) { toast('Pas de réseau : l’IA a besoin d’une connexion.', 5000); return false; } return true; };
+const aiReady = () => { if (PROJECT?.aiOff) { toast('L’assistant IA est désactivé sur ce projet.', 4500); return false; } if (!cloud.enabled) { toast('L’IA fonctionne en mode équipe (connexion nécessaire).', 5000); return false; } if (!navigator.onLine) { toast('Pas de réseau : l’IA a besoin d’une connexion.', 5000); return false; } return true; };
 const aiWait = (t, d) => openSheet(`<h3>${t}</h3><p class="muted">${d}</p><div class="ai-wait"><i></i></div>`);
 async function aiCall(task, payload) { try { return await cloud.ai(task, payload); } catch (err) { return { ok: false, error: err?.name === 'AbortError' ? 'busy' : 'service' }; } }
 const AI_ERR = { not_configured: 'L’IA n’est pas encore activée : la clé du service d’IA doit être ajoutée dans Supabase.', not_site: 'La photo ne montre pas une situation de chantier.', not_lift: 'Ce document ne ressemble pas à un lifting plan.', image: 'Photo refusée : réessayez avec une autre photo.', quota: 'Limite du jour atteinte pour l’IA. Réessayez demain.', not_sds: 'Ce document ne ressemble pas à une fiche de données de sécurité.', file: 'Fichier refusé : il faut un PDF de moins de 8 Mo.', busy: 'Le service d’IA est occupé. Réessayez dans une minute.', auth: 'Reconnectez-vous puis réessayez.' };
@@ -3486,7 +3487,7 @@ async function vPermits() {
 }
 // ---------- RAMS (Method Statement + Risk Assessment) : registre, risques Kinney, approbation, signatures ----------
 async function newRams() {
-  const start = todayISO(), until = new Date(Date.now() + 90 * 864e5).toLocaleDateString('sv-SE');
+  const start = todayISO(), until = new Date(Date.now() + ramsDays() * 864e5).toLocaleDateString('sv-SE');
   const r = await db.put('rams', {
     ref: '', name: '', owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, status: 'draft', step: 0, approver: null, approvals: [], docType: RAMS_DOC_TYPES[0], subId: null, company: '',
     description: '', link: '', folderLink: '', startDate: start, validUntil: until, preparedBy: cloud.enabled ? cloud.myName() : '', supervisor: null, ehsLead: null, contractorEhs: '',
@@ -3525,7 +3526,7 @@ async function vRams(id) {
     <div class="muted small">${esc([r.ref ? 'N° ' + r.ref : '', comp, r.areas].filter(Boolean).join(' · '))}</div>
     ${permitStepper(r, RAMS_STEPS)}
     ${r.status === 'refused' ? `<div class="flow-refused">${ic('x', 18)}<span><b>Refusée par ${esc(personFull(r.refusal?.by))} · ${esc((RAMS_STEPS[r.refusal?.step ?? 0] || RAMS_STEPS[0]).l)}</b><small>${esc(r.refusal?.note || '')}</small></span></div>` : ''}
-    ${st === 'expired' ? `<div class="flow-refused">${ic('clock', 18)}<span><b>RAMS expirée</b><small>Renouvellement tous les 90 jours : faites approuver une nouvelle version.</small></span></div>` : ''}
+    ${st === 'expired' ? `<div class="flow-refused">${ic('clock', 18)}<span><b>RAMS expirée</b><small>Renouvellement tous les ${ramsDays()} jours : faites approuver une nouvelle version.</small></span></div>` : ''}
     <div class="flow-btns">${r.status === 'draft' ? (owner || admin ? `<button class="btn primary block" data-rgo="submit">${ic('check', 18)} Envoyer pour approbation</button>` : '')
       : r.status === 'refused' ? (owner ? `<button class="btn primary block" data-rgo="redo">${ic('edit', 18)} Refaire une demande</button>` : '')
       : myTurn ? `<div class="flow-2"><button class="btn danger" data-rgo="refuse">${ic('x', 18)} Refuser</button><button class="btn primary" data-rgo="approve">${ic('check', 18)} Approuver</button></div>`
@@ -3653,7 +3654,7 @@ async function ramsGo(r, op) {
   }
   if (op === 'renew' || op === 'redo') {
     const { id, status, step, approver, approvals, approval, refusal, signatures, submittedAt, createdAt, updatedAt, participants, editors, ...rest } = r;
-    const n = await db.put('rams', { ...rest, status: 'draft', step: 0, approver: null, approvals: [], signatures: [], ...(op === 'renew' ? { startDate: todayISO(), validUntil: new Date(Date.now() + 90 * 864e5).toLocaleDateString('sv-SE'), previous: r.id } : { redoOf: r.id }), owner: cloud.uid() });
+    const n = await db.put('rams', { ...rest, status: 'draft', step: 0, approver: null, approvals: [], signatures: [], ...(op === 'renew' ? { startDate: todayISO(), validUntil: new Date(Date.now() + ramsDays() * 864e5).toLocaleDateString('sv-SE'), previous: r.id } : { redoOf: r.id }), owner: cloud.uid() });
     toast(op === 'redo' ? 'Nouvelle demande créée à partir de la RAMS refusée' : 'Nouvelle version à faire approuver'); location.hash = '#/rams/' + n.id;
   }
 }
@@ -6323,6 +6324,114 @@ async function importPlanFile(f, projectId) {
   return plan;
 }
 
+/** v4.92 : validité d'une RAMS, réglable par projet (90 jours par défaut) */
+const ramsDays = () => Math.min(365, Math.max(7, +PROJECT?.ramsDays || 90));
+/** Personnes rattachées à un projet (les admins et les comptes « tous les projets » y sont d'office) */
+const projPeople = p => Object.entries(DIR).map(([id, x]) => ({ id, ...x })).filter(x => x.role === 'admin' || !Array.isArray(x.projects) || !x.projects.length || x.projects.includes(p.id)).sort((a, b) => natural(a.name || '', b.name || ''));
+/** Feux verts d'un projet : ce qu'il faut régler avant de l'ouvrir à l'équipe */
+function projLamps(p, plans) {
+  const mine = plans.filter(x => pid(x) === p.id), ppl = teamOn() ? projPeople(p) : [], has = (...jobs) => ppl.some(x => jobs.includes(x.job));
+  const L = [
+    ['id', 'Identité', !!(p.name && p.code && p.site), 'Nom, code et site', 'sec-id'],
+    ['plan', 'Plan', mine.length > 0, 'Au moins un plan du chantier', 'sec-plans'],
+    ['zones', 'Zones', mine.some(x => (x.zones || []).length), 'Zones tracées sur le plan', 'sec-plans'],
+    ['comp', 'Entreprises', (p.companyIds || []).length > 0, 'Entreprises qui travaillent ici', 'sec-comp'],
+    ['contact', 'Contact HSE', !!p.helpEmail, 'Qui reçoit les demandes d’aide', 'sec-id'],
+  ];
+  if (teamOn()) {
+    L.push(['team', 'Équipe', has('cm') && has('hsem'), 'Construction Manager et HSE Manager', 'sec-team']);
+    const permitsOn = !(p.modulesOff || []).includes('permit');
+    L.push(['client', 'Client', permitsOn ? has('client_cm') && has('client_hse') : has('client_cm', 'client_hse'), permitsOn ? 'Construction Manager et HSE Manager du client' : 'Un compte client pour approuver', 'sec-team']);
+    if (!(p.modulesOff || []).includes('lifts')) L.push(['lift', 'Lift director', (p.liftDirectors || []).length > 0, 'Valide les lifting plans', 'sec-flow']);
+  }
+  return L.map(([k, l, ok, hint, sec]) => ({ k, l, ok, hint, sec }));
+}
+/** Les trois circuits d'approbation, avec les personnes du projet qui tiennent chaque fonction */
+function flowsHTML(p) {
+  const ppl = teamOn() ? projPeople(p) : [], names = f => ppl.filter(f).map(x => (x.name || '').split(' ')[0]).filter(Boolean);
+  const byJob = (...jobs) => names(x => jobs.includes(x.job)), step = (l, who) => `<li class="${!teamOn() || who.length ? 'ok' : 'todo'}"><span>${esc(l)}</span>${teamOn() ? `<small>${who.length ? esc(who.slice(0, 3).join(', ') + (who.length > 3 ? ` +${who.length - 3}` : '')) : 'À désigner'}</small>` : ''}</li>`;
+  const row = (icon, t, d, steps) => `<div class="fl"><div class="fl-h"><span class="set-ic">${ic(icon, 20)}</span><span><b>${t}</b><small>${d}</small></span></div><ol class="fl-steps">${steps.join('')}</ol></div>`;
+  return `<div class="card flows">
+    ${row('permit', 'Permis de travail', 'Quatre signatures, dans cet ordre', PERMIT_STEPS.map(S => step(S.l, byJob(S.job))))}
+    ${row('rams', 'RAMS', `Approuvée par le client · valable ${Math.min(365, Math.max(7, +p.ramsDays || 90))} jours`, [step('Client', byJob('client_hse', 'client_cm'))])}
+    ${row('crane', 'Lifting plan', 'Le lift director, puis le client', [step('Lift director', names(x => (p.liftDirectors || []).includes(x.id))), step('Client', byJob('client_cm', 'client_hse'))])}
+  </div>`;
+}
+/** v4.92 : espace créateur — tous les projets, leurs feux verts, et les outils pour tout régler (admins) */
+async function vStudio() {
+  if (!cloud.isAdmin()) return vNotFound();
+  view.className = 'v-studio';
+  const own = cloud.isOwner();
+  setTop({ title: own ? 'Espace créateur' : 'Configuration des chantiers', sub: 'Projets, équipes et règles', back: '#/settings' });
+  const [projects, plans, subs] = await Promise.all([db.all('projects'), db.all('plans'), db.all('subs')]);
+  await loadDir();
+  const list = projects.sort((a, b) => (a.archived - b.archived) || (b.id === PROJECT?.id) - (a.id === PROJECT?.id) || a.name.localeCompare(b.name));
+  const nPeople = Object.keys(DIR).length, nComp = subs.filter(x => !x.deleted && !x.archived).length;
+  const card = p => {
+    const L = projLamps(p, plans), todo = L.filter(x => !x.ok), pl = plans.find(x => pid(x) === p.id && x.blobId), nMod = PROJECT_MODS.length - (p.modulesOff || []).length;
+    return `<article class="st-card ${p.archived ? 'archived' : ''}" style="--c:${esc(p.color || '#0B2D5B')}">
+      <a class="st-plan" href="#/project/${p.id}" aria-label="Configurer ${esc(p.name)}">${pl ? `<img alt="" data-img="${pl.blobId}">` : `<span>${ic('map', 26)}<small>Pas encore de plan</small></span>`}</a>
+      <div class="st-body">
+        <div class="st-top"><span class="mono">${esc(p.code && p.code.length <= 4 ? p.code.toUpperCase() : initialsOf(p.name || p.code || ''))}</span>
+          <span class="grow"><b>${esc(p.name)}</b><small>${esc([p.site, p.client].filter(Boolean).join(' · ') || 'Site à préciser')}</small></span>
+          ${p.archived ? '<span class="chip role insp">Archivé</span>' : p.id === PROJECT?.id ? '<span class="chip role">Ouvert</span>' : ''}</div>
+        <div class="st-bar" role="img" aria-label="${L.length - todo.length} réglages faits sur ${L.length}">${L.map((x, k) => `<i class="${x.ok ? 'ok' : ''}" style="--i:${k}" title="${esc(x.l)}"></i>`).join('')}</div>
+        <p class="st-state ${todo.length ? '' : 'ok'}">${todo.length ? `<b>${todo.length} réglage${todo.length > 1 ? 's' : ''} à faire</b> ${esc(todo.map(x => x.l).join(', '))}` : `${ic('check', 16)} <b>Prêt pour l’équipe</b>`}</p>
+        <p class="st-facts">${(p.companyIds || []).length} entreprise${(p.companyIds || []).length > 1 ? 's' : ''} · ${nMod} module${nMod > 1 ? 's' : ''} sur ${PROJECT_MODS.length}${teamOn() ? ` · ${projPeople(p).length} personne${projPeople(p).length > 1 ? 's' : ''}` : ''}</p>
+        <div class="st-acts"><a class="btn primary" href="#/project/${p.id}">Configurer</a>${p.archived || p.id === PROJECT?.id ? '' : `<button type="button" class="btn" data-open="${esc(p.id)}">Ouvrir ce projet</button>`}</div>
+      </div></article>`;
+  };
+  const tool = (attr, icon, t, d) => `<${attr.startsWith('href') ? 'a' : 'button type="button"'} class="st-tool" ${attr}><span class="set-ic">${ic(icon, 20)}</span><span class="grow"><b>${t}</b><small>${d}</small></span>${ic('chevron', 18)}</${attr.startsWith('href') ? 'a' : 'button'}>`;
+  view.innerHTML = `
+    <div class="st-lead"><p>${own ? 'Ici, vous préparez chaque chantier avant de l’ouvrir à l’équipe : son plan, ses entreprises, ses modules, et qui valide quoi.' : 'Vous réglez ici vos chantiers : plan, entreprises, équipe et modules. Créer ou archiver un projet est réservé aux créateurs de l’app.'}</p>
+      ${own ? `<a class="btn primary" href="#/project/new">${ic('plus', 18)} Nouveau projet</a>` : ''}</div>
+    <div class="st-grid">${list.map(card).join('') || '<div class="card empty-state"><b>Aucun projet pour le moment</b><span class="muted">Créez le premier chantier pour commencer.</span></div>'}</div>
+    <div class="section-head"><span>Outils</span></div>
+    <div class="st-tools">
+      ${tool('href="#/team"', 'users', 'Personnes et droits', teamOn() ? `${nPeople} compte${nPeople > 1 ? 's' : ''} · inviter, attribuer une fonction et des projets` : 'Disponible en mode équipe')}
+      ${tool('href="#/companies"', 'building', 'Annuaire des entreprises', `${nComp} entreprise${nComp > 1 ? 's' : ''} · à cocher ensuite projet par projet`)}
+      ${tool('data-tool="rules"', 'permit', 'Qui valide quoi', 'Permis, RAMS et lifting plans : les règles appliquées')}
+      ${teamOn() ? tool('data-tool="viewas"', 'eye', 'Voir comme…', 'Vérifier ce que voit un conducteur, un client, un HSE') : ''}
+      ${teamOn() && own ? tool('data-tool="backup"', 'download', 'Sauvegarde complète', 'Télécharger toutes les données et les photos du serveur') : ''}
+      ${tool('href="#/settings"', 'gear', 'Réglages de l’app', 'Nom, logo, langue, notifications')}
+    </div>
+    ${teamOn() ? `<div class="section-head"><span>Créateurs et admins</span></div>
+    <p class="muted small" style="margin:-4px 2px 10px">Un créateur gère toute l’app : projets, admins, sauvegardes. Un admin de chantier gère l’équipe et les réglages des chantiers, sans pouvoir créer ni archiver un projet.</p>
+    <div class="card st-lv" id="st-lv"><p class="muted small" style="margin:0">Chargement…</p></div>` : ''}`;
+  // v4.92 : qui est créateur, qui est admin de chantier (seul un créateur peut nommer ou retirer)
+  const drawLevels = async () => {
+    const box = $('#st-lv'); if (!box) return;
+    let profs; try { profs = (await cloud.team()).profiles; } catch { box.innerHTML = '<p class="muted small" style="margin:0">Liste disponible avec une connexion internet.</p>'; return; }
+    if (!document.body.contains(box)) return;
+    const adm = profs.filter(x => x.role === 'admin' && x.active).sort((a, b) => (b.owner === true) - (a.owner === true) || natural(a.name || a.email, b.name || b.email));
+    box.innerHTML = adm.map(x => `<div class="lv-row"><span class="p-av">${initialsOf(x.name || x.email)}</span>
+        <span class="grow"><b>${esc(x.name || x.email)}${x.id === cloud.uid() ? ' <span class="muted">(moi)</span>' : ''}</b><small>${x.owner !== false ? 'Créateur' : 'Admin de chantier'}</small></span>
+        ${own && x.id !== cloud.uid() ? (x.owner !== false ? `<button type="button" class="btn small-btn" data-lv="unown" data-id="${esc(x.id)}">Retirer créateur</button>`
+          : `<button type="button" class="btn small-btn" data-lv="own" data-id="${esc(x.id)}">Nommer créateur</button><button type="button" class="btn small-btn" data-lv="unadmin" data-id="${esc(x.id)}">Retirer admin</button>`) : ''}</div>`).join('')
+      + (own ? `<button type="button" class="btn block" data-lv="add" style="margin-top:10px">${ic('plus', 18)} Nommer un admin de chantier</button>` : '');
+    box.onclick = async e => {
+      const b = e.target.closest('[data-lv]'); if (!b) return;
+      const op = b.dataset.lv, id = b.dataset.id, who = profs.find(x => x.id === id), nm = who ? (who.name || who.email) : '';
+      const run = async patch => { try { await cloud.setAccess(patch.id, patch.v); await cloud.refreshDirectory().catch(() => {}); toast('Enregistré'); drawLevels(); } catch (err) { toast(/not allowed|créateur/i.test(err.message) ? 'Réservé aux créateurs de l’app' : 'Impossible : ' + err.message, 4500); } };
+      if (op === 'add') return personSheet({ title: 'Nommer un admin de chantier', hint: 'Cette personne verra tout et gérera l’équipe. Elle ne pourra pas créer ni archiver un projet.', only: x => x.role !== 'admin',
+        onPick: async pid => { if (pid && await confirmBox(`Nommer ${personFull(pid)} admin de chantier ?`, 'Cette personne aura accès à toutes les fiches de l’app.', 'Nommer admin', 'primary')) run({ id: pid, v: { role: 'admin' } }); } });
+      if (op === 'own' && await confirmBox(`Nommer ${nm} créateur ?`, 'Un créateur peut tout faire, y compris retirer les autres créateurs.', 'Nommer créateur', 'primary')) return run({ id, v: { owner: true } });
+      if (op === 'unown' && await confirmBox(`Retirer ${nm} des créateurs ?`, 'Cette personne restera admin de chantier.', 'Retirer')) return run({ id, v: { owner: false } });
+      if (op === 'unadmin' && await confirmBox(`Retirer les droits d’admin de ${nm} ?`, 'Elle redevient un utilisateur normal : pensez à lui donner une fonction dans Personnes et droits.', 'Retirer')) return run({ id, v: { role: 'inspector' } });
+    };
+  };
+  if (teamOn() && navigator.onLine) drawLevels();
+  view.querySelectorAll('[data-img]').forEach(async im => { const u = await db.blobURL(im.dataset.img); if (u) im.src = u; });
+  view.addEventListener('click', async e => {
+    const o = e.target.closest('[data-open]');
+    if (o) { await switchProject(o.dataset.open); toast('Projet ouvert'); location.hash = '#/'; return; }
+    const t = e.target.closest('[data-tool]')?.dataset.tool;
+    if (t === 'viewas') return viewAsSheet();
+    if (t === 'backup') return serverBackupNow();
+    if (t === 'rules') return openSheet(`<h3>Qui valide quoi</h3><p class="muted small" style="margin-top:0">Ces règles sont contrôlées par le serveur : personne ne peut sauter une étape.</p>${flowsHTML(PROJECT || {})}<button class="btn block" data-close style="margin-top:12px">Fermer</button>`);
+  });
+}
+
 async function vProjects() {
   if (!cloud.isAdmin()) return vNotFound();
   setTop({ title: 'Projets', sub: 'Chantiers et plans', back: '#/settings', actions: [{ icon: 'plus', aria: 'Nouveau projet', onClick: () => location.hash = '#/project/new' }] });
@@ -6460,16 +6569,19 @@ async function vZones(id) {
 async function vProject(id) {
   if (!cloud.isAdmin()) return vNotFound();
   const isNew = id === 'new';
+  if (isNew && !cloud.isOwner()) return vNotFound();
+  const others = isNew ? (await db.all('projects')).filter(x => !x.archived).sort((a, b) => a.name.localeCompare(b.name)) : [];
   const p = isNew ? { name: '', code: '', site: '', color: PALETTE[(await db.all('projects')).length % PALETTE.length], companyIds: [], archived: false } : await db.get('projects', id);
   if (!p) return vNotFound();
-  setTop({ title: isNew ? 'Nouveau projet' : p.name, sub: isNew ? '' : 'Paramètres du projet', back: '#/projects' });
+  setTop({ title: isNew ? 'Nouveau projet' : p.name, sub: isNew ? 'Donnez-lui un nom : vous réglerez le reste juste après' : 'Configuration du projet', back: '#/studio' });
+  view.className = 'v-cfg';
   const { allSubs } = await maps();
   const plans = isNew ? [] : (await db.all('plans')).filter(x => pid(x) === p.id);
   const save = debounce(() => !isNew && db.put('projects', p), 300);
   onCleanup(() => save.flush());
   const types = { entreprise: allSubs.filter(s => (s.type || 'entreprise') === 'entreprise'), sub: allSubs.filter(s => s.type === 'sub') };
   view.innerHTML = `
-    <div class="card">
+    <div class="card" id="sec-id">
       <label class="f" style="margin-top:0">Nom du projet *</label><input class="in" data-k="name" value="${esc(p.name)}" placeholder="ex. SAM 3">
       <div class="btns" style="margin-bottom:0">
         <div><label class="f">Code (références)</label><input class="in" data-k="code" value="${esc(p.code)}" placeholder="SAM3" style="text-transform:uppercase"></div>
@@ -6482,42 +6594,82 @@ async function vProject(id) {
         <div class="row" style="gap:6px"><label class="btn grow small-btn">${p[k] ? 'Changer' : 'Ajouter'}<input type="file" accept="image/*" class="hidden-input" data-lin="${k}"></label>${p[k] ? `<button class="btn danger small-btn" data-ldel="${k}" aria-label="Retirer">${ic('x', 18)}</button>` : ''}</div></div>`).join('')}</div>
       <p class="muted small" style="margin:6px 0 0">Utilisez les fichiers officiels (PNG ou JPG, fond blanc) fournis par votre société.</p>
     </div>
-    ${isNew ? `<button class="btn primary big" id="create">Créer le projet</button>` : `
-    <div class="section-head"><span>Plans</span><span class="muted small">${plans.length}</span></div>
+    ${isNew ? `${others.length ? `<div class="card"><label class="f" style="margin-top:0">Reprendre les réglages d’un autre projet</label>
+      <select class="in" id="tpl"><option value="">Non, partir de zéro</option>${others.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>
+      <p class="muted small" style="margin:8px 0 0">Modules, entreprises, lift director, logos, contact HSE et durée des RAMS sont copiés. Le plan et les fiches ne le sont pas.</p></div>` : ''}
+    <button class="btn primary big" id="create">Créer le projet</button>` : `
+    <div class="section-head" id="sec-plans"><span>Plans et zones</span><span class="muted small">${plans.length}</span></div>
     ${plans.map(x => `<div class="card row plan-row" data-plan="${x.id}"><img class="plan-thumb" alt="Aperçu du plan" data-img="${x.blobId}">
       <input class="in grow" data-pn="${x.id}" value="${esc(x.name)}"><a class="btn small-btn" href="#/plan/${x.id}/zones">${ic('map', 18)} Zones${(x.zones || []).length ? ` (${x.zones.length})` : ''}</a>
       <label class="btn small-btn" title="Nouvelle image du même plan (épingles et zones conservées)" aria-label="Mettre à jour l’image">${ic('upload', 18)}<input type="file" accept="image/*,application/pdf,.pdf" class="hidden-input" data-prep="${x.id}"></label>
       <button class="btn danger small-btn" data-pdel="${x.id}" aria-label="Supprimer">${ic('trash', 18)}</button></div>`).join('')}
     ${plans.length ? '<p class="muted small" style="margin:-2px 2px 8px">' + ic('upload', 14) + ' = nouvelle image du même plan : audits, épingles et zones restent en place.</p>' : ''}
     <label class="btn block">${ic('upload')} Ajouter un plan (image, PDF ou plan avec zones)<input type="file" accept="image/*,application/pdf,.pdf,.json,application/json" class="hidden-input" id="p-in"></label>
-    <div class="section-head"><span>Entreprises du projet</span><span class="muted small" id="ncomp">${(p.companyIds || []).length} sélectionnée(s)</span></div>
+    <div class="section-head" id="sec-comp"><span>Entreprises du projet</span><span class="muted small" id="ncomp">${(p.companyIds || []).length} sélectionnée(s)</span></div>
     <p class="muted small" style="margin:-4px 2px 8px">Cochez les entreprises qui travaillent sur ce projet. <a href="#/companies">Gérer l’annuaire</a></p>
     ${[['entreprise', COMPANY_TYPES.entreprise.plural], ['sub', COMPANY_TYPES.sub.plural]].map(([t, label]) => types[t].length ? `
       <div class="muted small" style="margin:10px 2px 6px;font-weight:700">${label}</div>
       <div class="check-grid">${types[t].map(s => `<label class="check-item" style="--c:${esc(s.color)}"><input type="checkbox" data-comp="${s.id}" ${(p.companyIds || []).includes(s.id) ? 'checked' : ''}><span class="mono">${esc(abbr(s.name))}</span><b>${esc(s.name)}</b></label>`).join('')}</div>` : '').join('')}
+    ${teamOn() ? (() => { const ppl = projPeople(p), FUNCS = [['hsem', 'HSE Manager', 1], ['cm', 'Construction Manager', 1], ['pm', 'Project Manager'], ['hse', 'HSE'], ['site', 'Conducteurs'], ['client_cm', 'Construction Manager client', 1], ['client_hse', 'HSE Manager client', 1], ['sub', 'Sous-traitants']];
+      return `<div class="section-head" id="sec-team"><span>Équipe du projet</span><span class="muted small">${ppl.length} personne${ppl.length > 1 ? 's' : ''}</span></div>
+      <div class="card team-fn">${FUNCS.map(([j, l, need]) => { const who = ppl.filter(x => x.job === j); return `<div class="tf ${who.length ? '' : need ? 'todo' : 'none'}"><span>${l}</span><b>${who.length ? esc(who.map(x => x.name).join(', ')) : need ? 'À désigner' : '—'}</b></div>`; }).join('')}</div>
+      <a class="btn block" href="#/team">${ic('users', 18)} Inviter et gérer les personnes</a>`; })() : ''}
+    <div class="section-head" id="sec-flow"><span>Qui valide quoi</span></div>
+    ${flowsHTML(p)}
     ${teamOn() ? `<div class="section-head"><span>Lift director du projet</span><span class="muted small">${(p.liftDirectors || []).length || 'aucun'}</span></div>
     <p class="muted small" style="margin:-4px 2px 8px">Il valide chaque lifting plan avant le client. Sans lift director, seul un administrateur peut valider.</p>
     <div class="card" id="ld-box">${(p.liftDirectors || []).map(id => `<div class="row" style="gap:10px;padding:6px 0"><span class="p-av">${initialsOf(personFull(id, '?'))}</span><b class="grow">${esc(personFull(id, 'Personne inconnue'))}</b><button class="btn small-btn" data-ldx="${esc(id)}" aria-label="Retirer">${ic('x', 16)}</button></div>`).join('') || '<p class="muted small" style="margin:0">Personne pour le moment.</p>'}
       <button class="btn block" id="ld-add" style="margin-top:8px">${ic('plus', 18)} Ajouter un lift director</button></div>` : ''}
-    <div class="section-head"><span>Modules du projet</span><span class="muted small" id="nmods">${PROJECT_MODS.length - (p.modulesOff || []).length} / ${PROJECT_MODS.length} actifs</span></div>
+    <div class="section-head" id="sec-mods"><span>Modules du projet</span><span class="muted small" id="nmods">${PROJECT_MODS.length - (p.modulesOff || []).length} / ${PROJECT_MODS.length} actifs</span></div>
     <p class="muted small" style="margin:-4px 2px 8px">Décochez ce dont ce chantier n’a pas besoin : le module disparaît pour tout le monde sur ce projet (menu, accueil, plan). Les données déjà saisies sont conservées.</p>
     <div class="check-grid" data-srch="1">${PROJECT_MODS.map(([k, l]) => `<label class="check-item"><input type="checkbox" data-pmod="${k}" ${(p.modulesOff || []).includes(k) ? '' : 'checked'}><span>${esc(l)}</span></label>`).join('')}</div>
-    <button class="btn block" id="parch" style="margin-top:20px">${p.archived ? 'Réactiver le projet' : 'Archiver le projet'}</button>
+    <div class="section-head" id="sec-set"><span>Réglages du projet</span></div>
+    <div class="card">
+      <div class="btns" style="margin-top:0">
+        <div><label class="f" style="margin-top:0">Client (maître d’ouvrage)</label><input class="in" data-k="client" value="${esc(p.client || '')}" placeholder="Nom du client" autocomplete="off"></div>
+        <div><label class="f" style="margin-top:0">Validité d’une RAMS (jours)</label><input class="in" data-k="ramsDays" type="number" inputmode="numeric" min="7" max="365" value="${esc(p.ramsDays || '')}" placeholder="90"></div>
+      </div>
+      <div class="btns" style="margin-bottom:12px">
+        <div><label class="f">Début du chantier</label><input class="in" data-k="startDate" type="date" value="${esc(p.startDate || '')}"></div>
+        <div><label class="f">Fin prévue</label><input class="in" data-k="endDate" type="date" value="${esc(p.endDate || '')}"></div>
+      </div>
+      <label class="check-item cfg-flag"><input type="checkbox" data-pflag="aiOff" ${p.aiOff ? '' : 'checked'}><span><b>Assistant IA sur ce projet</b><small>Photo → observation, lecture des FDS et des lifting plans. Un humain valide toujours.</small></span></label>
+    </div>
+    ${cloud.isOwner() ? `<button class="btn block" id="parch" style="margin-top:20px">${p.archived ? 'Réactiver le projet' : 'Archiver le projet'}</button>` : ''}
     <p class="muted small" style="text-align:center">Enregistrement automatique</p>`}`;
+  // v4.92 : colonne des feux verts (à gauche sur PC, en bandeau sur téléphone) — un toucher mène au réglage à faire
+  let drawRail = () => {};
+  if (!isNew) {
+    const main = document.createElement('div'); main.className = 'cfg-main'; main.append(...view.childNodes);
+    const rail = document.createElement('aside'); rail.className = 'cfg-rail first';
+    const wrap = document.createElement('div'); wrap.className = 'cfg'; wrap.append(rail, main); view.append(wrap);
+    drawRail = () => { const L = projLamps(p, plans), todo = L.filter(x => !x.ok).length;
+      rail.innerHTML = `<div class="cfg-id" style="--c:${esc(p.color || '#0B2D5B')}"><span class="mono big">${esc(p.code && p.code.length <= 4 ? p.code.toUpperCase() : initialsOf(p.name || p.code || ''))}</span><span><b>${esc(p.name || 'Projet')}</b><small class="${todo ? '' : 'ok'}">${todo ? `${todo} réglage${todo > 1 ? 's' : ''} à faire` : 'Prêt pour l’équipe'}</small></span></div>
+        <ol class="lamps">${L.map((x, k) => `<li><button type="button" class="${x.ok ? 'ok' : 'todo'}" data-go="${x.sec}" style="--i:${k}"><i>${x.ok ? ic('check', 12) : ''}</i><span><b>${x.l}</b><small>${x.hint}</small></span></button></li>`).join('')}</ol>
+        <div class="cfg-more"><button type="button" data-go="sec-flow">Qui valide quoi</button><button type="button" data-go="sec-mods">Modules</button><button type="button" data-go="sec-set">Réglages</button></div>
+        ${p.id !== PROJECT?.id && !p.archived ? `<button type="button" class="btn block" id="cfg-open">Ouvrir ce projet</button>` : ''}`; };
+    drawRail(); setTimeout(() => rail.classList.remove('first'), 900);
+    rail.addEventListener('click', async e => {
+      if (e.target.closest('#cfg-open')) { save.flush(); await switchProject(p.id); toast('Projet ouvert'); location.hash = '#/'; return; }
+      const g = e.target.closest('[data-go]'); if (g) document.getElementById(g.dataset.go)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    });
+  }
   for (const k of ['logoId', 'logo2Id']) if (p[k]) { const im = view.querySelector(`[data-lbox="${k}"] img`); if (im) { const u = await db.blobURL(p[k]); if (u) im.src = u; } }
   view.querySelectorAll('[data-img]').forEach(async im => { { const u = await db.blobURL(im.dataset.img); if (u) im.src = u; } });
   view.addEventListener('input', e => {
     const k = e.target.dataset.k;
-    if (k) { p[k] = k === 'code' ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : e.target.value; if (PROJECT?.id === p.id) PROJECT[k] = p[k]; save(); }
+    if (k) { p[k] = k === 'code' ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : k === 'ramsDays' ? (e.target.value ? Math.min(365, Math.max(1, parseInt(e.target.value, 10) || 90)) : null) : e.target.value; if (PROJECT?.id === p.id) PROJECT[k] = p[k]; save(); drawRail(); }
     const pn = e.target.dataset.pn;
     if (pn) { const pl = plans.find(x => x.id === pn); pl.name = e.target.value; db.put('plans', pl); }
   });
   view.addEventListener('change', e => {
+    const pf = e.target.dataset.pflag;
+    if (pf) { p[pf] = !e.target.checked; if (PROJECT?.id === p.id) PROJECT[pf] = p[pf]; save.flush(); toast(p[pf] ? 'Assistant IA désactivé sur ce projet' : 'Assistant IA activé sur ce projet'); return; }
     const pm = e.target.dataset.pmod;
     if (pm) { const off = new Set(p.modulesOff || []); e.target.checked ? off.delete(pm) : off.add(pm); p.modulesOff = [...off]; $('#nmods').textContent = `${PROJECT_MODS.length - off.size} / ${PROJECT_MODS.length} actifs`; save.flush(); if (PROJECT?.id === p.id) PROJECT.modulesOff = p.modulesOff; applyNavAccess(); return; }
     const c = e.target.dataset.comp; if (!c) return;
     p.companyIds = e.target.checked ? [...new Set([...(p.companyIds || []), c])] : (p.companyIds || []).filter(x => x !== c);
-    $('#ncomp').textContent = p.companyIds.length + ' sélectionnée(s)'; save.flush();
+    $('#ncomp').textContent = p.companyIds.length + ' sélectionnée(s)'; save.flush(); drawRail();
   });
   view.querySelectorAll('[data-lin]').forEach(inp => inp.onchange = async e => {
     const f = e.target.files[0]; if (!f) return; const k = inp.dataset.lin;
@@ -6533,6 +6685,9 @@ async function vProject(id) {
     $('#create').onclick = async () => {
       if (!p.name.trim()) return toast('Indiquez le nom du projet');
       p.code ||= p.name.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+      const tpl = others.find(x => x.id === $('#tpl')?.value);
+      if (tpl) for (const k of ['modulesOff', 'companyIds', 'liftDirectors', 'ramsDays', 'aiOff', 'helpEmail', 'client']) if (tpl[k] !== undefined && tpl[k] !== null) p[k] = Array.isArray(tpl[k]) ? [...tpl[k]] : tpl[k];
+      if (tpl) for (const k of ['logoId', 'logo2Id']) p[k] ||= tpl[k] || null;
       const created = await db.put('projects', p);
       toast('Projet créé'); location.replace('#/project/' + created.id);
     };
@@ -6552,7 +6707,7 @@ async function vProject(id) {
       render();
     }
   });
-  $('#parch').onclick = async () => {
+  if ($('#parch')) $('#parch').onclick = async () => {
     if (!p.archived && p.id === PROJECT?.id && (await allowedProjects()).length < 2) return toast('Créez d’abord un autre projet');
     p.archived = !p.archived; save.flush(); toast(p.archived ? 'Projet archivé' : 'Projet réactivé');
     if (p.archived && p.id === PROJECT?.id) { await db.setMeta('project', null); await loadProject(); }
@@ -6677,7 +6832,7 @@ async function vSettings() {
     <div class="section-head"><span>Administration</span></div>
     <div class="menu-list set-list">
 
-      <a href="#/projects">${ic('map')}<span class="grow"><b>Projets et plans</b><small>${esc(PROJECT?.name || '')} · changer, créer, archiver</small></span>${ic('chevron')}</a>
+      <a href="#/studio">${ic('shield')}<span class="grow"><b>${cloud.isOwner() ? 'Espace créateur' : 'Configuration des chantiers'}</b><small>Projets, équipes, modules et règles de validation</small></span>${ic('chevron')}</a>
       <a href="#/companies">${ic('building')}<span class="grow"><b>Annuaire des entreprises</b><small>Sous-traitants et prestataires</small></span>${ic('chevron')}</a>
       ${cloud.enabled ? `<a href="#/team">${ic('list')}<span class="grow"><b>Équipe et accès</b><small>Invitations, droits, projets autorisés</small></span>${ic('chevron')}</a>` : ''}
       <a href="#" id="set-viewas">${ic('eye')}<span class="grow"><b>Voir l’app comme…</b><small>Conducteur, magasinier, HSE, sous-traitant : aperçu de leur écran</small></span>${ic('chevron')}</a>
@@ -6772,7 +6927,7 @@ const PERM_HINTS = {
   teamActions: 'Sur l’entreprise qu’il audite : les actions encore ouvertes relevées par les autres',
 };
 const permSummary = p => {
-  if (p.role === 'admin') return 'Administrateur · accès complet';
+  if (p.role === 'admin') return p.owner ? 'Créateur · gère toute l’app' : 'Admin de chantier · accès complet';
   const parts = ACC_MODS.map(m => { const v = accLv(p.perms, m.k); return v === 'false' ? '' : `${m.l.split(' ')[0]} ${v === 'view' ? '(voir)' : v === 'all' ? '(tout)' : ''}`.trim(); }).filter(Boolean);
   return parts.length ? parts.join(' · ') : 'Aucun module';
 };
@@ -6897,7 +7052,7 @@ function accessForm(state, projects) {
     <label class="f">Rôle</label>
     <div class="seg type-seg" id="a-role">
       <button type="button" data-role="inspector" class="${state.role !== 'admin' ? 'on' : ''}">Utilisateur<small>droits selon sa fonction</small></button>
-      <button type="button" data-role="admin" class="${state.role === 'admin' ? 'on' : ''}">Administrateur<small>voit tout, gère l’équipe</small></button></div>
+      ${cloud.isOwner() ? `<button type="button" data-role="admin" class="${state.role === 'admin' ? 'on' : ''}">Admin de chantier<small>voit tout, gère l’équipe</small></button>` : ''}</div>
     <div id="a-hse" ${state.role === 'admin' ? 'hidden' : ''}>
       ${accessMatrix(state)}
       <label class="f">Projets autorisés</label>
@@ -6933,7 +7088,7 @@ async function vTeam() {
       const last = mine.sort((a, b) => b.date.localeCompare(a.date))[0];
       return `<a class="card link member-card ${p.active ? '' : 'off'}" href="#/member/${p.id}">
         <span class="avatar ${p.role === 'admin' ? 'admin' : ''}">${initials(p.name || p.email)}</span>
-        <span class="grow"><b>${esc(p.name || p.email)}</b>${p.role === 'admin' ? ' <span class="chip role">Admin</span>' : ''}${p.active ? '' : ' <span class="chip role danger-chip">Bloqué</span>'}
+        <span class="grow"><b>${esc(p.name || p.email)}</b>${p.role === 'admin' ? ` <span class="chip role">${p.owner ? 'Créateur' : 'Admin'}</span>` : ''}${p.active ? '' : ' <span class="chip role danger-chip">Bloqué</span>'}
           ${p.job || p.company ? `<span class="small ellip member-job">${esc(jobLabel(p))}</span>` : ''}
           <span class="muted small ellip">${esc(permSummary(p))}</span>
           <span class="member-meta">${mine.length} audit${mine.length > 1 ? 's' : ''}${last ? ' · dernier ' + dateFR(last.date) : ''} · ${esc(projSummary(p.projects, projects))}</span></span>
@@ -7032,7 +7187,7 @@ async function vMember(id) {
         <span class="grow"><b>${p.manager ? esc(personFull(p.manager)) : '<span class="muted">Aucun</span>'}</b><small>${p.manager ? esc(jobLabel(DIR[p.manager])) : 'Il pourra vérifier ce que fait cette personne'}</small></span><span class="who-edit">${p.manager ? 'Changer' : 'Choisir'}</span></button></div>
       <p class="muted small" style="margin:8px 2px 0">Peuvent vérifier ou approuver le travail de ${esc((p.name || p.email).split(' ')[0])} : son N+1 et les fonctions plus hautes. <a href="#/levels">Hiérarchie d’approbation</a></p>
     </div>
-    ${p.id === cloud.uid() ? '<div class="card small">C’est votre compte : vos droits d’administrateur ne peuvent pas être modifiés ici.</div>' : `
+    ${p.id === cloud.uid() ? '<div class="card small">C’est votre compte : vos droits d’administrateur ne peuvent pas être modifiés ici.</div>' : p.role === 'admin' && !cloud.isOwner() ? '<div class="card small">Ce compte est administrateur : seul un créateur de l’app peut le modifier.</div>' : `
     <div class="card">${(state._tpl = (await db.getMeta('roleTemplates')) || [], accessForm(state, projects))}</div>
     <p class="muted small" style="text-align:center;margin:8px 0 4px">${ic('check', 14)} Enregistré automatiquement · effet à la prochaine ouverture de l’app</p>
     <div class="section-head"><span>Accès au compte</span></div>
@@ -7641,10 +7796,11 @@ const routes = [
   [/^\/subs$/, vSubs, 'subs'],
   [/^\/sub\/([^/]+)$/, vSub, 'subs'],
   [/^\/sub\/([^/]+)\/edit$/, vSubEdit, 'subs'],
-  [/^\/plans$/, vProjects, 'home'],
+  [/^\/plans$/, vStudio, 'studio'],
+  [/^\/studio$/, vStudio, 'studio'],
   [/^\/settings$/, vSettings, 'more'],
-  [/^\/projects$/, vProjects, 'more'],
-  [/^\/project\/([^/]+)$/, vProject, 'home'],
+  [/^\/projects$/, vStudio, 'studio'],
+  [/^\/project\/([^/]+)$/, vProject, 'studio'],
   [/^\/plan\/([^/]+)\/zones$/, vZones, 'home'],
   [/^\/companies$/, vCompanies, 'more'],
   [/^\/team$/, vTeam, 'more'],
@@ -7703,7 +7859,7 @@ async function render() {
   cleanups.forEach(f => { try { f(); } catch { /* ignore */ } }); cleanups = [];
   document.querySelectorAll('.sheet-bg, .kghost, .pviewer, .annot').forEach(s => s.remove());
   if (PROJECT) await loadProject(); // projet actif relu à chaque écran (entreprises cochées, nom, plans…)
-  await applyBrand(); drawSideFoot(); viewAsBar(); await loadDir(); applyNavAccess();
+  await applyBrand(); drawSideFoot(); viewAsBar(); await loadDir(); applyNavAccess(); document.body.classList.toggle('no-ai', !!PROJECT?.aiOff);
   // nouveau nœud pour supprimer les écouteurs de l'écran précédent
   const fresh = view.cloneNode(false); view.replaceWith(fresh); view = fresh;
   fresh.className = ''; // chaque écran repart d'une mise en page neutre (sinon le mode « plan » restait actif)
