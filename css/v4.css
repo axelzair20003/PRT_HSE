@@ -1996,3 +1996,5 @@ a.mf-row, a.mf-row:hover { text-decoration: none; color: var(--ink); }
 .ai-obs { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0 12px; }
 .ai-obs .obs-tag { color: #fff; background: var(--oc); padding: 4px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
 :root[data-theme="dark"] .ai-btn, :root[data-theme="dark"] .ai-btn .ic { color: #B9A8FF; }
+/* v4.87.1 : le bouton jaune du bandeau n'existe que sur PC (sur téléphone il apparaissait en gris en haut à droite) */
+@media (max-width: 1023px) { #band-new, #band-new.on { display: none !important; } }

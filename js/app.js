@@ -14,7 +14,8 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.87.0';
+export const APP_VERSION = '4.88.0';
+try { window.Sentry?.setTag?.('version', '4.88.0'); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -178,6 +179,18 @@ async function backupNow() {
   await db.setMeta('lastBackup', new Date().toISOString());
   readySheet(new File([JSON.stringify(json)], `PRT-HSE-sauvegarde-${todayISO()}.json`, { type: 'application/json' }));
 }
+/** v4.88 : sauvegarde complète du serveur (admin) — fichier à garder hors de Supabase */
+async function serverBackupNow() {
+  if (!navigator.onLine) return toast('Pas de réseau : la sauvegarde du serveur a besoin d’une connexion.', 5000);
+  const close = openSheet(`<h3>Sauvegarde du serveur…</h3><p class="muted" id="sb-p">Lecture des fiches…</p><div class="ai-wait"><i></i></div>`);
+  try {
+    const out = await cloud.serverBackup((i, n) => { const p = document.getElementById('sb-p'); if (p) p.textContent = `Photos : ${i} / ${n}`; });
+    close();
+    await db.setMeta('lastServerBackup', out.exportedAt);
+    readySheet(new File([JSON.stringify(out)], `Atlas-sauvegarde-serveur-${todayISO()}.json`, { type: 'application/json' }));
+    toast(`${out.counts.docs} fiches, ${out.counts.files} photos${out.counts.missing ? ` · ${out.counts.missing} photo(s) introuvable(s)` : ''}`, 6000);
+  } catch (e) { close(); toast('Sauvegarde impossible : ' + (e?.message || 'erreur'), 6000); }
+}
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
@@ -193,6 +206,13 @@ async function homeNotices(nAudits) {
   if (rej.length) out.push(`<div class="card notice warn" data-notice="rejected"><span class="notice-ic">${ic('alert', 20)}</span>
     <span class="grow"><b>${rej.length} élément${rej.length > 1 ? 's' : ''} non envoyé${rej.length > 1 ? 's' : ''} : prévenez l’admin HSE</b><span class="muted small">Vos droits ont changé (projet, actions…). Ils restent sur ce téléphone : prévenez l’administrateur HSE.</span></span>
     <button class="notice-x" data-rej aria-label="Masquer">${ic('x', 18)}</button></div>`);
+  if (cloud.enabled && cloud.isAdmin() && matchMedia('(min-width: 1024px)').matches && !(snooze.srvbackup > now)) {
+    const last = await db.getMeta('lastServerBackup');
+    const days = last ? Math.floor((now - new Date(last)) / 864e5) : null;
+    if (days === null || days >= 7) out.push(`<div class="card notice warn" data-notice="srvbackup"><span class="notice-ic">${ic('download', 20)}</span>
+      <span class="grow"><b>${days === null ? 'Aucune sauvegarde du serveur' : `Dernière sauvegarde du serveur il y a ${days} jours`}</b><span class="muted small">Téléchargez la sauvegarde et rangez-la sur OneDrive ou SharePoint (une fois par semaine).</span></span>
+      <button class="btn primary small-btn" data-bksrv>Sauvegarder</button><button class="notice-x" data-snooze="srvbackup" aria-label="Plus tard">${ic('x', 18)}</button></div>`);
+  }
   if (!cloud.enabled && nAudits) {
     const last = await db.getMeta('lastBackup');
     const days = last ? Math.floor((now - new Date(last)) / 864e5) : null;
@@ -209,6 +229,7 @@ function bindNotices() {
   });
   view.querySelector('[data-rej]')?.addEventListener('click', async e => { await cloud.clearRejected(); e.target.closest('.notice')?.remove(); });
   view.querySelector('[data-bk]')?.addEventListener('click', async e => { await backupNow(); e.target.closest('.notice')?.remove(); });
+  view.querySelector('[data-bksrv]')?.addEventListener('click', async e => { await serverBackupNow(); if (await db.getMeta('lastServerBackup')) e.target.closest('.notice')?.remove(); });
   view.querySelector('[data-inst]')?.addEventListener('click', async () => { if (!installEvt) return; installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r?.outcome === 'accepted') view.querySelector('[data-notice=install]')?.remove(); });
 }
 async function getSettings() { return await db.getMeta('settings', { inspector: '', site: SEED_SITE, theme: 'auto' }); }
@@ -6629,7 +6650,8 @@ async function vSettings() {
     </div>
     <div class="section-head"><span>Données et sauvegarde</span></div>
     <div class="menu-list set-list">
-      <button type="button" id="bk">${ic('download')}<span class="grow"><b>Sauvegarde complète</b><small>Fichier JSON de toutes vos données</small></span>${ic('chevron')}</button>
+      ${cloud.enabled && cloud.isAdmin() ? `<button type="button" id="bk-srv">${ic('download')}<span class="grow"><b>Sauvegarde complète du serveur</b><small>Toutes les fiches, les comptes et les photos · à ranger sur OneDrive ou SharePoint, une fois par semaine</small></span>${ic('chevron')}</button>` : ''}
+      <button type="button" id="bk">${ic('download')}<span class="grow"><b>${cloud.enabled ? 'Sauvegarde de cet appareil' : 'Sauvegarde complète'}</b><small>Fichier JSON des données de cet appareil</small></span>${ic('chevron')}</button>
       ${cloud.enabled ? '' : `<label>${ic('upload')}<span class="grow"><b>Restaurer une sauvegarde</b><small>Remplace les données de cet appareil</small></span>${ic('chevron')}<input type="file" accept="application/json,.json" class="hidden-input" id="rs"></label>`}
     </div>
     ${cloud.enabled ? `<div class="section-head"><span>Mon compte</span></div>
@@ -6680,6 +6702,7 @@ async function vSettings() {
   });
   $('#b-reset')?.addEventListener('click', async () => { await setBrand({ appLogoId: null }); toast('Logo d’origine'); render(); });
   $('#bk').onclick = backupNow;
+  $('#bk-srv')?.addEventListener('click', serverBackupNow);
   if ($('#rs')) $('#rs').onchange = e => restoreFile(e.target.files[0]);
   $('#guide')?.addEventListener('click', guideSheet);
 }

@@ -491,6 +491,30 @@ export async function rsvp(id, answer) {
 }
 
 /** v4.81 : IA — passe par la fonction serveur « ai » (la clé du service d'IA reste côté serveur). Délai long : la lecture d'un PDF prend 10 à 40 s. */
+/** v4.88 : sauvegarde complète du SERVEUR (admin, sur PC) : toutes les fiches, les comptes (sans mot de passe) et les photos.
+ *  Fichier à ranger hors de Supabase (OneDrive / SharePoint de l'entreprise). Restauration possible par l'admin technique. */
+export async function serverBackup(onProgress = () => {}) {
+  if (!enabled || !sb || !session || !realAdmin()) throw new Error('Réservé à l’administrateur connecté');
+  const docs = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from('docs').select('*').order('id').range(from, from + 999);
+    if (error) throw error;
+    docs.push(...data); if (data.length < 1000) break;
+  }
+  const { data: profiles, error: pe } = await sb.from('profiles').select('id,email,name,role,active,perms,projects,job,company,manager,created_at');
+  if (pe) throw pe;
+  const seen = new Set(), list = Object.values(await db.getMeta('blobPaths', {})).filter(p => p?.path && !seen.has(p.bucket + p.path) && seen.add(p.bucket + p.path));
+  const files = [], missing = [];
+  const b64 = blob => new Promise((ok, ko) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = ko; fr.readAsDataURL(blob); });
+  for (let i = 0; i < list.length; i++) {
+    onProgress(i + 1, list.length);
+    const p = list[i], { data, error } = await sb.storage.from(p.bucket).download(p.path);
+    if (error || !data) { missing.push(p.bucket + '/' + p.path); continue; }
+    files.push({ bucket: p.bucket, path: p.path, type: data.type || 'image/jpeg', data: await b64(data) });
+  }
+  return { app: 'Atlas-serveur', format: 1, exportedAt: new Date().toISOString(), counts: { docs: docs.length, profiles: profiles.length, files: files.length, missing: missing.length }, docs, profiles, files, missing };
+}
+
 export async function ai(task, payload = {}) {
   if (!enabled || !sb || !session) throw new Error('offline');
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 90000);

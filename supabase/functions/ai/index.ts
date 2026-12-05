@@ -1,13 +1,15 @@
 // Atlas — fonction « ai » : l'app envoie une demande, la fonction vérifie la personne puis interroge le service d'IA.
-// Les clés (MISTRAL_API_KEY ou ANTHROPIC_API_KEY) sont des secrets Supabase : jamais dans l'app.
-// Fournisseur : AI_PROVIDER (mistral | anthropic), sinon Mistral si sa clé existe, sinon Claude.
+// Les clés (ANTHROPIC_API_KEY, GEMINI_API_KEY ou MISTRAL_API_KEY) sont des secrets Supabase : jamais dans l'app.
+// Fournisseur : AI_PROVIDER (anthropic | gemini | mistral), sinon le premier dont la clé existe, dans cet ordre.
 // Tâches : « sds » (FDS en PDF → fiche produit), « obs » (photo → observation), « lift » (lifting plan en PDF → fiche levage).
 // Les fichiers ne sont pas conservés : ils servent à la lecture puis sont oubliés.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-const AKEY = Deno.env.get('ANTHROPIC_API_KEY') || '', MKEY = Deno.env.get('MISTRAL_API_KEY') || '';
-const PROVIDER = (Deno.env.get('AI_PROVIDER') || (MKEY ? 'mistral' : AKEY ? 'anthropic' : '')).toLowerCase();
+const AKEY = Deno.env.get('ANTHROPIC_API_KEY') || '', GKEY = Deno.env.get('GEMINI_API_KEY') || '', MKEY = Deno.env.get('MISTRAL_API_KEY') || '';
+const PROVIDER = (Deno.env.get('AI_PROVIDER') || (AKEY ? 'anthropic' : GKEY ? 'gemini' : MKEY ? 'mistral' : '')).toLowerCase();
+const G_MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-flash-latest';
+const G_FAST = Deno.env.get('GEMINI_MODEL_FAST') || 'gemini-flash-lite-latest'; // photos : réponse rapide
 const A_MODEL = Deno.env.get('AI_MODEL') || 'claude-sonnet-5-5';
 const M_MODEL = Deno.env.get('MISTRAL_MODEL') || 'mistral-small-latest';
 const MAX_PER_DAY = Number(Deno.env.get('AI_MAX_PER_DAY') || 30);
@@ -94,6 +96,21 @@ async function anthropic(t: typeof TASKS[string], block: any) {
   const out = await r.json();
   return (out.content || []).find((c: any) => c.type === 'tool_use')?.input || null;
 }
+/** Gemini (Google) : image ou PDF envoyés tels quels, réponse en JSON */
+async function gemini(t: typeof TASKS[string], mime: string, data: string, model = G_MODEL): Promise<any> {
+  const system = `${t.system}\nRéponds uniquement avec un objet JSON valide qui respecte ce schéma JSON :\n${JSON.stringify(t.schema)}`;
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: 'POST', headers: { 'x-goog-api-key': GKEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime, data } }, { text: t.ask }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 8192 } }),
+  });
+  if (!r.ok) { const txt = (await r.text()).slice(0, 300); console.error('gemini', model, r.status, txt);
+    if (r.status === 404 && model !== G_MODEL) return gemini(t, mime, data, G_MODEL); // modèle rapide indisponible : modèle normal
+    throw new AiErr(/API_KEY|API key/i.test(txt) ? 'not_configured' : errOf(r.status)); }
+  const out = await r.json();
+  const text = (out.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('').replace(/^```(?:json)?\s*|\s*```$/g, '');
+  try { return JSON.parse(text || 'null'); } catch { console.error('gemini json', text.slice(0, 200)); throw new AiErr('service'); }
+}
 async function mistralFetch(path: string, body: unknown) {
   const r = await fetch('https://api.mistral.ai/v1/' + path, { method: 'POST', headers: { Authorization: 'Bearer ' + MKEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) { console.error('mistral', path, r.status, (await r.text()).slice(0, 300)); throw new AiErr(errOf(r.status)); }
@@ -118,11 +135,13 @@ async function run(task: string, body: any) {
   if (task === 'obs') {
     const img = typeof body.image === 'string' ? body.image : '', mime = ['image/jpeg', 'image/png', 'image/webp'].includes(body.mime) ? body.mime : 'image/jpeg';
     if (!img || img.length > 9_000_000 || !/^[A-Za-z0-9+/=]+$/.test(img.slice(0, 200))) throw new AiErr('image');
+    if (PROVIDER === 'gemini') return gemini(t, mime, img, G_FAST);
     return PROVIDER === 'mistral' ? mistral(t, { type: 'image_url', image_url: `data:${mime};base64,${img}` })
       : anthropic(t, { type: 'image', source: { type: 'base64', media_type: mime, data: img } });
   }
   const pdf = typeof body.pdf === 'string' ? body.pdf : '';
   if (!pdf.startsWith('JVBER') || pdf.length > 12_000_000) throw new AiErr('file');
+  if (PROVIDER === 'gemini') return gemini(t, 'application/pdf', pdf);
   return PROVIDER === 'mistral' ? mistral(t, await mistralPdf(pdf))
     : anthropic(t, { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf } });
 }
@@ -164,7 +183,7 @@ Deno.serve(async (req: Request) => {
     const { data: prof } = await sb.from('profiles').select('active').eq('id', u.user.id).maybeSingle();
     if (!prof || prof.active === false) return json({ ok: false, error: 'auth' }, 403);
     const body = await req.json().catch(() => ({}));
-    const ready = PROVIDER === 'mistral' ? !!MKEY : PROVIDER === 'anthropic' ? !!AKEY : false;
+    const ready = ({ anthropic: !!AKEY, gemini: !!GKEY, mistral: !!MKEY } as Record<string, boolean>)[PROVIDER] || false;
     if (body.task === 'status') return json({ ok: true, ready, provider: ready ? PROVIDER : '' });
     if (!TASKS[body.task]) return json({ ok: false, error: 'task' });
     if (!ready) return json({ ok: false, error: 'not_configured' });
