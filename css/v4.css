@@ -2123,8 +2123,29 @@ a.mf-row, a.mf-row:hover { text-decoration: none; color: var(--ink); }
 .st-top .mono, .cfg-id .mono { width: auto; min-width: 42px; padding: 0 9px; }
 @media (max-width: 1023px) { .lamps li:has(.todo) { order: -1; } }
 .st-lv { display: grid; gap: 4px; }
-.lv-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; flex-wrap: wrap; }
-.lv-row + .lv-row { border-top: 1px solid var(--line); }
-.lv-row b { display: block; font-size: 15px; }
-.lv-row small { color: var(--muted); font-size: 13px; }
-.lv-row .btn { min-height: 40px; }
+.st-lv .lv-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; flex-wrap: wrap; }
+.st-lv .lv-row + .st-lv .lv-row { border-top: 1px solid var(--line); }
+.st-lv .lv-row b { display: block; font-size: 15px; }
+.st-lv .lv-row small { color: var(--muted); font-size: 13px; }
+.st-lv .lv-row .btn { min-height: 40px; }
+/* v4.93 : tout régler par projet — fonctions et hiérarchie, apparence, noms des modules */
+.rl-list { padding: 4px 0; }
+.rl-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; flex-wrap: wrap; }
+.rl-row + .rl-row { border-top: 1px solid var(--line); }
+.rl-row .grow { display: grid; min-width: 0; }
+.rl-row b { font-size: 15.5px; }
+.rl-row small { color: var(--muted); font-size: 13px; }
+.rl-row .btn { min-height: 44px; }
+.rl-list > .btn { margin: 10px 14px 10px; width: calc(100% - 28px); }
+.sw-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.sw { width: 44px; height: 44px; border-radius: 50%; border: 0; padding: 0; background: var(--sw); color: #fff; display: grid; place-items: center; cursor: pointer; box-shadow: inset 0 0 0 2px rgba(255,255,255,.0); transition: transform 160ms var(--ease-out); }
+.sw svg { opacity: 0; }
+.sw.on { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--sw); }
+.sw.on svg { opacity: 1; }
+.sw:active { transform: scale(.94); }
+.nm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px 16px; }
+.nm span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.r-lv { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.r-lv .icon-btn { width: 44px; height: 44px; border-radius: 12px; background: var(--surface-2); color: var(--brand); border: 0; display: grid; place-items: center; }
+.r-lv .muted { flex: 1; min-width: 200px; }
+.r-acts { display: grid; gap: 10px; margin: 16px 0 8px; }

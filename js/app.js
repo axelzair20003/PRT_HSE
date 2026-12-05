@@ -14,8 +14,8 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, RAMS_STEPS, LIFT_STEPS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.92.0';
-try { window.Sentry?.setTag?.('version', '4.92.0'); } catch { /* suivi des erreurs absent */ }
+export const APP_VERSION = '4.93.0';
+try { window.Sentry?.setTag?.('version', '4.93.0'); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -75,7 +75,9 @@ const promptNumber = (title, text) => new Promise(res => {
 });
 const confirmBox = (title, text, ok = 'Confirmer', cls = 'danger') => ask(title, text, [{ label: ok, value: true, cls }, { label: 'Annuler', value: false }]);
 
+const NAV_TITLES = {}; // titre d'origine d'un module (menu) → clé du module, pour afficher le nom choisi sur le projet
 function setTop({ title, sub = '', back = null, actions = [], onTitle = null }) {
+  if (NAV_TITLES[title]) title = modName(NAV_TITLES[title], title);
   const t = $('#title');
   t.innerHTML = `<span>${esc(title)}${onTitle ? ic('chevron', 16).replace('class="ic"', 'class="ic title-chev"') : ''}</span>` + (sub ? `<small>${esc(sub)}</small>` : '');
   t.classList.toggle('clickable', !!onTitle);
@@ -414,11 +416,28 @@ function viewAsBar() {
   bar.innerHTML = `${ic('eye', 16)}<span>Aperçu : <b>${esc(V.label)}</b></span><span class="va-x">Changer · revenir</span>`;
 }
 document.addEventListener('click', e => { if (e.target.closest('#set-viewas')) { e.preventDefault(); viewAsSheet(); } });
-const jobLabel = p => [cloud.JOBS[p?.job] || '', p?.company || ''].filter(Boolean).join(' · ');
+/** v4.93 : fonctions du projet — noms, hiérarchie et droits réglables par projet (les 9 fonctions d'origine restent la base) */
+let ROLE_NAMES = {}; // fonctions personnalisées de tous les projets (pour afficher leur nom partout)
+const CORE_JOBS = Object.keys(cloud.JOBS);
+const rolesOf = (proj = PROJECT) => Array.isArray(proj?.roles) && proj.roles.length ? proj.roles : CORE_JOBS.map(id => ({ id, name: cloud.JOBS[id], perms: { ...cloud.JOB_PERMS[id] } }));
+const jobsMap = (proj = PROJECT) => Object.fromEntries(rolesOf(proj).map(r => [r.id, r.name]));
+const jobName = (id, proj = PROJECT) => !id ? '' : (rolesOf(proj).find(r => r.id === id)?.name || ROLE_NAMES[id] || cloud.JOBS[id] || '');
+const jobPerms = (id, proj = PROJECT) => rolesOf(proj).find(r => r.id === id)?.perms || cloud.JOB_PERMS[id] || null;
+/** Apparence du projet : couleur du bandeau et couleur d'accent, choisies dans une palette sûre (texte blanc toujours lisible) */
+const LOOK_BANDS = [['#0B2D5B', 'Marine'], ['#1E3A8A', 'Bleu roi'], ['#0F4C5C', 'Pétrole'], ['#14532D', 'Forêt'], ['#4A1D5E', 'Aubergine'], ['#6B1D2A', 'Bordeaux'], ['#5B3A1E', 'Terre'], ['#1F2937', 'Graphite']];
+const LOOK_ACCENTS = [['#E89B00', 'Ambre'], ['#E4572E', 'Corail'], ['#0FA3B1', 'Turquoise'], ['#2E9E5B', 'Vert'], ['#D6336C', 'Rose']];
+function applyLook() {
+  const st = document.documentElement.style, band = LOOK_BANDS.find(([c]) => c === PROJECT?.look?.band)?.[0], acc = LOOK_ACCENTS.find(([c]) => c === PROJECT?.look?.accent)?.[0];
+  for (const v of ['--band', '--brand', '--c-navy']) band && band !== LOOK_BANDS[0][0] ? st.setProperty(v, band) : st.removeProperty(v);
+  acc && acc !== LOOK_ACCENTS[0][0] ? st.setProperty('--ill-b', acc) : st.removeProperty('--ill-b');
+}
+/** Nom d'un module sur ce projet (renommable par projet) */
+const modName = (k, def) => (PROJECT?.labels?.[k] || '').trim() || def;
+const jobLabel = p => [jobName(p?.job) || '', p?.company || ''].filter(Boolean).join(' · ');
 // ---------- hiérarchie d'approbation : niveau de la fonction (réglable par projet) + supérieur direct (N+1) ----------
 const DEFAULT_LEVELS = { sub: 1, other: 1, site: 2, hse: 3, cm: 3, pm: 4, hsem: 5, client_cm: 6, client_hse: 7 };
 const levelsOf = (proj = PROJECT) => ({ ...DEFAULT_LEVELS, ...(proj?.levels || {}) });
-const levelOf = id => (DIR[id]?.job ? levelsOf()[DIR[id].job] : 0) || 0;
+const levelOf = id => (DIR[id]?.job ? (levelsOf()[DIR[id].job] || 1) : 0) || 0;
 /** Supérieurs d'une personne : son N+1, le N+1 de son N+1, etc. */
 function managersOf(id) {
   const out = [], seen = new Set([id]);
@@ -518,7 +537,7 @@ async function personSheet({ title, hint = '', current = null, noneLabel = '', a
   const list = (above === undefined ? everyone : everyone.filter(p => isAbove(p.id, above))).filter(p => !only || only(p));
   const others = above !== undefined && cloud.isAdmin() ? everyone.filter(p => p.id !== above && !isAbove(p.id, above)) : [];
   if (above !== undefined) hint += `${hint ? '<br>' : ''}<span class="small">Seules les personnes au-dessus de <b>${esc(personFull(above, 'la personne'))}</b> (fonction ou supérieur direct) sont proposées.</span>`;
-  const row = p => `<button type="button" class="person-row ${p.id === current ? 'on' : ''}" data-pid="${esc(p.id)}" data-q="${esc([p.name, cloud.JOBS[p.job], p.company].join(' ').toLowerCase())}">
+  const row = p => `<button type="button" class="person-row ${p.id === current ? 'on' : ''}" data-pid="${esc(p.id)}" data-q="${esc([p.name, jobName(p.job), p.company].join(' ').toLowerCase())}">
     <span class="p-av">${initialsOf(p.name)}</span><span class="grow"><b>${esc(p.name || '—')}${p.id === cloud.uid() ? ' <span class="muted">(moi)</span>' : ''}</b><small>${esc(jobLabel(p) || 'Fonction non renseignée')}</small></span>${p.id === current ? ic('check', 20) : ''}</button>`;
   openSheet(`<h3>${esc(title)}</h3>${hint ? `<p class="muted">${hint}</p>` : ''}
     ${list.length > 6 ? `<input class="in" type="search" id="ps-q" placeholder="Nom, fonction, entreprise…" autocomplete="off" style="margin-bottom:10px">` : ''}
@@ -697,6 +716,7 @@ const ROUTE_MOD = [[/^\/(audits|insp\/)/, 'inspection'], [/^\/(observations|obs\
 function applyNavAccess() {
   document.querySelectorAll('#tabbar a[data-tab]').forEach(a => {
     const t = a.dataset.tab, m = TAB_MOD[t], perm = TAB_PERM[t];
+    if (m && a.lastChild?.nodeType === 3) { a.dataset.l ||= a.lastChild.textContent.trim(); NAV_TITLES[a.dataset.l] = m; const want = modName(m, a.dataset.l); if (a.lastChild.textContent.trim() !== want && (PROJECT?.labels?.[m] || a.dataset.named)) { a.lastChild.textContent = want; a.dataset.named = PROJECT?.labels?.[m] ? '1' : ''; } }
     if (t === 'studio' && a.lastChild?.nodeType === 3) a.lastChild.textContent = cloud.isOwner() ? 'Espace créateur' : 'Configuration';
     a.hidden = t === 'studio' ? !cloud.isAdmin() : (m && modOff(m)) || (perm && cloud.enabled && cloud.level(perm) === 'false');
   });
@@ -710,7 +730,7 @@ const modReady = m => !!(m.href || m.run) && (!m.perm || cloud.can(m.perm)) && !
 function registerGrid() {
   return `<div class="section-head"><span>Que voulez-vous enregistrer ?</span></div>
     <div class="reg-grid">${MODULES.filter(m => !modOff(m.k) && ((!cloud.enabled && !cloud.viewAs()) || modReady(m))).map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
-      <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-ic2">${ic(MOD_IC[m.k] || 'file', 22)}</span><span class="reg-txt"><span class="reg-l">${esc(m.label)}</span>${m.hint ? `<span class="reg-h">${esc(m.hint)}</span>` : ''}</span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}
+      <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-ic2">${ic(MOD_IC[m.k] || 'file', 22)}</span><span class="reg-txt"><span class="reg-l">${esc(modName(m.k, m.label))}</span>${m.hint ? `<span class="reg-h">${esc(m.hint)}</span>` : ''}</span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}
       ${(!cloud.enabled || cloud.isAdmin() || cloud.canEdit('audit')) && !modOff('metrics') ? `<a class="reg-tile reg-extra" href="#/metrics"><span class="reg-ic2">${ic('chart', 22)}</span><span class="reg-txt"><span class="reg-l">Metrics HSE</span><span class="reg-h">Heures du mois</span></span></a>` : ''}
       ${modOff('kb') ? '' : `<a class="reg-tile reg-extra" href="#/kb"><span class="reg-ic2">${ic('file', 22)}</span><span class="reg-txt"><span class="reg-l">Knowledge base</span><span class="reg-h">Consignes à lire</span></span></a>`}</div>
     <div class="reg-links pc-block"><a href="#/kb">${ic('file', 20)}<span>Knowledge base</span>${ic('chevron', 16)}</a><a href="#/metrics">${ic('chart', 20)}<span>Metrics HSE</span>${ic('chevron', 16)}</a></div>`;
@@ -943,8 +963,8 @@ async function vHome() {
   const hello = new Date().getHours() >= 18 ? 'Bonsoir' : 'Bonjour';
   // v4.82 : sur PC le bandeau porte la salutation (le projet se change dans le menu de gauche)
   const pcW = matchMedia('(min-width: 1024px)').matches, today1 = today.charAt(0).toUpperCase() + today.slice(1);
-  setTop(pcW ? { title: hello + (fn ? ' ' + fn : ''), sub: [today1, PROJECT?.name].filter(Boolean).join(' · '), actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }]  }
-    : { title: PROJECT?.name || BRAND.name, sub: PROJECT?.site || 'Changer de projet', onTitle: projectSheet, actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }]  });
+  setTop(pcW ? { title: hello + (fn ? ' ' + fn : ''), sub: [today1, PROJECT?.name].filter(Boolean).join(' · '), actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'me', aria: 'Mon compte et réglages', onClick: () => location.hash = '#/settings' }]  }
+    : { title: PROJECT?.name || BRAND.name, sub: PROJECT?.site || 'Changer de projet', onTitle: projectSheet, actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide : écrire au contact HSE', onClick: () => helpMail('help') }, { icon: 'me', aria: 'Mon compte et réglages', onClick: () => location.hash = '#/settings' }]  });
   const nActive = subList.filter(s => !s.archived).length;
   const teamAdmin = cloud.enabled && cloud.isAdmin();
   const prof = cloud.enabled ? await db.getMeta('profiles', {}) : {};
@@ -2847,7 +2867,7 @@ async function peopleSheet({ title, hint = '', current = [], onDone }) {
     .sort((a, b) => natural(a.name || '', b.name || ''));
   openSheet(`<h3>${esc(title)}</h3>${hint ? `<p class="muted">${hint}</p>` : ''}
     ${list.length > 6 ? `<input class="in" type="search" id="pp-q" placeholder="Nom, fonction, entreprise…" autocomplete="off" style="margin-bottom:10px">` : ''}
-    <div class="person-list">${list.map(p => `<button type="button" class="person-row ${sel.has(p.id) ? 'on' : ''}" data-pid="${esc(p.id)}" data-q="${esc([p.name, cloud.JOBS[p.job], p.company].join(' ').toLowerCase())}">
+    <div class="person-list">${list.map(p => `<button type="button" class="person-row ${sel.has(p.id) ? 'on' : ''}" data-pid="${esc(p.id)}" data-q="${esc([p.name, jobName(p.job), p.company].join(' ').toLowerCase())}">
       <span class="p-av">${initialsOf(p.name)}</span><span class="grow"><b>${esc(p.name || '—')}${p.id === cloud.uid() ? ' <span class="muted">(moi)</span>' : ''}</b><small>${esc(jobLabel(p) || 'Fonction non renseignée')}</small></span><span class="pp-check">${ic('check', 18)}</span></button>`).join('') || '<div class="empty">Aucune personne disponible.</div>'}</div>
     <div style="display:grid;gap:8px;margin-top:10px"><button class="btn primary block" id="pp-ok">Valider</button><button class="btn block" data-close>Annuler</button></div>`,
   (el, close) => {
@@ -6352,10 +6372,55 @@ function flowsHTML(p) {
   const byJob = (...jobs) => names(x => jobs.includes(x.job)), step = (l, who) => `<li class="${!teamOn() || who.length ? 'ok' : 'todo'}"><span>${esc(l)}</span>${teamOn() ? `<small>${who.length ? esc(who.slice(0, 3).join(', ') + (who.length > 3 ? ` +${who.length - 3}` : '')) : 'À désigner'}</small>` : ''}</li>`;
   const row = (icon, t, d, steps) => `<div class="fl"><div class="fl-h"><span class="set-ic">${ic(icon, 20)}</span><span><b>${t}</b><small>${d}</small></span></div><ol class="fl-steps">${steps.join('')}</ol></div>`;
   return `<div class="card flows">
-    ${row('permit', 'Permis de travail', 'Quatre signatures, dans cet ordre', PERMIT_STEPS.map(S => step(S.l, byJob(S.job))))}
+    ${row('permit', 'Permis de travail', 'Quatre signatures, dans cet ordre', PERMIT_STEPS.map(S => step(jobName(S.job, p) || S.l, byJob(S.job))))}
     ${row('rams', 'RAMS', `Approuvée par le client · valable ${Math.min(365, Math.max(7, +p.ramsDays || 90))} jours`, [step('Client', byJob('client_hse', 'client_cm'))])}
     ${row('crane', 'Lifting plan', 'Le lift director, puis le client', [step('Lift director', names(x => (p.liftDirectors || []).includes(x.id))), step('Client', byJob('client_cm', 'client_hse'))])}
   </div>`;
+}
+/** v4.93 : une fonction du projet — nom, niveau, accès par module, aperçu « voir comme » (créateurs de l'app) */
+async function vRole(projId, rid) {
+  if (!cloud.isOwner()) return vNotFound();
+  const p = await db.get('projects', projId); if (!p) return vNotFound();
+  p.roles = [...rolesOf(p)];
+  const r = p.roles.find(x => x.id === rid); if (!r) return vNotFound();
+  view.className = 'v-cfg';
+  await loadDir();
+  const core = CORE_JOBS.includes(r.id), lv = levelsOf(p);
+  const sync = () => { if (PROJECT?.id === p.id) { PROJECT.roles = p.roles; PROJECT.levels = p.levels; } };
+  const save = debounce(async () => { await db.put('projects', p); sync(); }, 300); onCleanup(() => save.flush());
+  const holders = teamOn() ? Object.entries(DIR).filter(([, x]) => x.job === r.id && x.role !== 'admin').map(([id]) => id) : [];
+  const state = { perms: { ...r.perms }, _tpl: (await db.getMeta('roleTemplates')) || [] };
+  setTop({ title: r.name || 'Fonction', sub: `Fonction · ${p.name}`, back: '#/project/' + p.id });
+  view.innerHTML = `
+    <div class="card">
+      <label class="f" style="margin-top:0" for="r-name">Nom de la fonction</label>
+      <input class="in" id="r-name" value="${esc(r.name)}" maxlength="40" placeholder="ex. Chef d’équipe, Superviseur…" autocomplete="off">
+      <label class="f">Niveau dans la hiérarchie</label>
+      <div class="r-lv"><button type="button" class="icon-btn" data-d="-1" aria-label="Descendre d’un niveau">${ic('minus', 18)}</button><b class="lv-n" id="r-lvn" style="--lv:${lv[r.id] || 1}">${lv[r.id] || 1}</b><button type="button" class="icon-btn" data-d="1" aria-label="Monter d’un niveau">${ic('plus', 18)}</button>
+        <span class="muted small">De 1 (tout en bas) à 9. Un niveau plus haut vérifie et approuve le travail des niveaux plus bas.</span></div>
+    </div>
+    <div class="card">${accessMatrix(state)}</div>
+    <div class="r-acts">
+      <button type="button" class="btn primary block" id="r-view">${ic('eye', 18)} Voir l’app comme cette fonction</button>
+      ${holders.length ? `<button type="button" class="btn block" id="r-apply">Appliquer ces accès à ${holders.length} personne${holders.length > 1 ? 's' : ''}</button>` : ''}
+      ${core ? '' : `<button type="button" class="btn block danger" id="r-del">Supprimer cette fonction</button>`}
+    </div>
+    <p class="muted small" style="text-align:center">Enregistrement automatique${core ? ' · fonction d’origine : on peut la renommer, pas la supprimer' : ''}</p>`;
+  bindAccessMatrix(state, () => { r.perms = { ...state.perms }; save(); });
+  $('#r-name').oninput = e => { r.name = e.target.value.trim() || 'Fonction'; const ts = document.querySelector('#title span'); if (ts) ts.textContent = r.name; save(); };
+  view.querySelector('.r-lv').onclick = e => { const b = e.target.closest('[data-d]'); if (!b) return; const n = Math.min(9, Math.max(1, (levelsOf(p)[r.id] || 1) + +b.dataset.d)); p.levels = { ...levelsOf(p), [r.id]: n }; const el = $('#r-lvn'); el.textContent = n; el.style.setProperty('--lv', n); save(); };
+  $('#r-view').onclick = async () => { save.flush(); await db.put('projects', p); sync(); if (PROJECT?.id !== p.id) await switchProject(p.id);
+    cloud.setViewAs({ k: 'role:' + r.id, job: r.id, label: r.name, perms: { ...r.perms } }); toast(`Aperçu : ${r.name}`); location.hash = '#/'; };
+  if ($('#r-apply')) $('#r-apply').onclick = async () => {
+    if (!await confirmBox(`Appliquer ces accès à ${holders.length} personne${holders.length > 1 ? 's' : ''} ?`, 'Leurs droits actuels seront remplacés par ceux de cette fonction, à leur prochaine ouverture de l’app.', 'Appliquer', 'primary')) return;
+    let ok = 0; for (const id of holders) { try { await cloud.setAccess(id, { perms: r.perms }); ok++; } catch { /* compte refusé : on continue */ } }
+    toast(`Accès appliqués à ${ok} personne${ok > 1 ? 's' : ''}${ok < holders.length ? ` · ${holders.length - ok} refusée(s)` : ''}`, 4000);
+  };
+  if ($('#r-del')) $('#r-del').onclick = async () => {
+    if (holders.length) return toast(`${holders.length} personne${holders.length > 1 ? 's ont' : ' a'} cette fonction : donnez-leur d’abord une autre fonction.`, 5000);
+    if (!await confirmBox(`Supprimer la fonction « ${r.name} » ?`, '', 'Supprimer')) return;
+    p.roles = p.roles.filter(x => x.id !== r.id); const { [r.id]: _gone, ...rest } = levelsOf(p); p.levels = rest; save.flush(); await db.put('projects', p); sync(); location.replace('#/project/' + p.id);
+  };
 }
 /** v4.92 : espace créateur — tous les projets, leurs feux verts, et les outils pour tout régler (admins) */
 async function vStudio() {
@@ -6610,10 +6675,19 @@ async function vProject(id) {
     ${[['entreprise', COMPANY_TYPES.entreprise.plural], ['sub', COMPANY_TYPES.sub.plural]].map(([t, label]) => types[t].length ? `
       <div class="muted small" style="margin:10px 2px 6px;font-weight:700">${label}</div>
       <div class="check-grid">${types[t].map(s => `<label class="check-item" style="--c:${esc(s.color)}"><input type="checkbox" data-comp="${s.id}" ${(p.companyIds || []).includes(s.id) ? 'checked' : ''}><span class="mono">${esc(abbr(s.name))}</span><b>${esc(s.name)}</b></label>`).join('')}</div>` : '').join('')}
-    ${teamOn() ? (() => { const ppl = projPeople(p), FUNCS = [['hsem', 'HSE Manager', 1], ['cm', 'Construction Manager', 1], ['pm', 'Project Manager'], ['hse', 'HSE'], ['site', 'Conducteurs'], ['client_cm', 'Construction Manager client', 1], ['client_hse', 'HSE Manager client', 1], ['sub', 'Sous-traitants']];
+    ${teamOn() ? (() => { const ppl = projPeople(p), lvq = levelsOf(p), FUNCS = [...rolesOf(p)].sort((a, b) => (lvq[b.id] || 1) - (lvq[a.id] || 1)).map(r => [r.id, r.name, ['hsem', 'cm', 'client_cm', 'client_hse'].includes(r.id)]).filter(([id, , need]) => need || ppl.some(x => x.job === id));
       return `<div class="section-head" id="sec-team"><span>Équipe du projet</span><span class="muted small">${ppl.length} personne${ppl.length > 1 ? 's' : ''}</span></div>
       <div class="card team-fn">${FUNCS.map(([j, l, need]) => { const who = ppl.filter(x => x.job === j); return `<div class="tf ${who.length ? '' : need ? 'todo' : 'none'}"><span>${l}</span><b>${who.length ? esc(who.map(x => x.name).join(', ')) : need ? 'À désigner' : '—'}</b></div>`; }).join('')}</div>
       <a class="btn block" href="#/team">${ic('users', 18)} Inviter et gérer les personnes</a>`; })() : ''}
+    ${(() => { const own = cloud.isOwner(), lv = levelsOf(p), ppl = teamOn() ? projPeople(p) : [], roles = [...rolesOf(p)].sort((a, b) => (lv[b.id] || 1) - (lv[a.id] || 1) || natural(a.name, b.name));
+      return `<div class="section-head" id="sec-roles"><span>Fonctions et hiérarchie</span><span class="muted small">${roles.length} fonctions</span></div>
+      <p class="muted small" style="margin:-4px 2px 8px">Chaque fonction a un nom, un niveau et des accès. Un niveau plus haut peut vérifier et approuver le travail des niveaux plus bas.${own ? '' : ' Seuls les créateurs de l’app peuvent les modifier.'}</p>
+      <div class="card rl-list">${roles.map(r => { const n = ppl.filter(x => x.job === r.id).length, nm = ACC_MODS.filter(m => accLv(r.perms, m.k) !== 'false').length;
+        return `<div class="rl-row"><span class="lv-n" style="--lv:${lv[r.id] || 1}">${lv[r.id] || 1}</span>
+          <span class="grow"><b>${esc(r.name)}</b><small>${teamOn() ? `${n} personne${n > 1 ? 's' : ''} · ` : ''}accès à ${nm} module${nm > 1 ? 's' : ''} sur ${ACC_MODS.length}</small></span>
+          ${own ? `<span class="lv-step"><button type="button" class="icon-btn" data-rl="${esc(r.id)}" data-d="-1" aria-label="Descendre d’un niveau" ${(lv[r.id] || 1) <= 1 ? 'disabled' : ''}>${ic('minus', 18)}</button><button type="button" class="icon-btn" data-rl="${esc(r.id)}" data-d="1" aria-label="Monter d’un niveau" ${(lv[r.id] || 1) >= 9 ? 'disabled' : ''}>${ic('plus', 18)}</button></span>
+          <a class="btn small-btn" href="#/project/${p.id}/role/${esc(r.id)}">Régler</a>` : ''}</div>`; }).join('')}
+        ${own ? `<button type="button" class="btn block" id="rl-add">${ic('plus', 18)} Ajouter une fonction</button>` : ''}</div>`; })()}
     <div class="section-head" id="sec-flow"><span>Qui valide quoi</span></div>
     ${flowsHTML(p)}
     ${teamOn() ? `<div class="section-head"><span>Lift director du projet</span><span class="muted small">${(p.liftDirectors || []).length || 'aucun'}</span></div>
@@ -6623,6 +6697,17 @@ async function vProject(id) {
     <div class="section-head" id="sec-mods"><span>Modules du projet</span><span class="muted small" id="nmods">${PROJECT_MODS.length - (p.modulesOff || []).length} / ${PROJECT_MODS.length} actifs</span></div>
     <p class="muted small" style="margin:-4px 2px 8px">Décochez ce dont ce chantier n’a pas besoin : le module disparaît pour tout le monde sur ce projet (menu, accueil, plan). Les données déjà saisies sont conservées.</p>
     <div class="check-grid" data-srch="1">${PROJECT_MODS.map(([k, l]) => `<label class="check-item"><input type="checkbox" data-pmod="${k}" ${(p.modulesOff || []).includes(k) ? '' : 'checked'}><span>${esc(l)}</span></label>`).join('')}</div>
+    <div class="section-head"><span>Noms des modules</span></div>
+    <p class="muted small" style="margin:-4px 2px 8px">Donnez à un module le nom utilisé sur ce chantier (menu, accueil, titres). Laissez vide pour garder le nom d’origine.</p>
+    <div class="card nm-grid">${PROJECT_MODS.map(([k, l]) => `<label class="nm"><span>${esc(l)}</span><input class="in" data-lbl="${k}" value="${esc(p.labels?.[k] || '')}" placeholder="${esc(l)}" maxlength="28" autocomplete="off"></label>`).join('')}</div>
+    <div class="section-head" id="sec-look"><span>Apparence</span></div>
+    <div class="card">
+      <label class="f" style="margin-top:0">Couleur du projet</label>
+      <div class="sw-row" role="radiogroup" aria-label="Couleur du projet">${LOOK_BANDS.map(([c, l]) => `<button type="button" role="radio" aria-checked="${(p.look?.band || LOOK_BANDS[0][0]) === c}" class="sw ${(p.look?.band || LOOK_BANDS[0][0]) === c ? 'on' : ''}" data-look="band" data-c="${c}" style="--sw:${c}" aria-label="${l}" title="${l}">${ic('check', 18)}</button>`).join('')}</div>
+      <label class="f">Couleur d’accent</label>
+      <div class="sw-row" role="radiogroup" aria-label="Couleur d’accent">${LOOK_ACCENTS.map(([c, l]) => `<button type="button" role="radio" aria-checked="${(p.look?.accent || LOOK_ACCENTS[0][0]) === c}" class="sw ${(p.look?.accent || LOOK_ACCENTS[0][0]) === c ? 'on' : ''}" data-look="accent" data-c="${c}" style="--sw:${c}" aria-label="${l}" title="${l}">${ic('check', 18)}</button>`).join('')}</div>
+      <p class="muted small" style="margin:10px 0 0">En-tête, boutons et icônes prennent ces couleurs pour toute l’équipe du projet.${p.id === PROJECT?.id ? '' : ' Ouvrez ce projet pour voir le résultat.'}</p>
+    </div>
     <div class="section-head" id="sec-set"><span>Réglages du projet</span></div>
     <div class="card">
       <div class="btns" style="margin-top:0">
@@ -6646,7 +6731,7 @@ async function vProject(id) {
     drawRail = () => { const L = projLamps(p, plans), todo = L.filter(x => !x.ok).length;
       rail.innerHTML = `<div class="cfg-id" style="--c:${esc(p.color || '#0B2D5B')}"><span class="mono big">${esc(p.code && p.code.length <= 4 ? p.code.toUpperCase() : initialsOf(p.name || p.code || ''))}</span><span><b>${esc(p.name || 'Projet')}</b><small class="${todo ? '' : 'ok'}">${todo ? `${todo} réglage${todo > 1 ? 's' : ''} à faire` : 'Prêt pour l’équipe'}</small></span></div>
         <ol class="lamps">${L.map((x, k) => `<li><button type="button" class="${x.ok ? 'ok' : 'todo'}" data-go="${x.sec}" style="--i:${k}"><i>${x.ok ? ic('check', 12) : ''}</i><span><b>${x.l}</b><small>${x.hint}</small></span></button></li>`).join('')}</ol>
-        <div class="cfg-more"><button type="button" data-go="sec-flow">Qui valide quoi</button><button type="button" data-go="sec-mods">Modules</button><button type="button" data-go="sec-set">Réglages</button></div>
+        <div class="cfg-more"><button type="button" data-go="sec-roles">Fonctions</button><button type="button" data-go="sec-flow">Qui valide quoi</button><button type="button" data-go="sec-mods">Modules</button><button type="button" data-go="sec-look">Apparence</button><button type="button" data-go="sec-set">Réglages</button></div>
         ${p.id !== PROJECT?.id && !p.archived ? `<button type="button" class="btn block" id="cfg-open">Ouvrir ce projet</button>` : ''}`; };
     drawRail(); setTimeout(() => rail.classList.remove('first'), 900);
     rail.addEventListener('click', async e => {
@@ -6659,6 +6744,8 @@ async function vProject(id) {
   view.addEventListener('input', e => {
     const k = e.target.dataset.k;
     if (k) { p[k] = k === 'code' ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : k === 'ramsDays' ? (e.target.value ? Math.min(365, Math.max(1, parseInt(e.target.value, 10) || 90)) : null) : e.target.value; if (PROJECT?.id === p.id) PROJECT[k] = p[k]; save(); drawRail(); }
+    const lb = e.target.dataset.lbl;
+    if (lb) { p.labels = { ...(p.labels || {}), [lb]: e.target.value.trim() }; if (PROJECT?.id === p.id) PROJECT.labels = p.labels; save(); applyNavAccess(); }
     const pn = e.target.dataset.pn;
     if (pn) { const pl = plans.find(x => x.id === pn); pl.name = e.target.value; db.put('plans', pl); }
   });
@@ -6677,6 +6764,16 @@ async function vProject(id) {
     if (isNew) view.querySelector(`[data-lbox="${k}"]`).innerHTML = `<img alt="" src="${await db.blobURL(p[k])}">`; else render();
   });
   view.querySelectorAll('[data-ldel]').forEach(b => b.onclick = () => { p[b.dataset.ldel] = null; save.flush(); render(); });
+  // v4.93 : hiérarchie des fonctions, nouvelle fonction, couleurs du projet
+  view.addEventListener('click', async e => {
+    const st = e.target.closest('[data-rl]');
+    if (st) { const lv = levelsOf(p), k = st.dataset.rl; p.levels = { ...lv, [k]: Math.min(9, Math.max(1, (lv[k] || 1) + +st.dataset.d)) }; if (PROJECT?.id === p.id) PROJECT.levels = p.levels; save.flush(); render(); return; }
+    if (e.target.closest('#rl-add')) { p.roles = [...rolesOf(p)]; const id = 'r-' + Math.random().toString(36).slice(2, 8); p.roles.push({ id, name: 'Nouvelle fonction', perms: { ...cloud.JOB_PERMS.other } }); p.levels = { ...levelsOf(p), [id]: 2 };
+      await db.put('projects', p); if (PROJECT?.id === p.id) { PROJECT.roles = p.roles; PROJECT.levels = p.levels; } location.hash = `#/project/${p.id}/role/${id}`; return; }
+    const sw = e.target.closest('[data-look]');
+    if (sw) { p.look = { ...(p.look || {}), [sw.dataset.look]: sw.dataset.c }; save.flush(); sw.parentElement.querySelectorAll('.sw').forEach(x => { x.classList.toggle('on', x === sw); x.setAttribute('aria-checked', x === sw); });
+      if (PROJECT?.id === p.id) { PROJECT.look = p.look; applyLook(); } }
+  });
   // v4.91 : lift directors du projet (valident les lifting plans avant le client)
   $('#ld-add')?.addEventListener('click', () => personSheet({ title: 'Lift director du projet', hint: 'Cette personne validera les lifting plans de ce projet avant le client.', only: x => !(p.liftDirectors || []).includes(x.id),
     onPick: id => { if (!id) return; p.liftDirectors = [...new Set([...(p.liftDirectors || []), id])]; save.flush(); if (PROJECT?.id === p.id) PROJECT.liftDirectors = p.liftDirectors; render(); } }));
@@ -6969,7 +7066,7 @@ function passwordSheet() {
 /** Fonction et entreprise : servent à choisir qui traite, vérifie ou approuve (actions, permis…) */
 function jobForm(state, companies = []) {
   return `<label class="f" for="a-job" style="margin-top:0">Fonction</label>
-    <select class="in" id="a-job"><option value="">— Choisir —</option>${Object.entries(cloud.JOBS).map(([k, l]) => `<option value="${k}" ${state.job === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    <select class="in" id="a-job"><option value="">— Choisir —</option>${Object.entries(jobsMap()).map(([k, l]) => `<option value="${esc(k)}" ${state.job === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
     <label class="f" for="a-comp">Entreprise</label>
     <input class="in" id="a-comp" list="comp-list" value="${esc(state.company || '')}" placeholder="ex. JDN-Besix, client, Alphascaff…" autocomplete="off">
     <datalist id="comp-list">${[...new Set(companies.filter(Boolean))].sort(natural).map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
@@ -6977,7 +7074,7 @@ function jobForm(state, companies = []) {
 function bindJobForm(state, onChange) {
   $('#a-job').onchange = e => {
     state.job = e.target.value;
-    const pre = cloud.JOB_PERMS[state.job];
+    const pre = jobPerms(state.job);
     if (pre) { state.perms = { ...state.perms, ...pre }; redrawAccessMatrix(state); toast('Droits proposés pour cette fonction'); }
     onChange();
   };
@@ -7113,10 +7210,10 @@ async function vLevels() {
   if (!cloud.isAdmin()) return vNotFound();
   setTop({ title: 'Hiérarchie d’approbation', sub: PROJECT?.name || '', back: '#/team' });
   const p = await db.get('projects', PROJECT.id);
-  const lv = levelsOf(p);
+  const lv = levelsOf(p); for (const k of Object.keys(jobsMap(p))) lv[k] ||= 1;
   const people = Object.entries(DIR);
   const draw = () => {
-    const rows = Object.entries(cloud.JOBS).sort((a, b) => lv[b[0]] - lv[a[0]] || natural(a[1], b[1]));
+    const rows = Object.entries(jobsMap(p)).sort((a, b) => (lv[b[0]] || 1) - (lv[a[0]] || 1) || natural(a[1], b[1]));
     view.innerHTML = `
       <p class="muted" style="margin:4px 4px 14px">Une personne peut vérifier ou approuver le travail des fonctions <b>en dessous</b> d’elle. Le supérieur direct (N+1), réglé sur la fiche de chaque personne, le peut toujours aussi.</p>
       <div class="card levels">${rows.map(([k, l]) => {
@@ -7800,6 +7897,7 @@ const routes = [
   [/^\/studio$/, vStudio, 'studio'],
   [/^\/settings$/, vSettings, 'more'],
   [/^\/projects$/, vStudio, 'studio'],
+  [/^\/project\/([^/]+)\/role\/([^/]+)$/, vRole, 'studio'],
   [/^\/project\/([^/]+)$/, vProject, 'studio'],
   [/^\/plan\/([^/]+)\/zones$/, vZones, 'home'],
   [/^\/companies$/, vCompanies, 'more'],
@@ -7853,13 +7951,14 @@ function drawSideFoot() {
     <span class="side-ver">${esc(BRAND.name)} · version ${APP_VERSION}</span>` : '';
   f.querySelector('.side-proj')?.addEventListener('click', () => projectSheet());
 }
-let lastPath = null;
+let lastPath = null, staleRedraw = false;
 async function render() {
   const seq = ++renderSeq;
   cleanups.forEach(f => { try { f(); } catch { /* ignore */ } }); cleanups = [];
   document.querySelectorAll('.sheet-bg, .kghost, .pviewer, .annot').forEach(s => s.remove());
   if (PROJECT) await loadProject(); // projet actif relu à chaque écran (entreprises cochées, nom, plans…)
-  await applyBrand(); drawSideFoot(); viewAsBar(); await loadDir(); applyNavAccess(); document.body.classList.toggle('no-ai', !!PROJECT?.aiOff);
+  await applyBrand(); drawSideFoot(); viewAsBar(); await loadDir(); applyNavAccess(); applyLook(); document.body.classList.toggle('no-ai', !!PROJECT?.aiOff);
+  ROLE_NAMES = Object.fromEntries((await db.all('projects')).flatMap(x => (Array.isArray(x.roles) ? x.roles : []).map(r => [r.id, r.name])));
   // nouveau nœud pour supprimer les écouteurs de l'écran précédent
   const fresh = view.cloneNode(false); view.replaceWith(fresh); view = fresh;
   fresh.className = ''; // chaque écran repart d'une mise en page neutre (sinon le mode « plan » restait actif)
@@ -7877,6 +7976,8 @@ async function render() {
       if (offMod && modOff(offMod)) { setTop({ title: 'Module non activé', back: '#/' }); fresh.innerHTML = `<div class="card empty-state">${ic('lock', 32)}<b>Ce module n’est pas utilisé sur le projet ${esc(PROJECT?.name || '')}</b><span class="muted">${cloud.isAdmin() ? `Vous pouvez l’activer dans <a href="#/project/${esc(PROJECT.id)}">les paramètres du projet</a>.` : 'Demandez à l’administrateur HSE de l’activer si besoin.'}</span></div>`; return; }
       if (lvl === 'false') { setTop({ title: 'Accès non autorisé', back: '#/' }); fresh.innerHTML = `<div class="card empty-state">${ic('lock', 32)}<b>Ce module n’est pas ouvert pour votre compte</b><span class="small">Demandez l’accès à un administrateur.</span></div>`; lastPath = path; window.scrollTo(0, 0); return; }
       await (args.length ? fn(...args, q) : fn(q));
+      // v4.93 : un écran lent qui se termine après un changement de page a pu écrire dans le nouvel écran → on redessine l'écran courant
+      if (seq !== renderSeq) { if (!staleRedraw) { staleRedraw = true; setTimeout(() => { staleRedraw = false; render(); }, 0); } return; }
       if (seq === renderSeq && lvl === 'view') readOnlyView(fresh, args.length > 0);
       if (seq === renderSeq && fresh.querySelector('[list="hse-list"]')) fillHseList();
       if (seq === renderSeq && path !== lastPath && !matchMedia('(prefers-reduced-motion: reduce)').matches) fresh.animate?.([{ opacity: 0.35 }, { opacity: 1 }], { duration: 170, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
