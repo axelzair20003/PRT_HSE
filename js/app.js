@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.84.0';
+export const APP_VERSION = '4.87.0';
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -2652,6 +2652,7 @@ async function vObs(id) {
     <div class="card">
       <label class="btn block obs-cam">${ic('camera', 22)} ${(o.photos || []).length ? 'Ajouter une photo' : 'Prendre une photo'}<input type="file" accept="image/*" class="hidden-input" id="o-photo" multiple></label>
       <div class="thumbs" id="o-thumbs"></div>
+      ${edit ? `<button type="button" class="btn block ai-btn" id="o-ai" ${(o.photos || []).length ? '' : 'hidden'}>${ic('bulb', 18)} Analyser la photo avec l’IA</button>` : ''}
       <label class="f">Qu’avez-vous vu ?</label><textarea class="in" data-k="description" placeholder="ex. garde-corps manquant au niveau +2">${esc(o.description)}</textarea>
       <label class="f">Entreprise concernée <span class="muted small">(si vous la connaissez)</span></label>
       <select class="in" data-k="subId"><option value="">Aucune · observation générale</option>${subList.filter(s => !s.archived || s.id === o.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === o.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
@@ -2680,7 +2681,31 @@ async function vObs(id) {
     view.querySelectorAll('input, textarea, select, .obs-types button, .scores button').forEach(el => { el.disabled = true; });
     view.querySelectorAll('label.btn, #o-mv').forEach(el => el.remove());
   }
-  const drawThumbs = async () => { $('#o-thumbs').innerHTML = await thumbsHTML(o.photos); };
+  const drawThumbs = async () => { $('#o-thumbs').innerHTML = await thumbsHTML(o.photos); const b = $('#o-ai'); if (b) b.hidden = !(o.photos || []).length; };
+  // v4.87 : photo → proposition d'observation par l'IA (type, constat, mesure immédiate, action) — la personne relit puis applique
+  const aiObs = async () => {
+    if (!aiReady()) return;
+    const pid = (o.photos || []).slice(-1)[0], blob = pid && await db.getBlob(pid); if (!blob) return toast('Ajoutez d’abord une photo');
+    save.flush();
+    const wait = aiWait('Analyse de la photo…', 'L’IA regarde la photo : 5 à 20 secondes.');
+    const res = await aiCall('obs', { image: await blobB64(blob), mime: blob.type || 'image/jpeg' }); wait();
+    if (!res?.ok) return toast(AI_ERR[res?.error] || 'L’IA n’a pas pu analyser la photo. Décrivez-la à la main.', 6000);
+    const p = res.obs, T = OBS_TYPES[p.type];
+    const rows = [['Constat', p.description], ['Mesure immédiate', p.immediate], ['Action corrective', p.action ? `${p.action} · priorité ${(PRIO_FR[p.priority] || '').toLowerCase()}` : '']].filter(r => r[1]);
+    openSheet(`<h3>Proposition de l’IA</h3>
+      <div class="ai-obs"><span class="obs-tag" style="--oc:${T.c}">${ic(T.icon, 14)} ${T.l}</span>${p.hazard ? `<span class="muted small">${esc(p.hazard)}</span>` : ''}</div>
+      <div class="ai-rows">${rows.map(([l, v]) => `<div class="kv kv-long"><span>${l}</span><b>${esc(v)}</b></div>`).join('')}</div>
+      <p class="muted small">L’IA peut se tromper : relisez et corrigez avant d’enregistrer.</p>
+      <div class="flow-2"><button type="button" class="btn" data-close>Annuler</button><button type="button" class="btn primary" id="ai-ok">${ic('check', 18)} Appliquer</button></div>`, (el, close) => {
+      el.querySelector('#ai-ok').onclick = () => {
+        view.querySelector(`[data-type="${p.type}"]`)?.click();
+        const d = view.querySelector('[data-k="description"]'); if (d && p.description && !o.description?.trim()) { d.value = p.description; o.description = p.description; }
+        const im = view.querySelector('[data-k="immediate"]'); if (im && p.immediate && !o.immediate?.trim()) { im.value = p.immediate; o.immediate = p.immediate; im.closest('details')?.setAttribute('open', ''); }
+        o.ai = { at: new Date().toISOString(), by: cloud.uid(), action: p.action, priority: p.priority, hazard: p.hazard };
+        save.flush(); close(); toast(p.action ? 'Observation remplie : relisez puis créez l’action corrective' : 'Observation remplie : relisez-la');
+      };
+    });
+  };
   drawThumbs();
   view.addEventListener('input', e => { const k = e.target.dataset.k; if (!k || k === 'subId') return; o[k] = e.target.value; save(); });
   view.addEventListener('change', async e => {
@@ -2690,6 +2715,7 @@ async function vObs(id) {
     toast('Compression…'); o.photos = [...(o.photos || []), ...await addPhotos(e.target.files)]; save.flush(); drawThumbs(); e.target.value = '';
   });
   view.addEventListener('click', async e => {
+    if (e.target.closest('#o-ai')) return aiObs();
     const t = e.target.closest('[data-type]');
     if (t && !t.disabled) {
       o.type = t.dataset.type; save.flush(); navigator.vibrate?.(10);
@@ -2712,8 +2738,8 @@ async function vObs(id) {
   });
   $('#o-act')?.addEventListener('click', async () => {
     save.flush();
-    const a = await createAction(null, { subId: o.subId || null, planId: o.pin ? planId : null, pin: o.pin || null, observation: o.description || '', priority: o.type === 'act' ? 'High' : 'Medium' });
-    a.obsId = o.id; a.zone = o.zone || ''; await db.put('actions', a);
+    const a = await createAction(null, { subId: o.subId || null, planId: o.pin ? planId : null, pin: o.pin || null, observation: o.description || '', priority: o.ai?.priority || (o.type === 'act' ? 'High' : 'Medium') });
+    a.obsId = o.id; a.zone = o.zone || ''; if (o.ai?.action && !a.corrective) a.corrective = o.ai.action; await db.put('actions', a);
     location.hash = '#/action/' + a.id;
   });
   $('#o-del')?.addEventListener('click', async () => {
@@ -2727,7 +2753,11 @@ const STAGES = { draft: { l: 'Brouillon', c: '#9AA6B8' }, validate: { l: 'Valida
 const sevChip = s => s && SEV[s] ? `<span class="sev-chip" style="--sc:${SEV[s].c};--sf:${SEV[s].fg}">${esc(SEV[s].fr || s)}</span>` : '<span class="muted">—</span>';
 const CH_ST_FR = { 'SDS to be reviewed': 'FDS à vérifier', 'Under HSE Assessment': 'Évaluation HSE en cours', Validated: 'Validé', 'Rejected For Use': 'Refusé' }, chStFR = x => CH_ST_FR[chStage(x)] || chStage(x);
 const CH_PPE = ['Gants de protection', 'Lunettes de protection', 'Écran facial', 'Masque respiratoire', 'Vêtements de protection', 'Chaussures de sécurité'], CH_DANGER = { faible: '#2E7D32', moyen: '#C98A00', 'élevé': '#C62828' };
-const AI_ERR = { not_configured: 'L’IA n’est pas encore activée : la clé du service d’IA doit être ajoutée dans Supabase.', quota: 'Limite du jour atteinte pour l’IA. Réessayez demain.', not_sds: 'Ce document ne ressemble pas à une fiche de données de sécurité.', file: 'Fichier refusé : il faut un PDF de moins de 8 Mo.', busy: 'Le service d’IA est occupé. Réessayez dans une minute.', auth: 'Reconnectez-vous puis réessayez.' };
+const blobB64 = b => new Promise((ok, ko) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = ko; fr.readAsDataURL(b); });
+const aiReady = () => { if (!cloud.enabled) { toast('L’IA fonctionne en mode équipe (connexion nécessaire).', 5000); return false; } if (!navigator.onLine) { toast('Pas de réseau : l’IA a besoin d’une connexion.', 5000); return false; } return true; };
+const aiWait = (t, d) => openSheet(`<h3>${t}</h3><p class="muted">${d}</p><div class="ai-wait"><i></i></div>`);
+async function aiCall(task, payload) { try { return await cloud.ai(task, payload); } catch (err) { return { ok: false, error: err?.name === 'AbortError' ? 'busy' : 'service' }; } }
+const AI_ERR = { not_configured: 'L’IA n’est pas encore activée : la clé du service d’IA doit être ajoutée dans Supabase.', not_site: 'La photo ne montre pas une situation de chantier.', not_lift: 'Ce document ne ressemble pas à un lifting plan.', image: 'Photo refusée : réessayez avec une autre photo.', quota: 'Limite du jour atteinte pour l’IA. Réessayez demain.', not_sds: 'Ce document ne ressemble pas à une fiche de données de sécurité.', file: 'Fichier refusé : il faut un PDF de moins de 8 Mo.', busy: 'Le service d’IA est occupé. Réessayez dans une minute.', auth: 'Reconnectez-vous puis réessayez.' };
 const stageChip = st => `<span class="stage-chip" style="--sc:${STAGES[st]?.c || '#999'};--sf:${STAGES[st]?.fg || '#fff'}">${esc(STAGES[st]?.fr || STAGES[st]?.l || st)}</span>`;
 const incTypes = i => (i.types || []).map(t => INC_TYPE_FR[t] || t).join(', ');
 const incOpen = i => !['closed', 'cancelled', 'draft'].includes(i.stage);
@@ -3187,6 +3217,17 @@ function stepPicker(step, requester, onPick) {
   const hasJob = Object.values(DIR).some(p => p.job === S.job);
   personSheet({ title: `Étape ${step + 1} · ${S.l}`, hint: hasJob ? `Choisissez le ${S.l} qui approuvera ce permis.` : `Personne n’a encore la fonction « ${S.l} » dans l’équipe : choisissez une personne au-dessus du demandeur.`,
     only: hasJob ? (p => p.job === S.job) : (p => isAbove(p.id, requester)), onPick });
+}
+/** v4.86 : depuis un lifting plan validé — permis de levage déjà relié au lifting plan (la RAMS reste à choisir) */
+async function newLiftPermit(l) {
+  const p = await db.put('permits', {
+    ref: shortRef('PTW'), owner: cloud.uid(), projectId: l.projectId || PROJECT?.id || DEFAULT_PROJECT, type: 'lifting', status: 'draft', step: 0, approver: null, approvals: [],
+    holderName: cloud.enabled ? cloud.myName() : (await getSettings()).inspector || '', holderPhone: '', holderEmail: cloud.enabled ? cloud.myEmail() : '',
+    subId: l.subId || null, company: l.company || DIR[cloud.uid()]?.company || '', ramsId: null, liftId: l.id, zone: l.zone || '', planId: l.planId || null, pin: l.pin || null,
+    description: l.title || '', startDate: l.startDate || todayISO(), startTime: '07:00', endDate: l.endDate || l.startDate || todayISO(), endTime: '17:00', workers: '',
+    x: { planNo: [l.ref, l.rev].filter(Boolean).join(' '), planApproved: true, whatLifted: l.title || '', supName: l.supName || '' }, photos: [] });
+  toast('Permis de levage créé : choisissez la RAMS puis envoyez-le');
+  location.hash = '#/permit/' + p.id;
 }
 async function newPermit(at = {}) {
   openSheet(`<h3>Nouveau permis</h3><p class="muted">Quel type de travaux ?</p>
@@ -7327,6 +7368,10 @@ async function vLift(id) {
   const owner = !teamOn() || !l.owner || l.owner === cloud.uid(), admin = cloud.enabled && cloud.isAdmin();
   const edit = ['draft', 'refused'].includes(l.status) && (owner || admin) && (!cloud.enabled || cloud.canEdit('permit'));
   const myTurn = l.status === 'pending' && (l.approver === cloud.uid() || admin);
+  // v4.86 : lifting plan validé → permis de levage (lifting plan + RAMS) → permis approuvé = levage autorisé
+  const lperm = (await pAll('permits')).filter(p => !p.deleted && p.liftId === l.id && !['cancelled', 'refused'].includes(p.status)).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))[0] || null;
+  const lpRams = lperm?.ramsId ? await db.get('rams', lperm.ramsId) : null;
+  const permOK = lperm && ['approved', 'closed'].includes(lperm.status);
   setTop({ title: l.ref ? `Lifting plan ${l.ref}` : 'Nouveau lifting plan', sub: l.title || '', back: '#/lifts' });
   const save = debounce(() => db.put('lifts', l), 300); onCleanup(() => save.flush());
   const plan = plans[l.planId] || planList[0];
@@ -7338,7 +7383,10 @@ async function vLift(id) {
     <div class="muted small">${esc([l.ref, comp].filter(x => x && x !== '—').join(' · '))}</div>
     ${l.status === 'refused' ? `<div class="flow-refused">${ic('x', 18)}<span><b>Refusé par ${esc(personFull(l.refusal?.by))}</b><small>${esc(l.refusal?.note || '')}</small></span></div>` : ''}
     ${l.status === 'approved' && issues.length ? `<div class="flow-refused">${ic('alert', 18)}<span><b>Levage non autorisé aujourd’hui</b><small>${issues.map(esc).join(' · ')}</small></span></div>` : ''}
-    ${l.status === 'approved' && !issues.length ? `<div class="lift-ok">${ic('check', 18)}<span><b>Levage autorisé aujourd’hui</b><small>Validé par ${esc(personFull(l.approval?.by, '—'))}${l.approval?.at ? ' le ' + dateFR(l.approval.at.slice(0, 10)) : ''}</small></span></div>` : ''}
+    ${l.status === 'approved' && !issues.length && permOK ? `<div class="lift-ok">${ic('check', 18)}<span><b>Levage autorisé aujourd’hui</b><small>Validé par ${esc(personFull(l.approval?.by, '—'))}${l.approval?.at ? ' le ' + dateFR(l.approval.at.slice(0, 10)) : ''}</small></span></div>` : ''}
+    ${l.status === 'approved' ? `<div class="lp-perm ${permOK ? 'ok' : ''}"><span class="lp-step">${ic('permit', 18)}</span><span class="grow"><b>${lperm ? `Permis de levage ${esc(lperm.ref || '')}` : 'Étape suivante : le permis de levage'}</b>
+      <small>${lperm ? esc([PSTATUS[lperm.status]?.fr, lpRams ? 'RAMS ' + (lpRams.ref || lpRams.name) : 'RAMS à choisir'].filter(Boolean).join(' · ')) : 'Levage autorisé seulement quand le permis (lifting plan + RAMS) est approuvé.'}</small></span>
+      ${lperm ? `<a class="btn small-btn" href="#/permit/${lperm.id}">Ouvrir</a>` : (!cloud.enabled || cloud.can('permit')) ? `<button class="btn primary small-btn" id="l-mkperm">${ic('plus', 16)} Créer le permis</button>` : ''}</div>` : ''}
     <div class="flow-btns">${edit ? `<button class="btn primary block" data-lgo="submit">${ic('check', 18)} Envoyer pour validation</button>`
       : myTurn ? `<div class="flow-2"><button class="btn danger" data-lgo="refuse">${ic('x', 18)} Refuser</button><button class="btn primary" data-lgo="approve">${ic('check', 18)} Valider</button></div>`
       : l.status === 'pending' ? `<p class="flow-wait">${ic('clock', 18)}<span>En attente de validation par <b>${esc(personFull(l.approver, '—'))}</b></span></p>`
@@ -7364,7 +7412,8 @@ async function vLift(id) {
     ${l.interference || l.notes ? `<div class="section-head"><span>Consignes</span></div><div class="card">${l.interference ? `<p style="margin-top:0"><b>Interférences / rotation :</b> ${esc(l.interference)}</p>` : ''}${l.notes ? `<p style="margin-bottom:0">${esc(l.notes)}</p>` : ''}</div>` : ''}`;
   const f = (lab, k, type = 'text', extra = '') => `<label class="f">${lab}</label><input class="in" data-x="${k}" type="${type}" value="${esc(l[k] ?? '')}" ${extra}>`;
   const cf = (lab, k, type = 'text', extra = '') => `<label class="f">${lab}</label><input class="in" data-c="${k}" type="${type}" value="${esc(l.crane[k] ?? '')}" ${extra}>`;
-  const form = `<div class="section-head"><span>Le lifting plan</span></div><div class="card" id="l-form">
+  const form = `<div class="card ai-card"><span class="set-ic">${ic('bulb', 20)}</span><div class="grow"><b>Remplir avec l’IA</b><small>Déposez le PDF du lifting plan (téléchargé depuis SharePoint) : l’IA remplit les champs, vous vérifiez. Le PDF n’est pas conservé.</small></div><label class="btn">${ic('upload', 18)} Choisir le PDF<input type="file" accept="application/pdf,.pdf" class="hidden-input" id="l-ai"></label></div>
+    <div class="section-head"><span>Le lifting plan</span></div><div class="card" id="l-form">
       <div class="btns" style="margin:0"><div>${f('N° <span class="req">*</span>', 'ref', 'text', 'placeholder="ex. LP-016"')}</div><div>${f('Révision', 'rev', 'text', 'placeholder="R0"')}</div></div>
       ${f('Opération <span class="req">*</span>', 'title', 'text', 'placeholder="ex. Pose des chambres fibre VKE"')}
       <label class="f">Entreprise</label><select class="in" data-x="subId"><option value="">JDN-Besix / autre</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === l.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
@@ -7399,6 +7448,36 @@ async function vLift(id) {
     const root = $('#l-form').parentElement;
     const useRedraw = () => { const u = $('#l-use'); if (u) u.innerHTML = 'Utilisation : ' + liftUseHTML(l); };
     root.addEventListener('input', e => { const k = e.target.dataset.x, c = e.target.dataset.c; if (k) { l[k] = e.target.type === 'number' ? (e.target.value === '' ? null : +e.target.value) : e.target.value; useRedraw(); save(); } if (c) { l.crane[c] = e.target.value; save(); } });
+    // v4.87 : PDF du lifting plan → champs préremplis par l'IA (après relecture)
+    $('#l-ai')?.addEventListener('change', async e => {
+      const file = e.target.files[0]; e.target.value = ''; if (!file || !aiReady()) return;
+      if (file.size > 8e6 || !/pdf$/i.test(file.type || file.name)) return toast(AI_ERR.file, 5000);
+      save.flush();
+      const wait = aiWait('Lecture du lifting plan…', 'L’IA lit le document : 10 à 40 secondes. Gardez l’app ouverte.');
+      const res = await aiCall('lift', { pdf: await blobB64(file) }); wait();
+      if (!res?.ok) return toast(AI_ERR[res?.error] || 'L’IA n’a pas pu lire ce document. Remplissez la fiche à la main.', 6000);
+      const p = res.lift, c = p.crane || {};
+      const rows = [['N°', [p.ref, p.rev].filter(Boolean).join(' ')], ['Opération', p.title], ['Dates', [p.startDate && dateFR(p.startDate), p.endDate && dateFR(p.endDate)].filter(Boolean).join(' → ')], ['Entreprise', p.company],
+        ['Engin', [LIFT_CRANES[c.type], c.model].filter(Boolean).join(' · ')], ['Loueur', c.supplier], ['Contrôle grue jusqu’au', c.inspection && dateFR(c.inspection)],
+        ['Charge brute max', p.maxLoad && p.maxLoad + ' t'], ['Rayon', p.radius && p.radius + ' m'], ['Capacité au rayon', p.capacity && p.capacity + ' t'], ['Vent max', p.windMax && p.windMax + ' km/h'],
+        ['Lifting supervisor', [p.supName, p.supPhone].filter(Boolean).join(' · ')], ['Grutier', p.opName], ['Interférences', p.interference], ['Consignes', p.notes]].filter(r => r[1]);
+      const use = p.maxLoad && p.capacity ? p.maxLoad / p.capacity : null;
+      openSheet(`<h3>Proposition de l’IA</h3>
+        ${use > .9 ? `<div class="flow-refused">${ic('alert', 18)}<span><b>Utilisation de la grue : ${Math.round(use * 100)} %</b><small>Au-dessus de 90 % : à vérifier avec le lifting supervisor.</small></span></div>` : ''}
+        ${c.inspection && c.inspection < todayISO() ? `<div class="flow-refused">${ic('alert', 18)}<span><b>Contrôle de la grue expiré</b><small>Valable jusqu’au ${dateFR(c.inspection)}.</small></span></div>` : ''}
+        <div class="ai-rows">${rows.map(([l, v]) => `<div class="kv ${String(v).length > 40 ? 'kv-long' : ''}"><span>${l}</span><b>${esc(String(v))}</b></div>`).join('') || '<p class="muted">Rien trouvé dans le document.</p>'}</div>
+        <p class="muted small">L’IA peut se tromper : comparez avec le PDF avant d’envoyer pour validation.</p>
+        <div class="flow-2"><button type="button" class="btn" data-close>Annuler</button><button type="button" class="btn primary" id="ai-ok">${ic('check', 18)} Remplir la fiche</button></div>`, (el, close) => {
+        el.querySelector('#ai-ok').onclick = () => {
+          for (const k of ['ref', 'rev', 'title', 'startDate', 'endDate', 'supName', 'supPhone', 'opName', 'interference', 'notes']) if (p[k]) l[k] = p[k];
+          for (const k of ['maxLoad', 'radius', 'capacity', 'windMax']) if (p[k]) l[k] = p[k];
+          for (const k of ['type', 'model', 'supplier', 'inspection']) if (c[k]) l.crane[k] = c[k];
+          if (p.company && !l.subId) { const m = subList.find(x => !x.archived && x.name.toLowerCase().includes(p.company.toLowerCase().split(/\s+/)[0])); if (m) l.subId = m.id; else l.company = p.company; }
+          l.ai = { at: new Date().toISOString(), by: cloud.uid() };
+          save.flush(); close(); render(); toast('Fiche remplie : vérifiez puis envoyez pour validation');
+        };
+      });
+    });
     root.addEventListener('change', e => { const k = e.target.dataset.x, c = e.target.dataset.c; if (e.target.tagName === 'SELECT') { if (k) l[k] = e.target.value || null; if (c) l.crane[c] = e.target.value; save.flush(); } });
     reqProgress(root);
   }
@@ -7442,6 +7521,7 @@ async function vLift(id) {
     view.addEventListener('input', e => { if (e.target.dataset.x === 'radius' || e.target.dataset.c === 'model') { if (plan.scale && l.radius) l.reach = reachNow(); pv.setAreas([...zones, ...areaOf()]); info(); } });
   }
   view.addEventListener('click', async e => {
+    if (e.target.closest('#l-mkperm')) { save.flush(); return newLiftPermit(l); }
     const g = e.target.closest('[data-lgo]'); if (!g) return;
     save.flush(); const op = g.dataset.lgo;
     if (op === 'submit') {

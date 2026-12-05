@@ -1957,3 +1957,42 @@ a.mf-row, a.mf-row:hover { text-decoration: none; color: var(--ink); }
   :root[data-theme="dark"] .side-foot { border-bottom-color: var(--line); }
 }
 @media (min-width: 1024px) { .side-foot .side-ver { display: none; } }
+/* v4.85 : accueil PC — grille équilibrée (6 × 2), sans bandeau de synchro, à faire en pleine largeur */
+@media (min-width: 1024px) {
+  main.v-home > .reg-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
+  main.v-home > .reg-grid .reg-extra[href="#/kb"] { display: flex !important; }
+  main.v-home > .reg-grid .reg-extra[href="#/kb"] .reg-ic2 { width: 52px; height: 52px; }
+  main.v-home > .reg-grid .reg-extra[href="#/kb"] .reg-ic2 svg { width: 40px; height: 40px; stroke-width: 1.5; }
+  main.v-home > .reg-links { display: none; }
+  main.v-home > .sync-pill { display: none !important; }
+  main.v-home > .home-kpi { margin-bottom: 36px; }
+  main.v-home > .home-kpi .hk { padding: 18px 22px; gap: 4px; }
+  main.v-home > .home-kpi .hk b { font-size: 36px; }
+  main.v-home .ib-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  main.v-home .ib-block:has(.ib-pc) { grid-column: 1 / -1; }
+  main.v-home .ib-block { min-height: 0; padding: 18px 20px; }
+  main.v-home .ib-block.ib-empty { padding: 14px 20px; }
+  main.v-home .ib-block.ib-empty .ib-none { display: none; }
+  main.v-home .ib-block.ib-empty .ib-h { margin: 0; opacity: .75; }
+  main.v-home .ib-pc { overflow-x: visible; }
+}
+@media (min-width: 1024px) {
+  main.v-home > .reg-grid .reg-extra[href="#/kb"] .reg-ic2 { display: grid !important; place-items: center; color: var(--c-blue); background: none; margin-bottom: 4px; }
+  main.v-home .ib-pc th:nth-child(n+7), main.v-home .ib-pc td:nth-child(n+7) { display: none; }
+}
+/* v4.86 : lifting plan → permis de levage */
+.lp-perm { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--orange-soft, #FFF6EB); box-shadow: inset 3px 0 0 #E08A00; }
+.lp-perm.ok { background: var(--green-soft, #EFF8F1); box-shadow: inset 3px 0 0 var(--c-green, #2E7D32); }
+.lp-perm .grow { display: grid; gap: 2px; min-width: 0; }
+.lp-perm small { color: var(--muted); line-height: 1.4; }
+.lp-step { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 10px; background: var(--surface); color: var(--brand); }
+:root[data-theme="dark"] .lp-perm { background: var(--surface-2); }
+.lp-perm { flex-wrap: wrap; }
+.lp-perm .grow { flex: 1 1 200px; }
+@media (max-width: 1023px) { .lp-perm > .btn { flex: 1 1 100%; min-height: 48px; } }
+/* v4.87 : IA — photo → observation */
+.ai-btn { margin-top: 10px; color: #5B3FE0; border-color: color-mix(in srgb, #6B4EFF 35%, var(--line)); background: color-mix(in srgb, #6B4EFF 6%, var(--surface)); }
+.ai-btn .ic { color: #5B3FE0; }
+.ai-obs { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0 12px; }
+.ai-obs .obs-tag { color: #fff; background: var(--oc); padding: 4px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+:root[data-theme="dark"] .ai-btn, :root[data-theme="dark"] .ai-btn .ic { color: #B9A8FF; }
