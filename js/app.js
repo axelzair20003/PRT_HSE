@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.99.0';
+export const APP_VERSION = '5.0.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -44,21 +44,24 @@ const FRESH = new Map();
 const sigOf = d => JSON.stringify(d, (k, v) => (k === 'updatedAt' ? undefined : v));
 const markFresh = d => { FRESH.set(d.id, null); return d; };
 function ghost(store, doc) {
-  if (!FRESH.has(doc.id)) return;
+  if (!FRESH.has(doc.id)) return null;
   if (FRESH.get(doc.id) === null) FRESH.set(doc.id, sigOf(doc));
-  const s0 = FRESH.get(doc.id);
+  const s0 = FRESH.get(doc.id); let base = s0;
   cleanups.push(() => {
     if (location.hash.includes(doc.id)) return; // la même fiche se redessine
     FRESH.delete(doc.id);
     if (/^#\/(action|obs|incident|rams|lift|permit|event|equip|chem)\//.test(location.hash)) return; // on part vers une fiche liée : on garde
-    if (sigOf(doc) !== s0) return;
+    if (sigOf(doc) !== base) return;
     db.get(store, doc.id).then(cur => { if (cur && !cur.deleted && sigOf(cur) === s0) return db.remove(store, doc.id); }).catch(() => {});
   });
+  // certains écrans complètent la fiche à l'ouverture (valeurs par défaut) : ils appellent ceci une fois affichés
+  return () => { base = sigOf(doc); };
 }
 const onCleanup = f => cleanups.push(f);
 
 function toast(msg, ms = 2200) {
-  const t = $('#toast'); t.textContent = msg; t.classList.toggle('ok', /^(Observation enregistrée|Action enregistrée|Permis approuvé|RAMS approuvée|Lifting plan validé|Approuvée? ·|Validé ·|Projet créé|Accès appliqués)/.test(msg)); t.classList.add('show');
+  const t = $('#toast'); t.textContent = msg; t.classList.toggle('ok', /^(Observation enregistrée|Action enregistrée|Produit enregistré|Permis approuvé|RAMS approuvée|Lifting plan validé|Approuvée? ·|Validé ·|Projet créé|Accès appliqués)/.test(msg)); t.classList.add('show');
+  if (t.classList.contains('ok')) { try { navigator.vibrate?.(35); } catch { /* pas de vibreur */ } } // confirmation sentie avec des gants (Android)
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
 }
 
@@ -876,6 +879,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.0', 'Décembre 2026', ['Android : petite vibration quand une fiche est enregistrée, et raccourcis en appuyant longtemps sur l’icône', 'Réglages : rubrique « Informations légales » (confidentialité, mentions légales, conditions, licences)', 'Confidentialité : le suivi des pannes et l’assistant IA y sont maintenant décrits', 'Produit dangereux : bouton « Enregistrer » sous le pouce, plus de fiche vide après une tuile touchée par erreur']],
   ['4.99', 'Décembre 2026', ['Incident : le bouton « Déclarer » reste sous le pouce', 'Anglais et néerlandais : accueil, aide et messages récents traduits']],
   ['4.98', 'Décembre 2026', ['Une fiche ouverte par erreur ne laisse plus de brouillon vide', 'Action corrective : bouton « Enregistrer » sous le pouce', 'Textes plus lisibles en plein soleil (barre du bas, étiquettes)', 'L’onglet du bas s’appelle « Accueil »']],
   ['4.97', 'Décembre 2026', ['Ouverture un peu plus rapide au premier lancement', 'Observation : bouton « Terminé » toujours sous le pouce', 'Bouton d’accueil plus facile à toucher en haut de l’écran']],
@@ -4133,6 +4137,7 @@ async function newRegItem(kind, at = {}) {
   const rec = kind === 'equipment'
     ? await db.put('equipment', { ...base, type: 'extinguisher', name: '', serial: '', period: 12, lastCheck: null, nextCheck: null, outOfService: false, checks: [] })
     : await db.put('chemicals', { ...base, name: '', supplier: '', ghs: [], quantity: null, unit: 'L', container: '', storage: '', usage: '', approved: null });
+  if (kind === 'chemical') markFresh(rec);
   location.hash = REG[kind].item + rec.id;
 }
 async function vRegList(kind) {
@@ -4190,6 +4195,7 @@ async function vRegItem(kind, id) {
   const R = REG[kind];
   const x = await db.get(R.store, id);
   if (!x || x.deleted) return vNotFound();
+  const settle = ghost(R.store, x);
   await loadDir();
   const { subs, subList, plans, planList } = await maps();
   setTop({ title: x.name || (kind === 'equipment' ? 'Nouvel équipement' : 'Nouveau produit'), sub: R.title, back: R.route });
@@ -4228,7 +4234,15 @@ async function vRegItem(kind, id) {
     <div class="card">${placeHTML('q', x, plans[planId], { h: 30 })}</div>
     ${kind === 'equipment' ? `<div class="section-head"><span>Historique des contrôles</span></div>
       <div class="card">${(x.checks || []).length ? `<ol class="history">${[...x.checks].reverse().map(c => `<li class="${c.ok ? 'h-approve' : 'h-refuse'}"><span><b>${c.ok ? 'Conforme' : 'Non conforme'}</b> <span class="muted">par ${esc(personFull(c.by, c.byName || '—'))}</span>${c.note ? `<q>${esc(c.note)}</q>` : ''}</span><small>${dateFR(c.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de contrôle.</p>'}</div>` : ''}
-    ${isMine(x) || cloud.isAdmin() ? `<button class="btn danger block" id="q-del" style="margin-top:16px">${ic('trash')} Supprimer</button>` : ''}`;
+    ${isMine(x) || cloud.isAdmin() ? `<button class="btn danger block" id="q-del" style="margin-top:16px">${ic('trash')} Supprimer</button>` : ''}
+    <p class="muted small" style="text-align:center">Enregistrement automatique</p>
+    ${kind === 'chemical' && (isMine(x) || cloud.isAdmin()) ? `<div class="done-bar"><button class="btn primary block" id="q-done">${ic('check', 20)} Enregistrer</button></div>` : ''}`;
+  // v5.0 : bouton « Enregistrer » sous le pouce (l'enregistrement reste automatique)
+  $('#q-done')?.addEventListener('click', async () => {
+    if (!(x.name || '').trim()) { toast('Indiquez d’abord le nom du produit'); view.querySelector('[data-f="name"], input[name="name"], #q-f input')?.focus(); return; }
+    await save.flush(); toast('Produit enregistré'); location.hash = R.route;
+  });
+  settle?.();
   bindFields($('#q-f'), x, fl => fl ? save.flush() : save());
   if (kind === 'chemical') {
     // v4.81 : FDS (PDF) → proposition de fiche par l'IA ; rien n'est écrit tant que la personne n'a pas validé
@@ -7103,7 +7117,6 @@ async function vSettings() {
       <a href="#" id="set-viewas">${ic('eye')}<span class="grow"><b>Voir l’app comme…</b><small>Conducteur, magasinier, HSE, sous-traitant : aperçu de leur écran</small></span>${ic('chevron')}</a>
     </div>` : ''}
     <div class="section-head"><span>Aide</span></div>
-    <div class="menu-list set-list" style="margin-bottom:8px"><a href="#/privacy">${ic('shield')}<span class="grow"><b>Confidentialité et mentions légales</b><small>Vos données, vos droits, conditions d’utilisation</small></span>${ic('chevron')}</a></div>
     <div class="menu-list set-list">
       <button type="button" id="guide">${ic('lifebuoy')}<span class="grow"><b>Guide de démarrage</b><small>Les 4 onglets de l’app en 30 secondes</small></span>${ic('chevron')}</button>
     </div>
@@ -7117,6 +7130,13 @@ async function vSettings() {
       ${cloud.enabled && cloud.isAdmin() ? `<button type="button" id="bk-srv">${ic('download')}<span class="grow"><b>Sauvegarde complète du serveur</b><small>Toutes les fiches, les comptes et les photos · à ranger sur OneDrive ou SharePoint, une fois par semaine</small></span>${ic('chevron')}</button>` : ''}
       <button type="button" id="bk">${ic('download')}<span class="grow"><b>${cloud.enabled ? 'Sauvegarde de cet appareil' : 'Sauvegarde complète'}</b><small>Fichier JSON des données de cet appareil</small></span>${ic('chevron')}</button>
       ${cloud.enabled ? '' : `<label>${ic('upload')}<span class="grow"><b>Restaurer une sauvegarde</b><small>Remplace les données de cet appareil</small></span>${ic('chevron')}<input type="file" accept="application/json,.json" class="hidden-input" id="rs"></label>`}
+    </div>
+    <div class="section-head"><span>Informations légales</span></div>
+    <div class="menu-list set-list">
+      <a href="#/privacy?s=data">${ic('shield')}<span class="grow"><b>Confidentialité</b><small>Vos données et vos droits</small></span>${ic('chevron')}</a>
+      <a href="#/privacy?s=legal">${ic('building')}<span class="grow"><b>Mentions légales</b><small>Éditeur et hébergement</small></span>${ic('chevron')}</a>
+      <a href="#/privacy?s=terms">${ic('clipboard')}<span class="grow"><b>Conditions d’utilisation</b><small>Les règles d’usage de l’app</small></span>${ic('chevron')}</a>
+      <a href="#/privacy?s=lic">${ic('book')}<span class="grow"><b>Licences open source</b><small>Bibliothèques utilisées</small></span>${ic('chevron')}</a>
     </div>
     ${cloud.enabled ? `<div class="section-head"><span>Mon compte</span></div>
     <div class="menu-list set-list">
@@ -7766,10 +7786,12 @@ async function vReport(id) {
 }
 
 /** Confidentialité (RGPD) : ce que l'app enregistre, pourquoi, qui le voit, combien de temps, vos droits */
-async function vPrivacy() {
-  setTop({ title: 'Confidentialité', sub: 'Vos données · mentions légales', back: '#/settings' });
+async function vPrivacy(q) {
+  // v5.0 : quatre rubriques séparées (Réglages → Informations légales) ; sans rubrique demandée, la page complète
+  const sec = q?.get('s') || '', TT = { legal: 'Mentions légales', terms: 'Conditions d’utilisation', lic: 'Licences open source' };
+  setTop({ title: TT[sec] || 'Confidentialité', sub: TT[sec] ? 'Informations légales' : sec === 'data' ? 'Vos données et vos droits' : 'Vos données · mentions légales', back: '#/settings' });
   const to = await helpTo();
-  view.innerHTML = `<div class="card prose">
+  view.innerHTML = `<div class="card prose" data-sec="data">
     <h3 style="margin-top:0">Ce que l’app enregistre</h3><p>Votre nom, votre adresse email, votre fonction, votre entreprise et votre supérieur direct ; ce que vous saisissez (observations, audits, incidents, permis, actions…) avec les photos et signatures ; la date de chaque saisie. Si vous activez les notifications : l’adresse technique de votre téléphone pour vous les envoyer.</p>
     <h3>Pourquoi</h3><p>Uniquement pour la gestion HSE du chantier : suivi de la sécurité, des actions et des approbations. Aucune publicité, aucune revente, aucun suivi de localisation.</p>
     <h3>Qui les voit</h3><p>Selon vos droits : vos propres éléments, ceux qui vous sont assignés et les registres du projet. Les administrateurs du projet voient tout. Les données sont hébergées chez Supabase (serveur en Union européenne, Paris).</p>
@@ -7780,19 +7802,27 @@ async function vPrivacy() {
     <h3>Services utilisés</h3><ul>
       <li><b>Supabase</b> (Union européenne, Paris) : base de données, photos et comptes.</li>
       <li><b>GitHub Pages</b> (GitHub Inc., États-Unis) : diffusion du code de l’application uniquement ; aucune donnée de chantier n’y est stockée.</li>
-      <li><b>Notifications</b> : transmises chiffrées par le service de votre téléphone (Apple ou Google) si vous les activez.</li></ul>
+      <li><b>Notifications</b> : transmises chiffrées par le service de votre téléphone (Apple ou Google) si vous les activez.</li>
+      <li><b>Suivi des pannes</b> (Sentry, serveur en Allemagne) : si l’app rencontre une erreur, l’erreur, l’écran concerné et le type d’appareil sont envoyés pour la corriger. Ni votre nom, ni votre email, ni ce que vous avez saisi.</li>
+      <li><b>Assistant IA</b> (facultatif, Google Gemini) : seulement quand vous touchez un bouton « IA », la photo ou le PDF choisi est envoyé pour analyse. L’IA propose, vous validez toujours. N’y envoyez ni visage reconnaissable ni document confidentiel. L’assistant peut être coupé pour tout un projet.</li></ul>
     <h3>Données sensibles</h3><p>Les informations sur une personne blessée lors d’un incident sont des données de santé : seuls les administrateurs et les personnes chargées de l’incident y ont accès.</p></div>
-  <div class="card prose" id="legal">
+  <div class="card prose" id="legal" data-sec="legal">
     <h3 style="margin-top:0">Mentions légales</h3>
     <p><b>Éditeur</b> : Axel Girard${to ? ` — contact : <a href="mailto:${esc(to)}">${esc(to)}</a>` : ''}.<br><b>Hébergement de l’application</b> : GitHub Pages, GitHub Inc., 88 Colin P. Kelly Jr. Street, San Francisco, CA 94107, États-Unis.<br><b>Hébergement des données</b> : Supabase, serveurs dans l’Union européenne (Paris).<br>Version ${APP_VERSION}.</p>
-    <h3>Conditions d’utilisation</h3><ul>
+</div><div class="card prose" data-sec="terms">
+    <h3 style="margin-top:0">Conditions d’utilisation</h3><ul>
       <li>L’app est un outil professionnel de gestion HSE du chantier, accessible uniquement sur invitation.</li>
       <li>Votre compte est personnel : ne partagez pas votre mot de passe.</li>
       <li>N’enregistrez que des informations utiles à la sécurité du chantier ; pas de photo sans rapport ni de propos injurieux.</li>
       <li>Ce qui est saisi doit être exact : les fiches servent au suivi HSE et peuvent être exportées pour les rapports du chantier.</li>
       <li>Un administrateur peut modifier vos droits, bloquer ou supprimer un compte, notamment en cas d’usage contraire à ces règles ou à la fin de votre mission.</li>
       <li>L’app est fournie telle quelle ; elle ne remplace ni les procédures HSE du chantier ni l’alerte des secours en cas d’urgence.</li></ul>
-    <h3>Licences</h3><p class="small">Police système de l’appareil. Bibliothèques : Supabase JS (MIT), jsPDF et jspdf-autotable (MIT), SheetJS (Apache 2.0), ExcelJS (MIT), PDF.js (Apache 2.0), qrcode-generator (MIT), jsQR (Apache 2.0). Icônes et illustrations créées pour l’application.</p></div>`;
+</div><div class="card prose" data-sec="lic">
+    <h3 style="margin-top:0">Licences open source</h3><p class="small">L’app utilise ces bibliothèques libres, chacune sous sa licence :</p>
+    <ul class="small"><li>Supabase JS — MIT</li><li>jsPDF et jspdf-autotable — MIT</li><li>ExcelJS — MIT</li><li>SheetJS — Apache 2.0</li><li>PDF.js — Apache 2.0</li><li>jsQR — Apache 2.0</li><li>qrcode-generator — MIT</li><li>Sentry SDK — MIT</li></ul>
+    <p class="small">Police système de l’appareil. Icônes et illustrations créées pour l’application.</p></div>
+    <p class="muted small" style="text-align:center;margin:12px 0 4px">${esc(BRAND.name)} · version ${APP_VERSION}</p>`;
+  if (sec) view.querySelectorAll('[data-sec]').forEach(c => { c.hidden = c.dataset.sec !== sec; });
 }
 // ---------- Lifting plans (v4.61) ----------
 // Le document complet reste sur SharePoint (lien) ; l'app garde l'essentiel du terrain : grue, charge / rayon / capacité,
@@ -8047,7 +8077,7 @@ function vNotFound() { setTop({ title: 'Introuvable', back: '#/' }); view.innerH
 // ROUTEUR
 // =====================================================================
 const routes = [
-  [/^\/privacy$/, () => vPrivacy(), 'more'],
+  [/^\/privacy$/, (q) => vPrivacy(q), 'more'],
   [/^\/?$/, vHome, 'home'],
   [/^\/new$/, vNew, 'home'],
   [/^\/join$/, () => { location.replace('#/'); }, 'home'],
