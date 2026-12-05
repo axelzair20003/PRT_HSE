@@ -14,8 +14,8 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.96.0';
-try { window.Sentry?.setTag?.('version', '4.96.0'); } catch { /* suivi des erreurs absent */ }
+export const APP_VERSION = '4.97.0';
+try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -41,7 +41,7 @@ let cleanups = [];
 const onCleanup = f => cleanups.push(f);
 
 function toast(msg, ms = 2200) {
-  const t = $('#toast'); t.textContent = msg; t.classList.toggle('ok', /^(Permis approuvé|RAMS approuvée|Lifting plan validé|Approuvée? ·|Validé ·|Projet créé|Accès appliqués)/.test(msg)); t.classList.add('show');
+  const t = $('#toast'); t.textContent = msg; t.classList.toggle('ok', /^(Observation enregistrée|Permis approuvé|RAMS approuvée|Lifting plan validé|Approuvée? ·|Validé ·|Projet créé|Accès appliqués)/.test(msg)); t.classList.add('show');
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
 }
 
@@ -859,6 +859,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['4.97', 'Décembre 2026', ['Ouverture un peu plus rapide au premier lancement', 'Observation : bouton « Terminé » toujours sous le pouce', 'Bouton d’accueil plus facile à toucher en haut de l’écran']],
   ['4.96', 'Décembre 2026', ['Un levage prévu aujourd’hui ou demain s’affiche sur l’accueil de toute l’équipe', 'Rappel le matin aux personnes concernées par le levage']],
   ['4.95', 'Décembre 2026', ['Onglet Aide : urgence, guides pas à pas, nouveautés', 'Proposer une idée ou signaler un problème, avec suivi de la réponse']],
   ['4.94', 'Décembre 2026', ['Circuits de validation réglables par projet', 'Accès réglables pour Sous-traitants, Metrics, Pilotage et Knowledge base']],
@@ -2852,7 +2853,8 @@ async function vObs(id) {
     ${edit && o.type !== 'good' ? `<button class="btn block" id="o-act">${ic('plus')} Créer une action corrective</button>` : ''}
     ${o.type === 'good' && !acts.length ? '<div class="card muted small">Bonne pratique : rien à suivre. Pensez à la partager avec l’entreprise.</div>' : ''}
     ${edit ? `<button class="btn danger block" id="o-del" style="margin-top:20px">${ic('trash')} Supprimer l’observation</button>` : ''}
-    <p class="muted small" style="text-align:center">Enregistrement automatique</p>`;
+    <p class="muted small" style="text-align:center">Enregistrement automatique</p>
+    ${edit ? `<div class="done-bar"><button class="btn primary block" id="o-done">${ic('check', 20)} Terminé</button></div>` : ''}`;
   if (!edit) {
     view.insertAdjacentHTML('afterbegin', `<div class="card muted small ro-note">${ic('eye', 16)} Observation d’une autre personne — consultation seule.</div>`);
     view.querySelectorAll('input, textarea, select, .obs-types button, .scores button').forEach(el => { el.disabled = true; });
@@ -2918,6 +2920,11 @@ async function vObs(id) {
     const a = await createAction(null, { subId: o.subId || null, planId: o.pin ? planId : null, pin: o.pin || null, observation: o.description || '', priority: o.ai?.priority || (o.type === 'act' ? 'High' : 'Medium') });
     a.obsId = o.id; a.zone = o.zone || ''; if (o.ai?.action && !a.corrective) a.corrective = o.ai.action; await db.put('actions', a);
     location.hash = '#/action/' + a.id;
+  });
+  // v4.97 : bouton « Terminé » à portée de pouce (l'enregistrement reste automatique)
+  $('#o-done')?.addEventListener('click', async () => {
+    if (!o.type) { toast('Choisissez d’abord le type d’observation'); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    await save.flush(); toast('Observation enregistrée'); location.hash = '#/observations';
   });
   $('#o-del')?.addEventListener('click', async () => {
     if (!await confirmBox('Supprimer cette observation ?', acts.length ? 'Les actions créées depuis cette observation sont conservées.' : '', 'Supprimer')) return;

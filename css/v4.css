@@ -2227,3 +2227,15 @@ a.mf-row, a.mf-row:hover { text-decoration: none; color: var(--ink); }
 .lift-banner > svg:last-child { color: var(--muted); flex: none; }
 @media (max-width: 1023px) { main.v-home > .lift-banner { order: -5; } }
 @media (min-width: 1024px) { main.v-home > .lift-banner { order: -1; margin-bottom: 24px; } }
+/* v4.97 : bouton d'accueil (logo en haut) à la taille d'un doigt */
+#top-home { min-height: 44px; min-width: 44px; align-items: center; justify-content: center; }
+/* v4.97 : barre « Terminé » collée au-dessus de la barre du bas sur téléphone (pouce) */
+.done-bar { margin-top: 16px; }
+@media (max-width: 1023px) {
+  .done-bar { position: sticky; bottom: calc(var(--safe-b) + 57px); z-index: 5; margin: 16px -12px 0; padding: 14px 12px 10px;
+    background: linear-gradient(to bottom, transparent, var(--bg) 28%); }
+  .done-bar .btn { min-height: 52px; font-size: 16px; box-shadow: 0 2px 4px rgba(16,24,40,.12), 0 8px 20px rgba(11,45,91,.22); }
+}
+@media (min-width: 1024px) { .done-bar { display: flex; justify-content: flex-end; } .done-bar .btn { width: auto; min-width: 220px; } }
+/* v4.97 : pastille d'envoi, zone de toucher agrandie sans changer son dessin */
+#net-bar { min-height: 36px; } #net-bar::after { content: ''; position: absolute; inset: -6px -4px; }
