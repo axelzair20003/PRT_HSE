@@ -100,6 +100,7 @@ export function createPlanViewer(container, opts) {
     clampView();
     stage.style.transform = `translate(${tx}px,${ty}px) scale(${s})`;
     stage.style.setProperty('--inv', 1 / s);
+    container.classList.toggle('pv-zoomed', s > baseS * 1.6);
     fitLabels();
     if (opts.cluster && W > 1) { const b = Math.round(Math.log(s) / Math.log(1.3)); if (b !== lastBucket) { lastBucket = b; renderPins(); } }
   };

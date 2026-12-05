@@ -14,8 +14,8 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, PERMIT_STEPS, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.88.0';
-try { window.Sentry?.setTag?.('version', '4.88.0'); } catch { /* suivi des erreurs absent */ }
+export const APP_VERSION = '4.90.0';
+try { window.Sentry?.setTag?.('version', '4.90.0'); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -685,13 +685,33 @@ const MODULES = [
   { k: 'action', label: 'Action', hint: 'À corriger', icon: 'action', c: '#2E7D32', href: '#/actions', perm: 'actions' },
   { k: 'subs', ill: 'subs', label: 'Sous-traitants', hint: 'Les entreprises', icon: 'users', c: '#00695C', href: '#/subs' },
 ];
-const modReady = m => !!(m.href || m.run) && (!m.perm || cloud.can(m.perm));
+/** v4.90 : modules actifs par projet (l'admin décoche ceux dont le chantier n'a pas besoin) */
+const PROJECT_MODS = [...MODULES.map(m => [m.k, m.label]), ['kb', 'Knowledge base'], ['metrics', 'Metrics HSE']];
+const modOff = k => !!PROJECT?.modulesOff?.includes(k);
+const TAB_MOD = { audits: 'inspection', obs: 'observation', inc: 'incident', events: 'communication', perm: 'permit', rams: 'rams', lifts: 'lifts', equip: 'equipment', chem: 'hazard', subs: 'subs', actions: 'action', metrics: 'metrics', kb: 'kb' };
+const TAB_PERM = { audits: 'audit', obs: 'obs', inc: 'incident', events: 'event', perm: 'permit', rams: 'permit', lifts: 'permit', equip: 'registers', chem: 'registers', actions: 'actions' };
+const ROUTE_MOD = [[/^\/(audits|insp\/)/, 'inspection'], [/^\/(observations|obs\/)/, 'observation'], [/^\/(incidents|incident\/)/, 'incident'], [/^\/(events|event\/)/, 'communication'],
+  [/^\/(permits|permit\/)/, 'permit'], [/^\/rams/, 'rams'], [/^\/(lifts|lift\/)/, 'lifts'], [/^\/(equipment|equip\/|eqreq|stock\/|scan)/, 'equipment'], [/^\/(chemicals|chem\/)/, 'hazard'],
+  [/^\/(actions|action\/)/, 'action'], [/^\/(metrics|metric\/)/, 'metrics'], [/^\/kb/, 'kb']];
+/** menu de gauche : on masque les modules désactivés pour le projet ou non ouverts pour le compte, et les titres de groupe vides */
+function applyNavAccess() {
+  document.querySelectorAll('#tabbar a[data-tab]').forEach(a => {
+    const t = a.dataset.tab, m = TAB_MOD[t], perm = TAB_PERM[t];
+    a.hidden = (m && modOff(m)) || (perm && cloud.enabled && cloud.level(perm) === 'false');
+  });
+  document.querySelectorAll('#tabbar .side-g').forEach(g => {
+    let n = g.nextElementSibling, any = false;
+    while (n && !n.classList.contains('side-g')) { if (n.matches('a[data-tab]') && !n.hidden) any = true; n = n.nextElementSibling; }
+    g.hidden = !any;
+  });
+}
+const modReady = m => !!(m.href || m.run) && (!m.perm || cloud.can(m.perm)) && !modOff(m.k);
 function registerGrid() {
   return `<div class="section-head"><span>Que voulez-vous enregistrer ?</span></div>
-    <div class="reg-grid">${MODULES.filter(m => (!cloud.enabled && !cloud.viewAs()) || modReady(m)).map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
+    <div class="reg-grid">${MODULES.filter(m => !modOff(m.k) && ((!cloud.enabled && !cloud.viewAs()) || modReady(m))).map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
       <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-ic2">${ic(MOD_IC[m.k] || 'file', 22)}</span><span class="reg-txt"><span class="reg-l">${esc(m.label)}</span>${m.hint ? `<span class="reg-h">${esc(m.hint)}</span>` : ''}</span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}
-      ${!cloud.enabled || cloud.isAdmin() || cloud.canEdit('audit') ? `<a class="reg-tile reg-extra" href="#/metrics"><span class="reg-ic2">${ic('chart', 22)}</span><span class="reg-txt"><span class="reg-l">Metrics HSE</span><span class="reg-h">Heures du mois</span></span></a>` : ''}
-      <a class="reg-tile reg-extra" href="#/kb"><span class="reg-ic2">${ic('file', 22)}</span><span class="reg-txt"><span class="reg-l">Knowledge base</span><span class="reg-h">Consignes à lire</span></span></a></div>
+      ${(!cloud.enabled || cloud.isAdmin() || cloud.canEdit('audit')) && !modOff('metrics') ? `<a class="reg-tile reg-extra" href="#/metrics"><span class="reg-ic2">${ic('chart', 22)}</span><span class="reg-txt"><span class="reg-l">Metrics HSE</span><span class="reg-h">Heures du mois</span></span></a>` : ''}
+      ${modOff('kb') ? '' : `<a class="reg-tile reg-extra" href="#/kb"><span class="reg-ic2">${ic('file', 22)}</span><span class="reg-txt"><span class="reg-l">Knowledge base</span><span class="reg-h">Consignes à lire</span></span></a>`}</div>
     <div class="reg-links pc-block"><a href="#/kb">${ic('file', 20)}<span>Knowledge base</span>${ic('chevron', 16)}</a><a href="#/metrics">${ic('chart', 20)}<span>Metrics HSE</span>${ic('chevron', 16)}</a></div>`;
 }
 // v4.50 : petit guide de démarrage (une seule fois, puis dans Réglages)
@@ -935,7 +955,7 @@ async function vHome() {
     <div class="greet-row"><section class="greet"><small>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</small><h1>${hello}${fn ? ' ' + esc(fn) : ''}</h1></section></div>
     ${(() => { const incO = incsH.filter(i => !i.deleted && !['closed', 'cancelled', 'draft'].includes(i.stage)), grave = incO.filter(i => ['Major', 'Serious'].includes(i.severity)).length, permP = permsH.filter(p => !p.deleted && p.status === 'pending').length;
       const k = (href, n, l, warn) => `<a class="hk ${warn && n ? 'warn' : ''}" href="${href}"><b>${n}</b><span>${l}</span></a>`;
-      return `<nav class="home-kpi" aria-label="Chantier en bref">${k('#/incidents', incO.length, grave ? `incident${incO.length > 1 ? 's' : ''} · ${grave} grave${grave > 1 ? 's' : ''}` : `incident${incO.length > 1 ? 's' : ''} ouvert${incO.length > 1 ? 's' : ''}`, grave)}${k('#/actions', late.length, `action${late.length > 1 ? 's' : ''} en retard`, true)}${k('#/permits', permP, 'permis à approuver', false)}${eqDue ? `<a class="hk pc-block ${eqLateN ? 'warn' : ''}" href="#/equipment"><b>${eqDue}</b><span>équipement${eqDue > 1 ? 's' : ''} à contrôler${eqLateN ? ` · ${eqLateN} en retard` : ''}</span></a>` : ''}</nav>`; })()}
+      return `<nav class="home-kpi" aria-label="Chantier en bref">${modOff('incident') ? '' : k('#/incidents', incO.length, grave ? `incident${incO.length > 1 ? 's' : ''} · ${grave} grave${grave > 1 ? 's' : ''}` : `incident${incO.length > 1 ? 's' : ''} ouvert${incO.length > 1 ? 's' : ''}`, grave)}${modOff('action') ? '' : k('#/actions', late.length, `action${late.length > 1 ? 's' : ''} en retard`, true)}${modOff('permit') ? '' : k('#/permits', permP, 'permis à approuver', false)}${eqDue && !modOff('equipment') ? `<a class="hk pc-block ${eqLateN ? 'warn' : ''}" href="#/equipment"><b>${eqDue}</b><span>équipement${eqDue > 1 ? 's' : ''} à contrôler${eqLateN ? ` · ${eqLateN} en retard` : ''}</span></a>` : ''}</nav>`; })()}
     <a class="todo-banner" id="todo-banner" href="#/todo" hidden></a>
     ${notices}
     <section class="home-hero">
@@ -5476,13 +5496,17 @@ async function vMap(q) {
   const onlyInsp = q.get('insp'), onlyTeam = q.get('team');
   const [insps, acts, obs] = await Promise.all([pAll('inspections'), pAll('actions'), pAll('observations')]);
   const [incs, perms, eqs, chems, lifts] = await Promise.all(['incidents', 'permits', 'equipment', 'chemicals', 'lifts'].map(x => pAll(x)));
-  const liftIdx = new Map(lifts.filter(l => liftActive(l)).sort((a, b) => String(a.ref).localeCompare(String(b.ref))).map((l, i) => [l.id, i]));
+  // v4.89 : une grue n'apparaît que si son permis de levage est approuvé (lifting plan validé + permis avec RAMS)
+  const seePerms = !cloud.enabled || cloud.can('permit');
+  const liftOn = l => liftActive(l) && (!seePerms || perms.some(p => !p.deleted && p.liftId === l.id && p.status === 'approved'));
+  const liftIdx = new Map(lifts.filter(l => liftOn(l)).sort((a, b) => String(a.ref).localeCompare(String(b.ref))).map((l, i) => [l.id, i]));
   const liftCol = l => LIFT_COLORS[(liftIdx.get(l.id) ?? 0) % LIFT_COLORS.length];
   if (q.get('view')) mapF.view = q.get('view');
   const team = cloud.can('team') ? (await cloud.teamAudits()).filter(a => (!PROJECT || a.projectId === PROJECT.id)) : [];
   const active = subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name));
   const pctOf = i => overallScore(i.scores, i.bonus, i.penalty).pct;
-  const VIEWS = [['all', 'Tout'], ['risk', 'Risques'], ['audits', 'Audits'], ['obs', 'Observations'], ['actions', 'Actions'], ['inc', 'Incidents'], ['perm', 'Permis'], ['lift', 'Levages'], ['equip', 'Équipements'], ['chem', 'Produits']];
+  const VIEW_MOD = { audits: 'inspection', obs: 'observation', actions: 'action', inc: 'incident', perm: 'permit', lift: 'lifts', equip: 'equipment', chem: 'hazard' };
+  const VIEWS = [['all', 'Tout'], ['risk', 'Risques'], ['audits', 'Audits'], ['obs', 'Observations'], ['actions', 'Actions'], ['inc', 'Incidents'], ['perm', 'Permis'], ['lift', 'Levages'], ['equip', 'Équipements'], ['chem', 'Produits']].filter(([v]) => !VIEW_MOD[v] || !modOff(VIEW_MOD[v]));
   // thèmes visibles selon les droits (le serveur applique les mêmes règles)
   const VOK = { risk: 'incident', inc: 'incident', perm: 'permit', equip: 'registers', chem: 'registers' };
   for (let n = VIEWS.length - 1; n >= 0; n--) if (VOK[VIEWS[n][0]] && !cloud.can(VOK[VIEWS[n][0]])) VIEWS.splice(n, 1);
@@ -5549,7 +5573,7 @@ async function vMap(q) {
       key: [[PST.ok, 'Approuvé'], [PST.watch, 'À approuver'], [PST.bad, 'Refusé'], [PST.off, 'Clôturé']],
       F: [['st', 'Statut', Object.entries(PERM_ST_FR).filter(([k]) => !['draft', 'cancelled'].includes(k)), p => p.status]] },
     // levages : lifting plans validés et en cours aujourd'hui — grue + cercle de portée (visibles par tout le chantier)
-    lift: { L: lifts, mod: null, ok: l => liftActive(l), el: l => LIFT_CRANES[l.crane?.type] || 'Grue', icon: () => 'crane',
+    lift: { L: lifts, mod: null, ok: l => liftOn(l), el: l => LIFT_CRANES[l.crane?.type] || 'Grue', icon: () => 'crane',
       c: l => liftCol(l), what: l => [l.crane?.model, l.maxLoad ? l.maxLoad + ' t' : '', l.radius ? l.radius + ' m' : ''].filter(Boolean).join(' · '), text: l => l.title || l.ref, href: '#/lift/', date: l => l.startDate || '', one: 'levage',
       key: [], F: [] },
     equip: { L: eqs, mod: 'registers', ok: () => true, el: e => { eqNorm(e); return EQ_FR[e.sub] || e.sub || EQ_CATS[e.cat]?.fr || 'Autre'; }, icon: e => EQ_IC[eqNorm(e).sub] || 'shield',
@@ -5615,7 +5639,7 @@ async function vMap(q) {
       out.push({ id: 's:' + n, pts: zs[0].pts, at, kind: 'seclab', label: n, color: '#0B2D5B' });
     }
     if (mapF.view === 'risk' && !onlyInsp) {
-      const rz = riskData().map(e => { const [, c] = riskLv(e.n); return { id: 'z:' + e.z.id, pts: e.z.pts, kind: e.n ? 'risk' : 'risk0', color: c, tap: true, hot: e.n >= 6, label: e.n ? `${e.z.name} · ${e.n}` : '', dim: !!mapF.sec && e.z.sector !== mapF.sec }; });
+      const rz = riskData().map(e => { const [, c] = riskLv(e.n); return { id: 'z:' + e.z.id, pts: e.z.pts, kind: e.n ? 'risk' : 'risk0', color: c, tap: true, hot: e.n >= 6, label: e.n ? `${e.z.name} · ${e.n}` : e.z.name, at: { x: centroid(e.z.pts).x, y: bbox(e.z.pts).y + Math.min(0.02, bbox(e.z.pts).h * 0.18) }, dim: !!mapF.sec && e.z.sector !== mapF.sec }; });
       out.splice(0, out.length, ...rz.filter(a => a.kind === 'risk0'), ...rz.filter(a => a.kind === 'risk').sort((a, b) => a.hot - b.hot));
     }
     if (['lift', 'all', 'risk'].includes(mapF.view) && !onlyInsp) for (const l of genRows('lift', false)) if (l.pin && liftReach(l, plans[planId])) out.push({ id: 'lc:' + l.id, circle: { x: l.pin.x, y: l.pin.y, r: liftReach(l, plans[planId]) }, kind: 'lift', color: liftCol(l), label: (l.crane?.model || 'Grue') + (l.radius ? ' · ' + l.radius + ' m' : '') });
@@ -5637,7 +5661,7 @@ async function vMap(q) {
       acts.filter(a => a.planId === planId && a.pin && a.inspectionId === onlyInsp).forEach(a => out.push({ id: 'a:' + a.id, ...a.pin, label: '!', kind: 'action' }));
       return out;
     }
-    if (mapF.view === 'risk') return []; // la zone porte l'information : pas d'épingles, plan lisible d'un coup d'œil
+    if (mapF.view === 'risk') return riskData().flatMap(e => e.items.filter(it => it.pin).map(it => ({ id: it.id, ...it.pin, color: it.color, icon: it.icon }))).filter(secOK); // visibles en zoomant (CSS)
     if (GEN[mapF.view]) { const g = GEN[mapF.view]; return genRows(mapF.view).filter(secOK).map(r => ({ id: `g:${mapF.view}:${r.id}`, ...r.pin, color: g.c(r), icon: g.icon(r) })); }
     if (mapF.view === 'actions' || mapF.view === 'all') visActs().forEach(a => out.push({ id: 'a:' + a.id, ...a.pin, icon: 'action', color: isLate(a) ? PST.bad : PST.watch }));
     if (mapF.view === 'obs' || mapF.view === 'all') visObs().forEach(o => out.push({ id: 'o:' + o.id, ...o.pin, color: OBS_ST[o.type] || PST.none, icon: 'eye' }));
@@ -5720,7 +5744,7 @@ async function vMap(q) {
       const L = genRows('lift', false).filter(l => l.pin && liftReach(l, plans[planId])), sz = MAP_PV?.size?.() || { w: 1, h: 1 }, hits = [];
       for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j]; if (Math.hypot(a.pin.x - b.pin.x, (a.pin.y - b.pin.y) * (sz.w ? sz.h / sz.w : 1)) < liftReach(a, plans[planId]) + liftReach(b, plans[planId])) hits.push(`${a.crane?.model || a.ref || 'Grue'} ↔ ${b.crane?.model || b.ref || 'Grue'}`); }
       const w = $('#m-warn'); if (w) { w.hidden = !hits.length; w.innerHTML = hits.length ? `${ic('alert', 16)}<span><b>Portées qui se croisent aujourd’hui :</b> ${hits.map(esc).join(' · ')}. Vérifiez la coordination prévue dans les lifting plans.</span>` : ''; }
-      k.innerHTML = `<div class="mk-row">${L.map(l => `<span><i style="background:${liftCol(l)}"></i>${esc(l.crane?.model || l.ref || 'Grue')}</span>`).join('') || '<span>Aucun levage validé aujourd’hui</span>'}</div><div class="mk-foot"><span>${n} levage${n > 1 ? 's' : ''} · aujourd’hui</span>${listBtn}</div>`;
+      k.innerHTML = `<div class="mk-row">${L.map(l => `<span><i style="background:${liftCol(l)}"></i>${esc(l.crane?.model || l.ref || 'Grue')}</span>`).join('') || '<span>Aucun levage autorisé aujourd’hui (lifting plan validé + permis approuvé)</span>'}</div><div class="mk-foot"><span>${n} levage${n > 1 ? 's' : ''} · aujourd’hui</span>${listBtn}</div>`;
     }
     k.insertAdjacentHTML('afterbegin', '<button type="button" class="mk-info" id="mk-info" aria-label="Légende">i</button>');
     k.classList.toggle('open', !!mapF.keyOpen);
@@ -5758,8 +5782,9 @@ async function vMap(q) {
       <div class="place-list">${inspList(e.list, subs)}</div>
       <button class="btn block" data-close style="margin-top:10px">Fermer</button>`, el => el.querySelectorAll('a').forEach(a => a.setAttribute('data-close', '')));
   };
+  $('#map')?.classList.toggle('risk-view', mapF.view === 'risk');
   const pv = createPlanViewer($('#map'), {
-    imageURL: await db.blobURL(plans[planId].blobId), pins: computePins(), areas: computeAreas(), cover: 6, cluster: !onlyInsp,
+    imageURL: await db.blobURL(plans[planId].blobId), pins: computePins(), areas: computeAreas(), cover: mapF.view === 'risk' && matchMedia('(min-width: 1024px)').matches ? false : 6, cluster: !onlyInsp,
     focus: onlyInsp ? (insps.find(i => i.id === onlyInsp)?.pin) : onlyTeam ? team.find(a => a.id === onlyTeam)?.pin : null,
     onPinTap: p => p.id.startsWith('g:') ? genSheet(p.id) : p.id.startsWith('t:') ? teamSheet(team.find(a => a.id === p.id.slice(2)), subs) : p.id.startsWith('p:') ? placeSheet(p.id.slice(2)) : p.id.startsWith('o:') ? obsPinSheet(p.id.slice(2)) : pinSheet(p.id, { subs, insps, acts }),
     onZoneTap: (z, x, y) => z.id.startsWith('p:') ? placeSheet(z.id.slice(2)) : z.id.startsWith('ta:') ? teamSheet(team.find(a => a.id === z.id.slice(3)), subs) : (z.id.startsWith('z:') ? (mapF.view === 'risk' ? riskSheet(z.id.slice(2), { x, y }) : zoneSheet(z.id.slice(2), x, y)) : newObservationHere(planId, { x, y }, subList)),
@@ -5780,7 +5805,7 @@ async function vMap(q) {
 
   onCleanup(() => pv.destroy());
   if (onlyInsp) { const ia = insps.find(i => i.id === onlyInsp)?.area?.pts; if (ia) setTimeout(() => pv.focusArea(ia), 150); }
-  const redraw = () => { pv.setPins(computePins()); pv.setAreas(computeAreas()); drawKey(); drawChips(); };
+  const redraw = () => { $('#map')?.classList.toggle('risk-view', mapF.view === 'risk'); pv.setPins(computePins()); pv.setAreas(computeAreas()); drawKey(); drawChips(); };
   drawKey();
   /** 2e ligne : les éléments du thème (ex. Extincteurs), avec leur nombre ; 3e ligne : les secteurs du plan */
   const drawChips = () => {
@@ -5805,6 +5830,7 @@ async function vMap(q) {
   view.querySelector('.map-views')?.addEventListener('click', e => {
     const b = e.target.closest('[data-mv]'); if (!b) return;
     mapF.view = b.dataset.mv; mapF.el = ''; view.querySelectorAll('[data-mv]').forEach(x => x.classList.toggle('on', x === b)); b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); redraw();
+    if (mapF.view === 'risk' && matchMedia('(min-width: 1024px)').matches) pv.fit();
   });
   $('#m-els')?.addEventListener('click', e => { const b = e.target.closest('[data-el]'); if (!b) return; mapF.el = b.dataset.el; redraw(); });
   $('#m-act')?.addEventListener('click', e => {
@@ -6464,6 +6490,9 @@ async function vProject(id) {
     ${[['entreprise', COMPANY_TYPES.entreprise.plural], ['sub', COMPANY_TYPES.sub.plural]].map(([t, label]) => types[t].length ? `
       <div class="muted small" style="margin:10px 2px 6px;font-weight:700">${label}</div>
       <div class="check-grid">${types[t].map(s => `<label class="check-item" style="--c:${esc(s.color)}"><input type="checkbox" data-comp="${s.id}" ${(p.companyIds || []).includes(s.id) ? 'checked' : ''}><span class="mono">${esc(abbr(s.name))}</span><b>${esc(s.name)}</b></label>`).join('')}</div>` : '').join('')}
+    <div class="section-head"><span>Modules du projet</span><span class="muted small" id="nmods">${PROJECT_MODS.length - (p.modulesOff || []).length} / ${PROJECT_MODS.length} actifs</span></div>
+    <p class="muted small" style="margin:-4px 2px 8px">Décochez ce dont ce chantier n’a pas besoin : le module disparaît pour tout le monde sur ce projet (menu, accueil, plan). Les données déjà saisies sont conservées.</p>
+    <div class="check-grid" data-srch="1">${PROJECT_MODS.map(([k, l]) => `<label class="check-item"><input type="checkbox" data-pmod="${k}" ${(p.modulesOff || []).includes(k) ? '' : 'checked'}><span>${esc(l)}</span></label>`).join('')}</div>
     <button class="btn block" id="parch" style="margin-top:20px">${p.archived ? 'Réactiver le projet' : 'Archiver le projet'}</button>
     <p class="muted small" style="text-align:center">Enregistrement automatique</p>`}`;
   for (const k of ['logoId', 'logo2Id']) if (p[k]) { const im = view.querySelector(`[data-lbox="${k}"] img`); if (im) { const u = await db.blobURL(p[k]); if (u) im.src = u; } }
@@ -6475,6 +6504,8 @@ async function vProject(id) {
     if (pn) { const pl = plans.find(x => x.id === pn); pl.name = e.target.value; db.put('plans', pl); }
   });
   view.addEventListener('change', e => {
+    const pm = e.target.dataset.pmod;
+    if (pm) { const off = new Set(p.modulesOff || []); e.target.checked ? off.delete(pm) : off.add(pm); p.modulesOff = [...off]; $('#nmods').textContent = `${PROJECT_MODS.length - off.size} / ${PROJECT_MODS.length} actifs`; save.flush(); if (PROJECT?.id === p.id) PROJECT.modulesOff = p.modulesOff; applyNavAccess(); return; }
     const c = e.target.dataset.comp; if (!c) return;
     p.companyIds = e.target.checked ? [...new Set([...(p.companyIds || []), c])] : (p.companyIds || []).filter(x => x !== c);
     $('#ncomp').textContent = p.companyIds.length + ' sélectionnée(s)'; save.flush();
@@ -7653,7 +7684,7 @@ async function render() {
   cleanups.forEach(f => { try { f(); } catch { /* ignore */ } }); cleanups = [];
   document.querySelectorAll('.sheet-bg, .kghost, .pviewer, .annot').forEach(s => s.remove());
   if (PROJECT) await loadProject(); // projet actif relu à chaque écran (entreprises cochées, nom, plans…)
-  await applyBrand(); drawSideFoot(); viewAsBar(); await loadDir();
+  await applyBrand(); drawSideFoot(); viewAsBar(); await loadDir(); applyNavAccess();
   // nouveau nœud pour supprimer les écouteurs de l'écran précédent
   const fresh = view.cloneNode(false); view.replaceWith(fresh); view = fresh;
   fresh.className = ''; // chaque écran repart d'une mise en page neutre (sinon le mode « plan » restait actif)
@@ -7667,6 +7698,8 @@ async function render() {
     lateBadge();
     try {
       const args = m.slice(1), perm = routePerm(path), lvl = perm ? cloud.level(perm) : 'all';
+      const offMod = ROUTE_MOD.find(([re]) => re.test(path))?.[1];
+      if (offMod && modOff(offMod)) { setTop({ title: 'Module non activé', back: '#/' }); fresh.innerHTML = `<div class="card empty-state">${ic('lock', 32)}<b>Ce module n’est pas utilisé sur le projet ${esc(PROJECT?.name || '')}</b><span class="muted">${cloud.isAdmin() ? `Vous pouvez l’activer dans <a href="#/project/${esc(PROJECT.id)}">les paramètres du projet</a>.` : 'Demandez à l’administrateur HSE de l’activer si besoin.'}</span></div>`; return; }
       if (lvl === 'false') { setTop({ title: 'Accès non autorisé', back: '#/' }); fresh.innerHTML = `<div class="card empty-state">${ic('lock', 32)}<b>Ce module n’est pas ouvert pour votre compte</b><span class="small">Demandez l’accès à un administrateur.</span></div>`; lastPath = path; window.scrollTo(0, 0); return; }
       await (args.length ? fn(...args, q) : fn(q));
       if (seq === renderSeq && lvl === 'view') readOnlyView(fresh, args.length > 0);

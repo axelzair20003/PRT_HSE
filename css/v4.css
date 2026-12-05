@@ -1998,3 +1998,27 @@ a.mf-row, a.mf-row:hover { text-decoration: none; color: var(--ink); }
 :root[data-theme="dark"] .ai-btn, :root[data-theme="dark"] .ai-btn .ic { color: #B9A8FF; }
 /* v4.87.1 : le bouton jaune du bandeau n'existe que sur PC (sur téléphone il apparaissait en gris en haut à droite) */
 @media (max-width: 1023px) { #band-new, #band-new.on { display: none !important; } }
+/* v4.89 : vue Risques — plan entier lisible (couleurs + scores), le détail apparaît en zoomant */
+#map.risk-view .pv-pins .pin { opacity: 0; pointer-events: none; transition: opacity .2s; }
+#map.risk-view.pv-zoomed .pv-pins .pin { opacity: 1; pointer-events: auto; }
+#map.risk-view .pv-alabel.k-risk0 { opacity: 0; transition: opacity .2s; }
+#map.risk-view.pv-zoomed .pv-alabel.k-risk0 { opacity: 1; }
+.pv-alabel.k-risk0 { background: rgba(11,45,91,.72); color: #fff; font-weight: 600; font-size: 11px; }
+@media (prefers-reduced-motion: reduce) { #map.risk-view .pv-pins .pin, #map.risk-view .pv-alabel.k-risk0 { transition: none; } }
+/* v4.90 : accueil PC plus posé — chiffres du chantier en une seule barre, tuiles à pastille douce */
+@media (min-width: 1024px) {
+  main.v-home > .home-kpi { display: grid; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 1fr; gap: 0; padding: 0; border-radius: 16px; background: var(--surface); box-shadow: 0 1px 2px rgba(11,45,91,.06), 0 4px 14px rgba(11,45,91,.07); overflow: hidden; }
+  main.v-home > .home-kpi .hk, main.v-home > .home-kpi .hk.warn { border-radius: 0; box-shadow: none; background: transparent; padding: 18px 24px; position: relative; display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 14px; }
+  main.v-home > .home-kpi .hk + .hk::before { content: ''; position: absolute; left: 0; top: 18px; bottom: 18px; width: 1px; background: var(--line); }
+  main.v-home > .home-kpi .hk:hover { transform: none; background: var(--surface-2, #F1F4F8); }
+  main.v-home > .home-kpi .hk b { font-size: 34px; color: var(--ink); }
+  main.v-home > .home-kpi .hk.warn b { color: var(--kpi-warn, var(--c-red)); }
+  main.v-home > .home-kpi .hk span { font-size: 13.5px; line-height: 1.35; }
+  main.v-home > .home-kpi .hk span::before { display: none; }
+  main.v-home > .reg-grid .reg-tile { min-height: 124px; gap: 8px; border-radius: 16px; }
+  main.v-home > .reg-grid .reg-ic { width: 62px; height: 62px; border-radius: 50%; background: var(--tile-dot, color-mix(in srgb, var(--ill-a, #1E4E9C) 7%, transparent)); }
+  main.v-home > .reg-grid .reg-ic svg { width: 40px; height: 40px; }
+}
+/* v4.90 : palette B — marine + ambre ; le rouge est réservé aux vraies alertes */
+:root { --ill-a: #1E4E9C; --ill-b: #E89B00; }
+:root[data-theme="dark"] { --ill-a: #7FA8F0; --ill-b: #F5B731; }
