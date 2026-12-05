@@ -14,8 +14,8 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.95.0';
-try { window.Sentry?.setTag?.('version', '4.95.0'); } catch { /* suivi des erreurs absent */ }
+export const APP_VERSION = '4.96.0';
+try { window.Sentry?.setTag?.('version', '4.96.0'); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -859,6 +859,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['4.96', 'Décembre 2026', ['Un levage prévu aujourd’hui ou demain s’affiche sur l’accueil de toute l’équipe', 'Rappel le matin aux personnes concernées par le levage']],
   ['4.95', 'Décembre 2026', ['Onglet Aide : urgence, guides pas à pas, nouveautés', 'Proposer une idée ou signaler un problème, avec suivi de la réponse']],
   ['4.94', 'Décembre 2026', ['Circuits de validation réglables par projet', 'Accès réglables pour Sous-traitants, Metrics, Pilotage et Knowledge base']],
   ['4.93', 'Décembre 2026', ['Fonctions, hiérarchie, couleurs et noms des modules propres à chaque projet', 'Aperçu de l’app comme une autre fonction']],
@@ -918,7 +919,7 @@ async function vHelp() {
     <button type="button" class="st-tool" id="h-fb"><span class="set-ic">${ic('bulb', 20)}</span><span class="grow"><b>Proposer une idée ou signaler un problème</b><small>Lu par les créateurs de l’app. Vous verrez leur réponse ici.</small></span>${ic('chevron', 18)}</button>
     ${mine.length ? `<div class="card fb-mine">${mine.slice(0, 6).map(f => `<div class="fb-row"><div class="fb-top">${fbChip(f.status)}<small>${dateFR((f.at || '').slice(0, 10))}</small></div><p>${esc(f.text)}</p>${f.reply ? `<p class="fb-reply"><b>Réponse :</b> ${esc(f.reply)}</p>` : ''}</div>`).join('')}</div>` : ''}
     <div class="section-head"><span>Nouveautés</span><span class="muted small">Version ${APP_VERSION}</span></div>
-    <div class="card news">${CHANGELOG.map(([v, d, lines]) => `<div class="nw"><b>Version ${v}</b><small>${d}</small><ul>${lines.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div>`;
+    <div class="card news">${CHANGELOG.slice(0, 3).map(([v, d, lines]) => `<div class="nw"><b>Version ${v}</b><small>${d}</small><ul>${lines.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div>`;
   $('#h-mail').onclick = () => helpMail('help');
   $('#h-fb').onclick = () => feedbackSheet(() => render());
 }
@@ -1076,9 +1077,8 @@ async function vHome() {
     <div class="greet-row"><section class="greet"><small>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</small><h1>${hello}${fn ? ' ' + esc(fn) : ''}</h1></section></div>
     ${(() => { const incO = incsH.filter(i => !i.deleted && !['closed', 'cancelled', 'draft'].includes(i.stage)), grave = incO.filter(i => ['Major', 'Serious'].includes(i.severity)).length, permP = permsH.filter(p => !p.deleted && p.status === 'pending').length;
       const k = (href, n, l, warn) => `<a class="hk ${warn && n ? 'warn' : ''}" href="${href}"><b>${n}</b><span>${l}</span></a>`;
-  // v4.94 : à l'ouverture de l'app seulement, les tuiles arrivent l'une après l'autre
-  try { if (!sessionStorage.getItem('intro')) { sessionStorage.setItem('intro', '1'); view.classList.add('intro'); } } catch { /* stockage indisponible */ }
       return `<nav class="home-kpi" aria-label="Chantier en bref">${modOff('incident') ? '' : k('#/incidents', incO.length, grave ? `incident${incO.length > 1 ? 's' : ''} · ${grave} grave${grave > 1 ? 's' : ''}` : `incident${incO.length > 1 ? 's' : ''} ouvert${incO.length > 1 ? 's' : ''}`, grave)}${modOff('action') ? '' : k('#/actions', late.length, `action${late.length > 1 ? 's' : ''} en retard`, true)}${modOff('permit') ? '' : k('#/permits', permP, 'permis à approuver', false)}${eqDue && !modOff('equipment') ? `<a class="hk pc-block ${eqLateN ? 'warn' : ''}" href="#/equipment"><b>${eqDue}</b><span>équipement${eqDue > 1 ? 's' : ''} à contrôler${eqLateN ? ` · ${eqLateN} en retard` : ''}</span></a>` : ''}</nav>`; })()}
+    <a class="lift-banner" id="lift-banner" href="#/map?view=lift" hidden></a>
     <a class="todo-banner" id="todo-banner" href="#/todo" hidden></a>
     ${notices}
     <section class="home-hero">
@@ -1100,6 +1100,19 @@ async function vHome() {
     <div id="home-push"></div>
     ${teamCard}
     ${cloud.can('audit') && !subList.some(s => !s.archived) ? noCompanyCard() : ''}`;
+  // v4.96 : « un levage est prévu » — visible de tous sur l'accueil, aujourd'hui et demain
+  if (!modOff('lifts')) pAll('lifts').then(all => {
+    const el = document.getElementById('lift-banner'); if (!el) return;
+    const d0 = todayISO(), d1 = new Date(Date.now() + 864e5).toLocaleDateString('sv-SE'), ok = l => !l.deleted && l.status === 'approved';
+    const now = all.filter(l => ok(l) && liftActive(l, d0)), next = all.filter(l => ok(l) && l.startDate === d1);
+    if (!now.length && !next.length) return;
+    const list = now.length ? now : next, zones = [...new Set(list.map(l => l.zone).filter(Boolean))].slice(0, 3), mine = list.some(l => l.owner === cloud.uid() || (l.participants || []).includes(cloud.uid()) || (PROJECT?.liftDirectors || []).includes(cloud.uid()));
+    el.classList.toggle('soon', !now.length);
+    el.innerHTML = `<span class="lb-ic">${ic('crane', 20)}</span><span class="grow"><b>${list.length > 1 ? `${list.length} levages ` : 'Levage '}${now.length ? 'aujourd’hui' : 'demain'}</b><small>${esc([zones.length ? 'Zone ' + zones.join(', ') : '', mine ? 'vous êtes concerné' : 'restez hors de la zone de levage'].filter(Boolean).join(' · '))}</small></span>${ic('chevron', 18)}`;
+    el.hidden = false;
+  }).catch(() => {});
+  // v4.94 : à l'ouverture de l'app seulement, les tuiles arrivent l'une après l'autre
+  try { if (!sessionStorage.getItem('intro')) { sessionStorage.setItem('intro', '1'); view.classList.add('intro'); } } catch { /* stockage indisponible */ }
   if (teamAdmin && navigator.onLine) cloud.team().then(async () => {
     const html = await teamWeekCard(), box = view.querySelector('#team-week');
     if (!view.isConnected) return;
@@ -6999,7 +7012,7 @@ async function pushCard() {
       <button class="btn ${st === 'on' ? 'ghost-sm' : 'primary'}" id="push-tg">${st === 'on' ? 'Couper' : 'Activer'}</button></div>`;
   if (st === 'on') {
     const pr = await cloud.pushPrefs().catch(() => ({})) || {};
-    const C = [['inc', 'siren', '#C62828', 'Incidents graves', 'Majeurs et sérieux, enquêtes'], ['perm', 'permit', '#B45309', 'Permis et RAMS', 'À approuver, approuvés, refusés'], ['act', 'check', '#2E7D32', 'Actions', 'Assignées, à vérifier, refusées'], ['late', 'clock', '#0B2D5B', 'Rappel du matin', 'Mes actions en retard, à 7h30'], ['ev', 'megaphone', '#6A1B9A', 'Invitations', 'Formations et réunions'], ['cert', 'shield', '#0B7285', 'Mes certificats', 'Avant qu’ils n’expirent'],
+    const C = [['inc', 'siren', '#C62828', 'Incidents graves', 'Majeurs et sérieux, enquêtes'], ['perm', 'permit', '#B45309', 'Permis et RAMS', 'À approuver, approuvés, refusés'], ['act', 'check', '#2E7D32', 'Actions', 'Assignées, à vérifier, refusées'], ['late', 'clock', '#0B2D5B', 'Rappel du matin', 'Levages du jour à 7h, mes actions en retard à 7h30'], ['ev', 'megaphone', '#6A1B9A', 'Invitations', 'Formations et réunions'], ['cert', 'shield', '#0B7285', 'Mes certificats', 'Avant qu’ils n’expirent'],
       ...(cloud.isAdmin() ? [['eq', 'extinguisher', '#AD1457', 'Contrôles d’équipement', 'Le jour J et 7 jours avant'], ['doc', 'file', '#6D4C41', 'Documents d’entreprise', '30 j, 7 j et le jour de l’expiration']] : []), ['met', 'chart', '#0B7285', 'Metrics HSE', 'À valider ou renvoyées']];
     box.insertAdjacentHTML('beforeend', `<div class="push-prefs"><p class="push-sub">Ce que je reçois</p>${C.map(([k, icn, c, t, sub]) => `<label class="pp-row"><span class="help-ic" style="--mc:${c}">${ic(icn, 18)}</span><span class="grow"><b>${t}</b><small>${sub}</small></span><input type="checkbox" class="switch" data-pp="${k}" ${pr[k] === false ? '' : 'checked'} aria-label="${esc(t)}"></label>`).join('')}</div>`);
     box.querySelectorAll('[data-pp]').forEach(c => c.onchange = async () => { pr[c.dataset.pp] = c.checked; try { await cloud.setPushPrefs(pr); toast('Choix enregistré'); } catch (err) { toast('Enregistrement impossible : ' + (err?.message || err)); } });
