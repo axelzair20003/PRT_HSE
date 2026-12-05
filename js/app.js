@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '4.98.0';
+export const APP_VERSION = '4.99.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -876,6 +876,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['4.99', 'Décembre 2026', ['Incident : le bouton « Déclarer » reste sous le pouce', 'Anglais et néerlandais : accueil, aide et messages récents traduits']],
   ['4.98', 'Décembre 2026', ['Une fiche ouverte par erreur ne laisse plus de brouillon vide', 'Action corrective : bouton « Enregistrer » sous le pouce', 'Textes plus lisibles en plein soleil (barre du bas, étiquettes)', 'L’onglet du bas s’appelle « Accueil »']],
   ['4.97', 'Décembre 2026', ['Ouverture un peu plus rapide au premier lancement', 'Observation : bouton « Terminé » toujours sous le pouce', 'Bouton d’accueil plus facile à toucher en haut de l’écran']],
   ['4.96', 'Décembre 2026', ['Un levage prévu aujourd’hui ou demain s’affiche sur l’accueil de toute l’équipe', 'Rappel le matin aux personnes concernées par le levage']],
@@ -3099,8 +3100,8 @@ async function vIncident(id) {
       ${teamOn() ? `${peopleRow('qhse', 'QHSE responsable *', i.qhse, declEdit)}${peopleRow('manager', 'Responsable (Project / Site Manager) *', i.manager, declEdit, false)}${peopleRow('info', 'Pour info · voient l’incident dans l’app', i.info, declEdit)}` : ''}
       <div class="who-row"><span class="grow"><small>Déclaré par</small><b>${esc(personFull(i.owner, i.reporterName || '—'))}</b><small>${i.reportedAt ? 'le ' + dtFR(i.reportedAt) : ''}</small></span></div>
     </div>
-    ${i.stage === 'draft' ? `<button class="btn primary big" id="i-submit">${ic('check')} Déclarer l’incident</button>
-      <p class="muted small" style="text-align:center">L’incident sera envoyé pour validation à l’administrateur HSE.</p>` : ''}`;
+    ${i.stage === 'draft' ? `<p class="muted small" style="text-align:center">L’incident sera envoyé pour validation à l’administrateur HSE.</p>
+      <div class="done-bar"><button class="btn primary block" id="i-submit">${ic('check', 20)} Déclarer l’incident</button></div>` : ''}`;
   // ---- validation
   const v = i.validation || {};
   const val = `<div class="section-head"><span>Validation</span>${v.at ? `<span class="muted small">${dtFR(v.at)}</span>` : ''}</div>

@@ -2243,3 +2243,5 @@ a.mf-row, a.mf-row:hover { text-decoration: none; color: var(--ink); }
 #tabbar a { color: #556072; }
 .obs-tag { color: color-mix(in srgb, var(--oc) 80%, #000); }
 :root[data-theme="dark"] .tb-date.late { color: #FF8A80; }
+/* v4.99 : le message ne recouvre pas le bouton collé en bas */
+@media (max-width: 1023px) { body:has(.done-bar) #toast { bottom: calc(146px + env(safe-area-inset-bottom)); } }

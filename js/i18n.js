@@ -46,7 +46,7 @@ export async function initI18n() {
 /** Traduit un texte (utilisable dans le code : boîtes de dialogue, exports, notifications) */
 export function t(s) {
   if (!D || typeof s !== 'string') return s;
-  const m = s.match(/^(\s*)([\s\S]*?)(\s*)$/), core = m[2];
+  const m = s.match(/^(\s*)([\s\S]*?)(\s*)$/), core = m[2].replace(/[\u00a0\u202f]/g, ' '); // espace insécable = espace (« 3 j de retard »)
   if (!core) return s;
   let r = D[core];
   if (r === undefined && /\d/.test(core)) {
