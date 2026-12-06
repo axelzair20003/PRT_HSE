@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.2.0';
+export const APP_VERSION = '5.4.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -270,7 +270,7 @@ function applyTheme(t) {
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   // v5.2 : « Plein soleil » = clair, fond blanc pur, texte noir, bordures marquées
-  if (t === 'sun') document.documentElement.dataset.sun = '1'; else delete document.documentElement.dataset.sun;
+  delete document.documentElement.dataset.sun; // mode « plein soleil » mis de côté pour l'instant (v5.4)
   document.querySelector('meta[name=theme-color]').content = '#0B2D5B';
 }
 
@@ -781,7 +781,7 @@ function registerGrid() {
 // v4.50 : petit guide de démarrage (une seule fois, puis dans Réglages)
 function guideSheet() {
   const steps = [
-    ['home', '#0B2D5B', 'Enregistrer', 'Le premier onglet : touchez une tuile pour signaler, déclarer ou demander. La tuile « Observation » sert à signaler tout ce que vous voyez sur le chantier.'],
+    ['home', '#0B2D5B', 'Accueil', 'Le premier onglet : touchez une tuile pour signaler, déclarer ou demander. La tuile « Observation » sert à signaler tout ce que vous voyez sur le chantier.'],
     ['check', '#2E7D32', 'À faire', 'Ce qui vous attend : actions à traiter, éléments à vérifier ou à approuver. La pastille rouge indique combien.'],
     ['map', '#AD1457', 'Plan', 'Le chantier vu d’en haut : chaque observation, incident ou équipement y est placé.'],
     ['grid', '#6A1B9A', 'Suivi', 'Toutes les listes : retrouver, filtrer et exporter ce qui a été enregistré.'],
@@ -894,7 +894,8 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
-  ['5.2', 'Décembre 2026', ['Affichage « Plein soleil » dans les réglages : fond blanc, texte noir, contours marqués', 'Permis et levage : le bouton d’envoi reste sous le pouce', 'Longues listes affichées par 50, avec un bouton pour voir la suite', 'Le nom de l’entreprise générale se règle dans la configuration du projet']],
+  ['5.4', 'Décembre 2026', ['Double authentification : code à 6 chiffres, obligatoire sur ordinateur', 'Verrou Face ID à l’ouverture de l’app sur téléphone (Réglages)', 'Mot de passe oublié : un créateur peut aussi dépanner un administrateur', 'Retirer la double authentification d’une personne qui a perdu son téléphone']],
+  ['5.2', 'Décembre 2026', 'Permis et levage : le bouton d’envoi reste sous le pouce', 'Longues listes affichées par 50, avec un bouton pour voir la suite', 'Le nom de l’entreprise générale se règle dans la configuration du projet']],
   ['5.1', 'Décembre 2026', ['L’écran reste allumé pendant un audit', 'Texte enregistré au moins toutes les 1,5 seconde, même en tapant sans pause', 'Filtres du plan plus faciles à toucher']],
   ['5.0', 'Décembre 2026', ['Android : petite vibration quand une fiche est enregistrée, et raccourcis en appuyant longtemps sur l’icône', 'Réglages : rubrique « Informations légales » (confidentialité, mentions légales, conditions, licences)', 'Confidentialité : le suivi des pannes et l’assistant IA y sont maintenant décrits', 'Produit dangereux : bouton « Enregistrer » sous le pouce, plus de fiche vide après une tuile touchée par erreur']],
   ['4.99', 'Décembre 2026', ['Incident : le bouton « Déclarer » reste sous le pouce', 'Anglais et néerlandais : accueil, aide et messages récents traduits']],
@@ -7128,7 +7129,7 @@ async function vSettings() {
     <div class="card set-prefs">
       ${cloud.enabled ? '' : `<label class="f" style="margin-top:0">Inspecteur par défaut</label><input class="in" data-s="inspector" list="hse-list" value="${esc(st.inspector)}" autocomplete="off">`}
       <label class="f" style="margin-top:0">Langue</label><select class="in" id="ui-lang" data-noi18n>${LANGS.map(([v, l]) => `<option value="${v}" ${langPref() === v ? 'selected' : ''}>${v === 'auto' ? { fr: 'Automatique (langue du téléphone)', en: 'Automatic (phone language)', nl: 'Automatisch (taal van de telefoon)' }[lang()] : l}</option>`).join('')}</select>
-      <label class="f">Affichage</label><div class="seg" id="theme">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre'], ['sun', 'Plein soleil']].map(([v, l]) => `<button data-val="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}" aria-pressed="${(st.theme || 'auto') === v}">${l}</button>`).join('')}</div>
+      <label class="f">Affichage</label><div class="seg" id="theme">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([v, l]) => `<button data-val="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}" aria-pressed="${(st.theme || 'auto') === v}">${l}</button>`).join('')}</div>
       <label class="row check-line perm-row" style="margin-top:12px"><span class="grow"><b>Joindre les photos aux actions envoyées</b><small>« Envoyer à l’entreprise » : décochez si le client interdit de diffuser les photos du site</small></span>
         <input type="checkbox" class="switch" id="share-ph" ${st.sharePhotos === false ? '' : 'checked'}></label>
     </div>
@@ -7176,6 +7177,8 @@ async function vSettings() {
     ${cloud.enabled ? `<div class="section-head"><span>Mon compte</span></div>
     <div class="menu-list set-list">
       <button type="button" id="pw">${ic('lock')}<span class="grow"><b>Changer mon mot de passe</b></span>${ic('chevron')}</button>
+      <button type="button" id="mfa">${ic('shield')}<span class="grow"><b>Double authentification</b><small>${cloud.mfaOn() ? 'Activée · code demandé à chaque nouvelle connexion' : isDesktop() ? 'Obligatoire sur ordinateur' : 'Désactivée · recommandée'}</small></span>${cloud.mfaOn() ? '<span class="set-on">Activée</span>' : ic('chevron')}</button>
+      <button type="button" id="lockset" hidden>${ic('lock')}<span class="grow"><b>Verrouiller avec Face ID</b><small>${lockCfg() ? 'Activé · demandé à l’ouverture et après 5 min' : 'Face ID ou empreinte à chaque ouverture de l’app'}</small></span><span class="set-on">${lockCfg() ? 'Activé' : ''}</span></button>
       <button type="button" id="logout" class="is-danger">${ic('logout')}<span class="grow"><b>Se déconnecter</b></span></button>
     </div>` : ''}
     <div class="section-head"><span>Zone sensible</span></div>
@@ -7187,6 +7190,17 @@ async function vSettings() {
   drawSync();
   $('#sync-now')?.addEventListener('click', () => cloud.sync());
   $('#pw')?.addEventListener('click', () => passwordSheet());
+  $('#mfa')?.addEventListener('click', async () => {
+    if (!cloud.mfaOn()) return showMfaSetup({ done: () => render() });
+    if (isDesktop()) return ask('Double authentification', 'Sur ordinateur, elle est obligatoire et ne peut pas être désactivée.');
+    if (!await confirmBox('Désactiver la double authentification ?', 'Votre compte ne sera plus protégé par le code à 6 chiffres.', 'Désactiver')) return;
+    try { await cloud.mfaDisable(); toast('Double authentification désactivée'); render(); } catch (e) { toast(e.message, 5000); }
+  });
+  if (!isDesktop()) lockAvailable().then(ok => { const b = $('#lockset'); if (!b || !ok) return; b.hidden = false;
+    b.onclick = async () => {
+      if (lockCfg()) { if (await confirmBox('Retirer le verrou Face ID ?', 'L’app s’ouvrira sans Face ID sur ce téléphone.', 'Retirer')) { localStorage.removeItem(LOCK_KEY); toast('Verrou retiré'); render(); } return; }
+      try { await lockEnable(); toast('Verrou Face ID activé'); render(); } catch { toast('Face ID n’a pas pu être activé sur ce téléphone', 5000); }
+    }; });
   $('#logout')?.addEventListener('click', async () => {
     if (!await confirmBox('Se déconnecter ?', 'Les données de ce téléphone seront effacées après envoi au serveur.', 'Se déconnecter')) return;
     try { await cloud.signOut(); location.hash = '#/'; location.reload(); } catch (e) { toast(e.message, 5000); }
@@ -7517,7 +7531,8 @@ async function vMember(id) {
     <p class="muted small" style="text-align:center;margin:8px 0 4px">${ic('check', 14)} Enregistré automatiquement · effet à la prochaine ouverture de l’app</p>
     <div class="section-head"><span>Accès au compte</span></div>
     <div class="menu-list set-list">
-      ${p.role === 'admin' ? '' : `<button type="button" id="m-pw">${ic('lock')}<span class="grow"><b>Mot de passe provisoire</b><small>Si la personne a oublié le sien</small></span>${ic('chevron')}</button>`}
+      ${p.role === 'admin' && !cloud.isOwner() || id === cloud.uid() ? '' : `<button type="button" id="m-pw">${ic('lock')}<span class="grow"><b>Mot de passe provisoire</b><small>Si la personne a oublié le sien</small></span>${ic('chevron')}</button>`}
+      ${p.role === 'admin' && !cloud.isOwner() || id === cloud.uid() ? '' : `<button type="button" id="m-mfa">${ic('shield')}<span class="grow"><b>Retirer la double authentification</b><small>Si la personne a perdu ou changé de téléphone</small></span>${ic('chevron')}</button>`}
       <button type="button" id="m-act" class="${p.active ? 'is-danger' : ''}">${ic(p.active ? 'lock' : 'check')}<span class="grow"><b>${p.active ? 'Bloquer l’accès' : 'Réactiver l’accès'}</b><small>${p.active ? 'Déconnectée de tous ses appareils, plus aucune connexion possible. Ses fiches restent.' : 'Compte bloqué : connexion impossible pour le moment.'}</small></span></button>
     </div>
     <div class="section-head"><span>Zone sensible</span></div>
@@ -7552,6 +7567,10 @@ async function vMember(id) {
       el.querySelector('[data-s]')?.addEventListener('click', async () => { try { await navigator.share({ text }); close(); } catch { /* annulé */ } });
       el.querySelector('[data-c]').onclick = async () => { try { await navigator.clipboard.writeText(text); toast('Message copié'); } catch { toast('Copie impossible'); } };
     });
+  });
+  $('#m-mfa')?.addEventListener('click', async () => {
+    if (!await confirmBox('Retirer la double authentification ?', `${esc(p.name || p.email)} pourra se reconnecter avec son seul mot de passe, puis la réactiver avec son nouveau téléphone. Ses sessions ouvertes sont fermées.`, 'Retirer')) return;
+    try { await cloud.adminResetMfa(id); toast('Double authentification retirée'); } catch (e) { toast(e.message, 5000); }
   });
   $('#m-del')?.addEventListener('click', async () => {
     if (!await confirmBox('Supprimer définitivement ce compte ?', 'Le compte, son profil et ses abonnements aux notifications sont supprimés. Ses audits, incidents, permis et actions restent conservés (obligation légale) et vous sont rattachés. Action irréversible.', 'Supprimer')) return;
@@ -8340,7 +8359,7 @@ setTimeout(hideBoot, 5000);
   try { await cloud.init(); } catch (e) { console.error('cloud', e); }
   await applyBrand().catch(() => {});
   if (cloud.enabled && !cloud.session) { hideBoot(); return showLogin(); }
-  await startApp();
+  hideBoot(); await afterAuth();
   if (cloud.enabled && 'Notification' in window && Notification.permission === 'granted') setTimeout(() => cloud.syncPushLang(lang()), 4000);
 })();
 
@@ -8437,6 +8456,122 @@ async function startApp() {
   Promise.resolve(render()).finally(hideBoot);
 }
 
+// ---------- v5.3 : double authentification et verrou Face ID ----------
+/** Ordinateur (souris, grand écran) : la double authentification y est obligatoire */
+const isDesktop = () => innerWidth >= 1024 && !(navigator.maxTouchPoints > 1); // tablette tactile = comme un téléphone
+/** Après le mot de passe : code à 6 chiffres si le compte en a un, activation obligatoire sur ordinateur, puis l'app */
+async function afterAuth() {
+  if (!cloud.enabled) { await maybeLock(); return startApp(); }
+  if (cloud.mfaPending()) return showMfaGate();
+  if (isDesktop() && !cloud.mfaOn()) return showMfaSetup({ forced: true });
+  await maybeLock(); return startApp();
+}
+const authShell = (title, sub, body) => `<div class="login auth2"><div class="login-logo"><img src="icons/icon-192.png" alt=""></div><h1>${title}</h1><p class="muted">${sub}</p>${body}</div>`;
+function showMfaGate() {
+  document.body.classList.add('login-mode'); setTop({ title: '' });
+  view.innerHTML = authShell('Code de vérification', 'Ouvrez votre app d’authentification et tapez le code à 6 chiffres affiché pour Atlas.',
+    `<form id="mf" autocomplete="off"><label class="f" for="mf-code">Code à 6 chiffres</label>
+      <input class="in otp" id="mf-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" enterkeyhint="done" required>
+      <p class="login-err" id="mf-err" role="alert"></p>
+      <button class="btn primary big" id="mf-go">Valider</button></form>
+    <button type="button" class="btn ghost small" id="mf-lost" style="margin-top:16px">Je n’ai plus mon téléphone</button>
+    <button type="button" class="btn ghost small" id="mf-out">Utiliser un autre compte</button>`);
+  const inp = $('#mf-code'); inp.focus();
+  inp.addEventListener('input', () => { if (inp.value.replace(/\D/g, '').length === 6) $('#mf').requestSubmit(); });
+  $('#mf').onsubmit = async e => {
+    e.preventDefault(); const b = $('#mf-go'); b.disabled = true; b.textContent = 'Vérification…'; $('#mf-err').textContent = '';
+    try { await cloud.mfaVerify(inp.value); await cloud.finishLogin(); history.replaceState(null, '', '#/'); await afterAuth(); }
+    catch (err) { $('#mf-err').textContent = err.message; b.disabled = false; b.textContent = 'Valider'; inp.select(); }
+  };
+  $('#mf-lost').onclick = () => ask('Plus de téléphone ?', 'Demandez à un administrateur HSE : depuis <b>Équipe et accès</b>, il retire la double authentification de votre compte. Vous la réactivez ensuite avec votre nouveau téléphone.');
+  $('#mf-out').onclick = async () => { try { await cloud.signOut(); } catch { /* rien à envoyer */ } showLogin(); };
+}
+/** Activation : QR code à scanner, puis premier code. Obligatoire sur ordinateur (forced), facultative ailleurs. */
+async function showMfaSetup({ forced = false, done = null } = {}) {
+  let en, closeFn = null;
+  const page = (body) => {
+    if (forced) { document.body.classList.add('login-mode'); setTop({ title: '' }); view.innerHTML = authShell('Sécuriser ce compte', 'Sur ordinateur, Atlas demande un code à 6 chiffres en plus du mot de passe. Cela prend une minute.', body); }
+    else openSheet(`<h3>Activer la double authentification</h3>${body}`, (el, close) => { closeFn = close; bind(el); });
+    if (forced) bind(view);
+  };
+  const bind = el => {
+    const inp = el.querySelector('#ms-code'); if (!inp) return;
+    inp.addEventListener('input', () => { if (inp.value.replace(/\D/g, '').length === 6) el.querySelector('#ms-form').requestSubmit(); });
+    el.querySelector('#ms-copy')?.addEventListener('click', async () => { try { await navigator.clipboard.writeText(en.secret); toast('Clé copiée'); } catch { toast('Copie impossible'); } });
+    el.querySelector('#ms-later')?.addEventListener('click', async () => { try { await cloud.signOut(); } catch { /* rien à envoyer */ } showLogin(); });
+    el.querySelector('#ms-form').onsubmit = async e => {
+      e.preventDefault(); const b = el.querySelector('#ms-go'); b.disabled = true; b.textContent = 'Vérification…'; el.querySelector('#ms-err').textContent = '';
+      try {
+        await cloud.mfaConfirm(en.id, inp.value); toast('Double authentification activée');
+        if (forced) { history.replaceState(null, '', '#/'); await afterAuth(); } else { closeFn?.(); done?.(); }
+      } catch (err) { el.querySelector('#ms-err').textContent = err.message; b.disabled = false; b.textContent = 'Activer'; inp.select(); }
+    };
+  };
+  try { en = await cloud.mfaEnroll(); }
+  catch (e) {
+    if (!forced) { toast(e.message, 5000); return; }
+    // serveur pas prêt (réglage Supabase) : on n'enferme personne dehors, on prévient et on laisse entrer
+    window.Sentry?.captureMessage?.('2FA indisponible : ' + e.message);
+    view.innerHTML = authShell('Sécuriser ce compte', 'La double authentification n’est pas disponible pour le moment.', `<p class="login-err">${esc(e.message)}</p><button class="btn primary big" id="ms-skip">Continuer</button><button type="button" class="btn ghost small" id="ms-retry" style="margin-top:12px">Réessayer</button>`);
+    $('#ms-skip').onclick = async () => { await maybeLock(); startApp(); };
+    $('#ms-retry').onclick = () => showMfaSetup({ forced: true });
+    return;
+  }
+  const key = en.secret.replace(/(.{4})/g, '$1 ').trim();
+  // QR code dessiné par l'app à partir du lien otpauth (plus fiable que l'image fournie par le serveur)
+  let qrSrc = en.qr;
+  try { if (en.uri) { const qrcode = await lib('qr'); const q = qrcode(0, 'M'); q.addData(en.uri); q.make(); qrSrc = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(q.createSvgTag({ cellSize: 6, margin: 2, scalable: true })); } } catch { /* on garde l'image du serveur */ }
+  page(`<ol class="mfa-steps">
+      <li><b>Ouvrez une app d’authentification</b> sur votre téléphone : Mots de passe (iPhone), Google Authenticator ou Microsoft Authenticator.</li>
+      <li><b>Scannez ce code</b> avec elle.<div class="mfa-qr"><img src="${esc(qrSrc)}" alt="QR code à scanner avec l’app d’authentification" width="180" height="180"></div>
+        <span class="muted small">Pas de caméra ? Tapez cette clé dans l’app :</span><div class="mfa-keyrow"><span class="mfa-key" data-noi18n>${esc(key)}</span><button type="button" class="btn small" id="ms-copy">Copier</button></div></li>
+      <li><b>Tapez le code à 6 chiffres</b> affiché pour Atlas.</li></ol>
+    <form id="ms-form" autocomplete="off"><input class="in otp" id="ms-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" enterkeyhint="done" required aria-label="Code à 6 chiffres">
+      <p class="login-err" id="ms-err" role="alert"></p><button class="btn primary big" id="ms-go">Activer</button></form>
+    ${forced ? '<button type="button" class="btn ghost small" id="ms-later" style="margin-top:12px">Se déconnecter</button>' : ''}`);
+}
+
+/** Verrou Face ID / empreinte (téléphone) : clé enregistrée sur cet appareil, demandée à l'ouverture et au retour après 5 min */
+const LOCK_KEY = 'atlas-lock';
+const lockCfg = () => { try { return JSON.parse(localStorage.getItem(LOCK_KEY) || 'null'); } catch { return null; } };
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+async function lockAvailable() { try { return !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch { return false; } }
+async function lockEnable() {
+  const user = crypto.getRandomValues(new Uint8Array(16));
+  const cred = await navigator.credentials.create({ publicKey: {
+    rp: { name: 'Atlas HSE' }, user: { id: user, name: cloud.myName?.() || 'Atlas', displayName: cloud.myName?.() || 'Atlas' },
+    challenge: crypto.getRandomValues(new Uint8Array(32)), pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000, attestation: 'none' } });
+  localStorage.setItem(LOCK_KEY, JSON.stringify({ id: b64u(cred.rawId) }));
+}
+async function lockCheck() {
+  const c = lockCfg(); if (!c) return true;
+  await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: unb64u(c.id) }], userVerification: 'required', timeout: 60000 } });
+  return true;
+}
+let lockedAt = 0;
+function showLock() {
+  return new Promise(resolve => {
+    if (document.getElementById('app-lock')) return;
+    const el = document.createElement('div'); el.id = 'app-lock'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Atlas verrouillé');
+    el.innerHTML = `<div class="al-in"><div class="login-logo"><img src="icons/icon-192.png" alt=""></div><h1>${esc(BRAND.name)}</h1><p>Application verrouillée</p>
+      <button type="button" class="btn big al-go">${ic('lock', 20)} Déverrouiller</button><p class="al-err" role="alert"></p>
+      <button type="button" class="btn ghost small al-pw">Utiliser mon mot de passe</button></div>`;
+    document.body.append(el); document.body.classList.add('is-locked');
+    const go = async () => { try { await lockCheck(); el.remove(); document.body.classList.remove('is-locked'); resolve(); } catch { el.querySelector('.al-err').textContent = 'Non reconnu. Réessayez, ou utilisez votre mot de passe.'; } };
+    el.querySelector('.al-go').onclick = go;
+    el.querySelector('.al-pw').onclick = async () => { localStorage.removeItem(LOCK_KEY); try { await cloud.signOut(); } catch { /* données pas encore envoyées : on garde la session */ el.remove(); document.body.classList.remove('is-locked'); toast('Données pas encore envoyées : verrou retiré, reconnectez-vous plus tard', 5000); return resolve(); } el.remove(); document.body.classList.remove('is-locked'); showLogin(); };
+    setTimeout(go, 250); // iPhone : Face ID se lance tout seul ; sinon le bouton reste là
+  });
+}
+async function maybeLock() { if (lockCfg()) await showLock(); }
+document.addEventListener('visibilitychange', () => {
+  if (!lockCfg()) return;
+  if (document.hidden) lockedAt = Date.now();
+  else if (lockedAt && Date.now() - lockedAt > 5 * 60_000) { lockedAt = 0; showLock(); }
+});
+
 // ---------- écran de connexion ----------
 function showLogin() {
   document.body.classList.add('login-mode');
@@ -8464,7 +8599,7 @@ function showLogin() {
         <p class="muted small login-foot">${mode === 'up' ? 'Réservé aux adresses autorisées par l’administrateur HSE.' : 'Accès sur invitation · une seule connexion par téléphone.'}</p>
       </div>`;
     view.querySelector('.tabs3').onclick = e => { const b = e.target.closest('[data-m]'); if (b) { mode = b.dataset.m; draw(); } };
-    if ($('#l-forgot')) $('#l-forgot').onclick = () => ask('Mot de passe oublié', 'Demandez à l’administrateur HSE : il vous crée un <b>mot de passe provisoire</b> depuis l’app (Équipe et accès). Connectez-vous avec, puis changez-le dans <b>Réglages → Changer mon mot de passe</b>.', [{ label: 'Compris', value: true, cls: 'primary' }]);
+    if ($('#l-forgot')) $('#l-forgot').onclick = () => ask('Mot de passe oublié', 'Demandez à l’administrateur HSE : il vous crée un <b>mot de passe provisoire</b> depuis l’app (Équipe et accès). Connectez-vous avec, puis changez-le dans <b>Réglages → Changer mon mot de passe</b>.<br><br>Vous êtes administrateur ? Un créateur de l’app vous le crée de la même façon.', [{ label: 'Compris', value: true, cls: 'primary' }]);
     if ($('#l-hascode')) $('#l-hascode').onclick = () => { invited = true; $('#l-inv').hidden = false; $('#l-hascode').remove(); $('#l-name').focus(); };
     $('#lf').onsubmit = async e => {
       e.preventDefault();
@@ -8472,8 +8607,8 @@ function showLogin() {
       try {
         if (mode === 'up' && !strongPw($('#l-pass').value)) throw new Error(PW_RULE);
         if (mode === 'up') await cloud.signUp($('#l-mail').value, $('#l-pass').value, $('#l-name').value, $('#l-code').value);
-        else await cloud.signIn($('#l-mail').value, $('#l-pass').value);
-        history.replaceState(null, '', '#/'); await startApp();
+        else if ((await cloud.signIn($('#l-mail').value, $('#l-pass').value)).mfa) { history.replaceState(null, '', '#/'); return showMfaGate(); }
+        history.replaceState(null, '', '#/'); await afterAuth();
       } catch (err) { $('#l-err').textContent = err.message; btn.disabled = false; btn.textContent = label(); }
     };
   };

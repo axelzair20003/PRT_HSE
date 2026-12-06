@@ -92,7 +92,50 @@ const friendly = e => {
 export async function signIn(email, password) {
   const { data, error } = await sb.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
   if (error) throw friendly(error);
-  session = data.session; await loadProfile(); await afterLogin();
+  session = data.session;
+  if (mfaPending()) return { mfa: true }; // v5.3 : le code à 6 chiffres est demandé avant d'ouvrir l'app
+  await finishLogin(); return { mfa: false };
+}
+export async function finishLogin() { await loadProfile(); await afterLogin(); }
+
+// ---------- v5.3 : double authentification (code à 6 chiffres d'une app d'authentification) ----------
+const jwtPart = t => { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch { return {}; } };
+/** Facteurs vérifiés de ce compte (lus dans la session, marche hors ligne) */
+export const mfaFactors = () => (session?.user?.factors || []).filter(f => f.status === 'verified');
+/** Vrai si ce compte a la double authentification et que cette session n'a pas encore donné le code */
+export const mfaPending = () => !!session && mfaFactors().length > 0 && jwtPart(session.access_token || '').aal !== 'aal2';
+export const mfaOn = () => mfaFactors().length > 0;
+async function refreshSession() { const { data } = await sb.auth.getSession(); if (data.session) session = data.session; }
+/** Vérifie le code de la double authentification pour cette session */
+export async function mfaVerify(code) {
+  const f = mfaFactors()[0]; if (!f) throw new Error('Aucune double authentification sur ce compte');
+  const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: f.id, code: String(code).replace(/\D/g, '') });
+  if (error) throw new Error(/invalid|expired/i.test(error.message) ? 'Code incorrect ou expiré. Prenez le code affiché maintenant.' : friendly(error).message);
+  await refreshSession();
+}
+/** Commence l'activation : renvoie le QR code à scanner et la clé à taper à la main */
+export async function mfaEnroll() {
+  const { data: list } = await sb.auth.mfa.listFactors();
+  for (const f of (list?.all || []).filter(f => f.status !== 'verified')) await sb.auth.mfa.unenroll({ factorId: f.id }).catch(() => {});
+  const { data, error } = await sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Atlas ' + new Date().toISOString().slice(0, 16), issuer: 'Atlas HSE' });
+  if (error) throw friendly(error);
+  return { id: data.id, qr: data.totp.qr_code, secret: data.totp.secret, uri: data.totp.uri };
+}
+/** Termine l'activation avec le premier code */
+export async function mfaConfirm(factorId, code) {
+  const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code: String(code).replace(/\D/g, '') });
+  if (error) throw new Error(/invalid|expired/i.test(error.message) ? 'Code incorrect. Vérifiez l’heure du téléphone et prenez le code affiché maintenant.' : friendly(error).message);
+  await sb.auth.refreshSession().catch(() => {}); await refreshSession();
+}
+/** Désactive la double authentification de ce compte (le code a déjà été donné dans cette session) */
+export async function mfaDisable() {
+  for (const f of mfaFactors()) { const { error } = await sb.auth.mfa.unenroll({ factorId: f.id }); if (error) throw friendly(error); }
+  await sb.auth.refreshSession().catch(() => {}); await refreshSession();
+}
+/** Admin ou créateur : retire la double authentification d'une personne qui a perdu son téléphone */
+export async function adminResetMfa(id) {
+  const { error } = await sb.rpc('admin_reset_mfa', { target: id });
+  if (error) throw friendly(error);
 }
 export async function signUp(email, password, name, code = '') {
   const { data, error } = await sb.auth.signUp({ email: email.trim().toLowerCase(), password, options: { data: { name: name.trim(), code: code.trim().toUpperCase() } } });

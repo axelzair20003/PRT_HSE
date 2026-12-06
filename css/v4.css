@@ -2271,3 +2271,27 @@ a.mf-row, a.mf-row:hover { text-decoration: none; color: var(--ink); }
 :root[data-sun] .inc-cards > *, :root[data-sun] .obs-card, :root[data-sun] .tb-item { border-color: #1F2937; }
 /* le bouton « Afficher 50 de plus » ne passe pas sous le bouton flottant « Nouveau » */
 @media (max-width: 1023px) { .lt-more { margin-bottom: 76px; } }
+/* v5.3 : plein soleil — contours nets sur « À faire » et sur toutes les cartes de liste */
+:root[data-sun] .ib-block, :root[data-sun] .act-card, :root[data-sun] .inc-card, :root[data-sun] .obs-card, :root[data-sun] .lift-banner, :root[data-sun] .empty { border: 1.5px solid #1F2937; box-shadow: none; }
+:root[data-sun] .ib-block .act-card, :root[data-sun] .ib-row { border: 0; border-top: 1.5px solid #4B5563; border-radius: 0; }
+:root[data-sun] .ib-block .act-card:first-of-type { border-top: 0; }
+/* v5.4 : double authentification et verrou Face ID */
+.otp { font-size: 28px; letter-spacing: .4em; text-align: center; font-variant-numeric: tabular-nums; padding-left: .4em; }
+.auth2 > p.muted { max-width: 34ch; margin-left: auto; margin-right: auto; }
+.auth2 .btn.ghost { display: block; margin-left: auto; margin-right: auto; }
+.mfa-steps { text-align: left; margin: 0 0 16px; padding-left: 22px; display: grid; gap: 14px; line-height: 1.45; }
+.mfa-qr { display: grid; place-items: center; margin: 12px 0 8px; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px; width: max-content; }
+.mfa-qr img { display: block; width: 180px; height: 180px; image-rendering: pixelated; }
+.mfa-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; word-break: break-all; background: var(--surface-2); border-radius: 6px; padding: 2px 6px; }
+.set-on { font-size: 13px; font-weight: 600; color: var(--ok); }
+#app-lock { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; background: var(--c-navy); color: #fff; padding: calc(var(--safe-t) + 24px) 24px calc(var(--safe-b) + 24px); text-align: center; }
+#app-lock .al-in { width: min(340px, 100%); }
+#app-lock h1 { margin: 16px 0 4px; font-size: 26px; color: #fff; }
+#app-lock p { margin: 0 0 28px; color: rgba(255,255,255,.82); }
+#app-lock .al-go { width: 100%; background: #fff; color: var(--c-navy); border: 0; font-weight: 700; }
+#app-lock .al-err { min-height: 22px; margin: 12px 0 8px; color: #FFD7D7; font-size: 15px; }
+#app-lock .al-pw { color: #fff; }
+body.is-locked > :not(#app-lock) { visibility: hidden; }
+.mfa-keyrow { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.mfa-keyrow .mfa-key { flex: 1 1 200px; padding: 8px 10px; }
+.mfa-keyrow .btn { min-height: 44px; }
