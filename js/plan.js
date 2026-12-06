@@ -38,13 +38,24 @@ export function createPlanViewer(container, opts) {
   const NS = 'http://www.w3.org/2000/svg';
   // un nom de zone n'apparaît que si la zone est assez large à l'écran (sinon les noms se chevauchent)
   // vue d'ensemble : seulement les noms de secteurs ; en zoomant : les noms des zones
+  // v5.19 : un nom de zone ne reste jamais caché sous une pastille : il se décale juste en dessous
+  let dodgeT = 0;
+  const dodge = () => { cancelAnimationFrame(dodgeT); dodgeT = requestAnimationFrame(() => {
+    const pins = [...container.querySelectorAll('.pv-pins .pin')].map(e => e.getBoundingClientRect());
+    alabels.querySelectorAll('.pv-alabel').forEach(el => {
+      el.style.translate = ''; if (el.classList.contains('pv-hide') || !pins.length) return;
+      const r = el.getBoundingClientRect(); let dy = 0;
+      for (const q of pins) if (r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top) dy = Math.max(dy, q.bottom - r.top + 6);
+      if (dy) el.style.translate = `0 ${dy / (s || 1)}px`;
+    });
+  }); };
   const fitLabels = () => { const far = s < baseS * 1.3, sec = !!alabels.querySelector('.k-seclab'); alabels.querySelectorAll('.pv-alabel').forEach(el => {
     if (el.classList.contains('k-sel')) return;
     if (el.classList.contains('k-seclab')) return el.classList.toggle('pv-hide', !far);
     if (sec && far && el.classList.contains('k-zone')) return el.classList.add('pv-hide');
     const need = el.classList.contains('k-zone') ? el.offsetWidth + 6 : Math.min(80, el.offsetWidth * 0.6 + 24);
     el.classList.toggle('pv-hide', +el.dataset.aw * s < need);
-  }); };
+  }); dodge(); };
   const renderAreas = () => {
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.width = W + 'px'; svg.style.height = H + 'px';
     svg.innerHTML = ''; alabels.innerHTML = '';
@@ -154,6 +165,7 @@ export function createPlanViewer(container, opts) {
       frag.appendChild(el);
     }
     layer.appendChild(frag);
+    dodge();
   };
 
   img.onload = () => { W = img.naturalWidth; H = img.naturalHeight; stage.style.width = W + 'px'; stage.style.height = H + 'px'; fit(opts.cover); renderAreas(); renderPins(); if (opts.focus) focus(opts.focus.x, opts.focus.y); };

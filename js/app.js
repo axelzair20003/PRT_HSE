@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.18.0';
+export const APP_VERSION = '5.19.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -267,7 +267,10 @@ function inkStrong(hex) {
   for (let k = 0; k < 20 && 1.05 / (lum(r, g, b) + 0.05) < 4.6; k++) { r *= 0.93; g *= 0.93; b *= 0.93; }
   return '#' + [r, g, b].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
 }
-const subChip = s => s ? `<span class="chip sub" title="${esc(s.name || '')}" style="--sc:${esc(s.color || '#1A56A8')}">${esc(s.name || 'Sans nom')}</span>` : '<span class="chip sub none">—</span>';
+const subChip = s => s ? `<span class="chip sub" title="${esc(s.name || '')}" style="--sc:${esc(s.color || '#1A56A8')}">${esc(s.name || 'Sans nom')}</span>` : '';
+/** v5.19 : la priorité se lit sans la couleur : double chevron haut = haute, chevron haut = moyenne, chevron bas = basse */
+const PRIO_SVG = { High: '<path d="M6 12l6-6 6 6"/><path d="M6 19l6-6 6 6"/>', Medium: '<path d="M6 15l6-6 6 6"/>', Low: '<path d="M6 9l6 6 6-6"/>' };
+const prioIc = p => `<svg class="prio-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PRIO_SVG[p] || PRIO_SVG.Medium}</svg>`;
 
 /** Sauvegarde complète (JSON) : à garder hors du téléphone (mail, OneDrive…) */
 async function backupNow() {
@@ -930,16 +933,18 @@ let itemsTab = 'todo';
 const actId = a => 'ACT-' + String(a.id).replace(/[^a-z0-9]/gi, '').slice(0, 6).toUpperCase();
 function itemsTable(list, subs, prof) {
   const who = a => esc(prof[a.owner]?.name || personFull(a.owner, a.owner === cloud.uid() ? (cloud.myName() || 'Moi') : '—'));
-  const resp = a => teamOn() && a.assignee ? esc(personFull(a.assignee)) : esc(a.responsibility || '—');
+  const resp = a => teamOn() && a.assignee ? esc(personFull(a.assignee)) : esc(a.responsibility || '');
+  // v5.19 : une colonne entièrement vide n'est pas affichée
+  const anySub = list.some(a => subs[a.subId]), anyResp = list.some(a => (teamOn() && a.assignee) || a.responsibility);
   const projName = a => esc(PROJECT && (a.projectId || DEFAULT_PROJECT) === PROJECT.id ? (PROJECT.code || PROJECT.name) : '—');
-  return `<div class="card items-table-wrap"><table class="items-table"><thead><tr><th>ID</th><th>Ce qui doit être fait</th><th>Priorité</th><th>Date cible</th><th>Entreprise</th><th>${teamOn() ? 'Assignée à' : 'Responsable'}</th>${teamOn() ? '<th>Vérificateur</th>' : ''}<th>Initiateur</th><th>Projet</th><th>Enregistrement lié</th></tr></thead><tbody>
+  return `<div class="card items-table-wrap"><table class="items-table"><thead><tr><th>ID</th><th>Ce qui doit être fait</th><th>Priorité</th><th>Date cible</th>${anySub ? '<th>Entreprise</th>' : ''}${anyResp ? `<th>${teamOn() ? 'Assignée à' : 'Responsable'}</th>` : ''}${teamOn() ? '<th>Vérificateur</th>' : ''}<th>Initiateur</th><th>Projet</th><th>Enregistrement lié</th></tr></thead><tbody>
     ${list.map(a => `<tr data-href="#/action/${a.id}" tabindex="0"><td><a href="#/action/${a.id}">${actId(a)}</a>${a.status === 'To verify' ? '<br><span class="tv-tag">À vérifier</span>' : ''}</td>
       <td class="it-what"><b>${esc(a.corrective || a.observation || 'À compléter')}</b>${a.corrective && a.observation ? `<small>${esc(a.observation)}</small>` : ''}</td>
-      <td><span class="prio-txt p-${a.priority}">${PRIO_FR[a.priority] || a.priority}</span></td>
-      <td class="it-due">${a.dueDate ? dateFR(a.dueDate) : '—'}${isLate(a) ? `<br>${dueChip(a)}` : ''}</td>
-      <td>${subs[a.subId] ? subChip(subs[a.subId]) : '<span class="muted">—</span>'}</td>
-      <td>${resp(a)}</td>${teamOn() ? `<td>${a.verifier ? esc(personFull(a.verifier)) : '<span class="muted">Admin HSE</span>'}</td>` : ''}<td>${who(a)}</td><td>${projName(a)}</td>
-      <td>${a.inspectionId ? `<a href="#/insp/${a.inspectionId}">${esc(a.inspectionRef || 'Audit')}</a>` : a.obsId ? `<a href="#/obs/${a.obsId}">Observation</a>` : a.incidentId ? `<a href="#/incident/${a.incidentId}">${esc(a.incidentRef || 'Incident')}</a>` : '<span class="muted">Action libre</span>'}</td></tr>`).join('')
+      <td><span class="prio-txt p-${a.priority}">${prioIc(a.priority)}<span>${PRIO_FR[a.priority] || a.priority}</span></span></td>
+      <td class="it-due">${a.dueDate ? dateFR(a.dueDate) : ''}${isLate(a) ? `<br>${dueChip(a)}` : ''}</td>
+      ${anySub ? `<td>${subs[a.subId] ? subChip(subs[a.subId]) : ''}</td>` : ''}
+      ${anyResp ? `<td>${resp(a)}</td>` : ''}${teamOn() ? `<td>${a.verifier ? esc(personFull(a.verifier)) : '<span class="muted">Admin HSE</span>'}</td>` : ''}<td>${who(a)}</td><td>${projName(a)}</td>
+      <td>${a.inspectionId ? `<a href="#/insp/${a.inspectionId}">${esc(a.inspectionRef || 'Audit')}</a>` : a.obsId ? `<a href="#/obs/${a.obsId}">Observation</a>` : a.incidentId ? `<a href="#/incident/${a.incidentId}">${esc(a.incidentRef || 'Incident')}</a>` : ''}</td></tr>`).join('')
       || `<tr><td colspan="10" class="it-empty">Aucun élément</td></tr>`}</tbody></table></div>`;
 }
 function myItems(acts, subs, prof = {}) {
@@ -1003,6 +1008,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.19', 'Décembre 2026', ['Nouveau style : cartes plus nettes posées sur le fond, et le bandeau bleu marine qui passe sous une feuille arrondie sur téléphone.', 'Retard beaucoup plus visible (pastille rouge pleine avec horloge, carte cerclée) ; la priorité se lit par un chevron et un mot, pas seulement par la couleur.', 'Un seul style d’onglets dans toute l’app ; un seul bouton principal sur la fiche action.', 'Accueil sur PC : les chiffres du jour et les éléments à traiter d’abord, les raccourcis de création ensuite, plus discrets.', 'Plan sur PC : chaque ligne de la liste commence par ce qui a été constaté.', 'Nettoyage : plus de « — » ni de « Action libre » sur les cartes.']],
   ['5.18', 'Décembre 2026', ['Accueil sur téléphone pour les comptes de terrain (ouvrier, chef d’équipe, visiteur, sous-traitant) : les 4 gestes qu’ils utilisent le plus en grand, le reste derrière « Tous les modules ». Le HSE, les admins et les spécialistes gardent la grille complète.', 'Observation en trois gestes : 1 photo, 2 type, 3 lieu ; la description et l’entreprise deviennent facultatives. Le bouton final devient « Envoyer ».', 'Bandeau de levage : « Zone » n’est plus écrit deux fois.']],
   ['5.17', 'Décembre 2026', ['Code à 4 chiffres pour rouvrir l’app sur téléphone, en plus de Face ID (le code sert aussi si Face ID ne reconnaît pas). Gardé seulement sur le téléphone ; 5 erreurs = reconnexion avec le mot de passe.', 'Comptes sans e-mail : mot de passe plus simple (8 caractères avec un chiffre et une lettre).', 'Après la connexion sur téléphone, l’app propose une fois de choisir un code.']],
   ['5.16', 'Décembre 2026', ['Accès en lot : depuis le personnel d’une entreprise, l’admin crée les accès de plusieurs personnes d’un coup et imprime une planche A4 de cartes QR (nom, identifiant, mode d’emploi en français, anglais et néerlandais) à remettre à l’accueil sécurité.', 'Une personne qui a créé son compte n’est plus comptée deux fois dans l’équipe du chantier.', 'Bouton « Vérifier les mises à jour » dans Réglages.', 'Nouveau sous-titre sur l’écran de connexion.']],
@@ -1176,7 +1182,7 @@ async function kpiStrip(month, avgPct, nLate, nOpen) {
   const inc = (await pAll('incidents')).filter(i => !i.deleted && !['closed', 'cancelled'].includes(i.stage)).length;
   const per = (await pAll('permits')).filter(p => !p.deleted && p.status === 'pending').length;
   const sc = avgPct === null ? null : Math.round(avgPct * 100);
-  const K = [[cloud.isAdmin() ? '#/stats' : '#/audits', sc === null ? '—' : sc + ' %', 'Score PRT · 30 j', sc === null ? '' : rating(avgPct).color],
+  const K = [...(sc === null ? [] : [[cloud.isAdmin() ? '#/stats' : '#/audits', sc + ' %', 'Score PRT · 30 j', rating(avgPct).color]]),
     ['#/audits', month.length, 'Audits · 30 j'], ['#/actions', nOpen, 'Actions ouvertes'], ['#/actions?late=1', nLate, 'En retard', nLate ? '#C62828' : ''],
     ['#/incidents', inc, 'Incidents ouverts', inc ? '#C62828' : ''], ['#/permits', per, 'Permis à approuver']];
   return `<div class="section-head"><span>Le chantier en chiffres</span></div>
@@ -1753,7 +1759,7 @@ function dueChip(a) {
   if (a.status === 'Closed') return `<span class="due ok">${ic('check', 15)} Clôturée</span>`;
   if (!a.dueDate) return '';
   const n = daysTo(a.dueDate);
-  if (n < 0) return `<span class="due late">${-n} j de retard</span>`;
+  if (n < 0) return `<span class="due late">${ic('clock', 13)} ${-n} j de retard</span>`;
   if (n === 0) return `<span class="due soon">Aujourd’hui</span>`;
   if (n === 1) return `<span class="due soon">Demain</span>`;
   return `<span class="due">Dans ${n} j</span>`;
@@ -1764,10 +1770,10 @@ function actionCard(a, subs) {
     ? `<span class="act-who tv">${ic('shield', 14)} À vérifier par ${esc(personName(a.verifier) || 'l’admin')}</span>`
     : a.assignee && a.assignee !== cloud.uid() ? `<span class="act-who">${ic('user', 14)} ${esc(personName(a.assignee))}</span>` : '';
   return `<a class="card link act-card prio-${a.priority}" href="#/action/${a.id}">
-    <div class="row">${subChip(subs[a.subId])}<span class="prio-txt p-${a.priority}">${PRIO_FR[a.priority] || a.priority}</span><span class="grow"></span>${dueChip(a)}</div>
+    <div class="row">${subChip(subs[a.subId])}<span class="prio-txt p-${a.priority}">${prioIc(a.priority)}<span>${PRIO_FR[a.priority] || a.priority}</span></span><span class="grow"></span>${dueChip(a)}</div>
     <div class="act-title">${esc(a.observation || a.corrective || 'Observation à compléter')}</div>
     ${a.refusal && a.status !== 'Closed' && a.status !== 'To verify' ? `<div class="act-refused">${ic('alert', 14)} Refusée : ${esc(a.refusal.note || '')}</div>` : ''}
-    <div class="muted small act-meta"><span class="ellip">${esc(actionRef(a) || (a.obsId ? 'Depuis une observation' : a.incidentId ? 'Incident ' + (a.incidentRef || '') : 'Action libre'))}${a.status === 'In progress' ? ' · <b>En cours</b>' : ''}</span>${who}</div></a>`;
+    <div class="muted small act-meta"><span class="ellip">${esc([a.zone ? 'Zone ' + String(a.zone).replace(/^zone\s+/i, '') : '', actionRef(a) || (a.obsId ? 'Depuis une observation' : a.incidentId ? 'Incident ' + (a.incidentRef || '') : '')].filter(Boolean).join(' · '))}${a.status === 'In progress' ? ' · <b>En cours</b>' : ''}</span>${who}</div></a>`;
 }
 
 // ---------- formulaire inspection (création + modification) ----------
@@ -2465,7 +2471,7 @@ async function vActions(q) {
       <a class="kcard-main" href="#/action/${a.id}">
         <span class="row" style="gap:6px"><span class="mono xs" style="--c:${esc(s?.color || '#9E9E9E')}">${esc(abbr(s?.name))}</span><span class="prio-txt p-${a.priority}">${PRIO_FR[a.priority] || ''}</span><span class="grow"></span>${dueChip(a)}</span>
         <b>${esc(a.observation || 'Observation à compléter')}</b>
-        <span class="muted small ellip">${esc(actionRef(a) || (a.obsId ? 'Depuis une observation' : a.incidentId ? 'Incident ' + (a.incidentRef || '') : 'Action libre'))}</span></a>
+        <span class="muted small ellip">${esc(actionRef(a) || (a.obsId ? 'Depuis une observation' : a.incidentId ? 'Incident ' + (a.incidentRef || '') : (a.zone ? 'Zone ' + a.zone : '')))}</span></a>
       ${teamOn() && (a.assignee || a.verifier) ? `<span class="kwho">${a.assignee ? `${ic('user', 13)} ${esc(personName(a.assignee))}` : ''}${a.verifier ? `<span>${ic('shield', 13)} ${esc(personName(a.verifier))}</span>` : ''}</span>` : ''}
       ${editable && next ? `<button class="knext" data-next="${a.id}" aria-label="Passer à ${next.label}">${next.label} ${ic('chevron', 16)}</button>` : ''}
     </div>`;
@@ -2706,8 +2712,8 @@ function flowButtons(a) {
     : `<p class="flow-wait">${ic('clock', 18)}<span>En attente de vérification par <b>${esc(personFull(a.verifier, 'l’administrateur'))}</b></span></p>`;
   if (!canWork(a)) return a.assignee ? `<p class="flow-wait">${ic('clock', 18)}<span>À traiter par <b>${esc(personFull(a.assignee))}</b></span></p>` : '';
   const check = needsCheck(a);
-  return `<div class="flow-2 ${a.status === 'Open' ? '' : 'one'}">${a.status === 'Open' ? `<button class="btn" data-go="start">Commencer</button>` : ''}
-    <button class="btn ${a.observation || a.corrective ? 'primary' : ''}" data-go="finish">${ic('check', 18)} ${check ? 'Terminé' : 'Clôturer'}</button></div>
+  return `<div class="flow-2 ${a.status === 'Open' ? '' : 'one'}">${a.status === 'Open' ? `<button class="btn" data-go="finish">${ic('check', 18)} ${check ? 'Terminé' : 'Clôturer'}</button><button class="btn primary" data-go="start">Commencer</button>` : ''}
+    <button class="btn ${a.observation || a.corrective ? 'primary' : ''}" data-go="finish" ${a.status === 'Open' ? 'hidden' : ''}>${ic('check', 18)} ${check ? 'Terminé' : 'Clôturer'}</button></div>
     ${check ? `<p class="muted small flow-hint">${a.verifier ? `${esc(personFull(a.verifier))} recevra l’action pour la vérifier.` : 'Pas encore de vérificateur : l’administrateur HSE la vérifiera.'}</p>` : ''}`;
 }
 const dtFR = iso => { try { return new Date(iso).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' ·'); } catch { return ''; } };
@@ -2739,7 +2745,7 @@ async function vAction(id) {
     <div class="card act-head prio-${a.priority}">
       <div class="row wrap">${subChip(subs[a.subId])}${dueChip(a)}</div>
       <div class="act-head-title">${esc(a.observation || 'Observation à compléter')}</div>
-      <div class="muted small">${crit ? `<a href="#/insp/${a.inspectionId}/t/${themeOfRef(a.critRef).ref}">${esc(actionRef(a))}</a>` : a.obsId ? `<a href="#/obs/${a.obsId}">Depuis une observation</a>` : a.incidentId ? `<a href="#/incident/${a.incidentId}">Depuis l’incident ${esc(a.incidentRef || '')}</a>` : 'Action libre'}${insp ? ` · <a href="#/insp/${insp.id}">audit du ${dateFR(insp.date)}</a>` : ''}</div>
+      <div class="muted small">${crit ? `<a href="#/insp/${a.inspectionId}/t/${themeOfRef(a.critRef).ref}">${esc(actionRef(a))}</a>` : a.obsId ? `<a href="#/obs/${a.obsId}">Depuis une observation</a>` : a.incidentId ? `<a href="#/incident/${a.incidentId}">Depuis l’incident ${esc(a.incidentRef || '')}</a>` : (a.zone ? esc('Zone ' + a.zone) : '')}${insp ? ` · <a href="#/insp/${insp.id}">audit du ${dateFR(insp.date)}</a>` : ''}</div>
       ${actStepper(a)}
       ${a.refusal && a.status !== 'Closed' && a.status !== 'To verify' ? `<div class="flow-refused">${ic('alert', 18)}<span><b>Refusée par ${esc(personFull(a.refusal.by))}</b><small>${esc(a.refusal.note || '')}</small></span></div>` : ''}
       ${team ? `<div class="who-box">${whoRow('assignee', a, work && a.status !== 'Closed' && a.status !== 'To verify')}${whoRow('verifier', a, (roleOn(a).owner || roleOn(a).admin) && work && a.status !== 'Closed' && a.status !== 'To verify')}</div>` : ''}
@@ -2781,7 +2787,7 @@ async function vAction(id) {
     <div class="card">${historyHTML(a)}</div>
     ${roleOn(a).owner || roleOn(a).admin ? `<button class="btn danger block" id="del" style="margin-top:20px">${ic('trash')} Supprimer l’action</button>` : ''}
     <p class="muted small" style="text-align:center">Enregistrement automatique</p>
-    ${work && a.status === 'Open' ? `<div class="done-bar"><button class="btn primary block" id="a-done">${ic('check', 20)} Enregistrer</button></div>` : ''}`;
+    ${work && a.status === 'Open' ? `<div class="done-bar"><button class="btn block" id="a-done">${ic('check', 20)} Enregistrer</button></div>` : ''}`;
 
   if (!work) view.insertAdjacentHTML('afterbegin', `<div class="card muted small ro-note">${ic(canVerify(a) && a.status === 'To verify' ? 'shield' : 'check', 16)} ${canVerify(a) && a.status === 'To verify' ? 'Vous êtes vérificateur : approuvez ou refusez ci-dessous.' : roleOn(a).verifier ? `Vous vérifierez cette action quand ${esc(personFull(a.assignee || a.owner, 'la personne'))} l’aura terminée.` : 'Action d’une autre personne — consultation seule.'}</div>`);
   if (!work) { // lecture seule (droits, ou action d'une autre personne)
@@ -6049,7 +6055,7 @@ async function vMap(q) {
   const FEED_MAX = 100;
   const feedHTML = list => list.length ? list.sort((x, y) => mapF.view === 'actions' || GEN[mapF.view]?.due ? (x.date || '9').localeCompare(y.date || '9') : (y.date || '').localeCompare(x.date || '')).slice(0, FEED_MAX).map(f => `
     <button type="button" class="mf-row" data-f="${esc(f.id)}"><span class="mf-tag" style="--c:${esc(f.color)}">${f.icon ? ic(f.icon, 16) : esc(f.tag)}</span>
-      <span class="grow"><b class="ellip">${esc(f.who || 'Sans entreprise')}</b><small>${esc(f.what)}${f.zone ? ' · Zone ' + esc(f.zone) : ''}</small>${f.text ? `<small class="ellip mf-text">${esc(f.text)}</small>` : ''}</span>
+      <span class="grow"><b class="ellip">${esc(f.text || f.what)}</b><small class="ellip">${esc([f.text ? f.what : '', f.who, f.zone ? 'Zone ' + String(f.zone).replace(/^zone\s+/i, '') : ''].filter(Boolean).join(' · '))}</small></span>
       <span class="mf-date ${f.late ? 'late' : ''}">${f.due ? '<small>échéance</small>' : ''}${f.date ? esc(dateFR(f.date).slice(0, 5)) : '—'}</span></button>`).join('')
       + (list.length > FEED_MAX ? `<p class="muted small mf-cap">Les ${FEED_MAX} premiers sur ${list.length}. Affinez avec les filtres ou la période.</p>` : '')
     : `<div class="empty small">Rien à afficher${mapF.view === 'actions' ? '' : ' sur la période'}.</div>`;
