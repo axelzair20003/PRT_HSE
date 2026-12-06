@@ -2573,3 +2573,19 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
   body:has(#thumb-new.on) main::after { height: calc(var(--safe-b) + 150px); }
   main.map-page::after { display: none; }
 }
+
+/* ===================== v5.10 : équipe du projet par famille ===================== */
+.tm-card { display: grid; gap: 18px; padding: 16px; margin-bottom: 10px; }
+.tm-fam h4 { margin: 0 0 10px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.tm-fam + .tm-fam { border-top: 1px solid var(--line); padding-top: 16px; }
+.tm-fam .team-fn { margin: 0; }
+.tm-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tm-chip { display: inline-flex; align-items: baseline; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line-2, var(--line)); border-radius: 12px; background: var(--surface); font: inherit; font-size: 15px; color: var(--ink); cursor: pointer; transition: transform 140ms cubic-bezier(.23,1,.32,1); align-items: center; }
+.tm-chip b { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--brand); }
+:root[data-theme="dark"] .tm-chip b { color: #CFE0FF; }
+.tm-chip:active { transform: scale(.97); }
+.tm-note { margin: 8px 0 0; }
+.tm-list { padding: 4px 12px; }
+.tm-row { display: flex; align-items: center; gap: 10px; min-height: 48px; border-bottom: 1px solid var(--line); }
+.tm-row:last-child { border-bottom: 0; }
+.tm-row .grow { display: grid; } .tm-row small { font-size: 13px; }

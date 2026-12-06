@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.9.0';
+export const APP_VERSION = '5.10.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -501,7 +501,12 @@ document.addEventListener('click', e => { if (e.target.closest('#set-viewas')) {
 /** v4.93 : fonctions du projet — noms, hiérarchie et droits réglables par projet (les 9 fonctions d'origine restent la base) */
 let ROLE_NAMES = {}; // fonctions personnalisées de tous les projets (pour afficher leur nom partout)
 const CORE_JOBS = Object.keys(cloud.JOBS);
-const rolesOf = (proj = PROJECT) => Array.isArray(proj?.roles) && proj.roles.length ? proj.roles : CORE_JOBS.map(id => ({ id, name: cloud.JOBS[id], perms: { ...cloud.JOB_PERMS[id] } }));
+// v5.10 : les fonctions ajoutées ensuite (chef d'équipe, ouvrier…) apparaissent aussi sur les projets aux fonctions déjà personnalisées
+const NEW_JOBS = ['ctx', 'prev', 'css', 'firstaid', 'foreman', 'worker', 'crane', 'operator', 'rigger', 'store', 'visitor'];
+const coreRole = id => ({ id, name: cloud.JOBS[id], perms: { ...cloud.JOB_PERMS[id] } });
+const rolesOf = (proj = PROJECT) => Array.isArray(proj?.roles) && proj.roles.length
+  ? [...proj.roles, ...NEW_JOBS.filter(id => !proj.roles.some(r => r.id === id) && !(proj.removedRoles || []).includes(id)).map(coreRole)]
+  : CORE_JOBS.map(coreRole);
 const jobsMap = (proj = PROJECT) => Object.fromEntries(rolesOf(proj).map(r => [r.id, r.name]));
 const jobName = (id, proj = PROJECT) => !id ? '' : (rolesOf(proj).find(r => r.id === id)?.name || ROLE_NAMES[id] || cloud.JOBS[id] || '');
 const jobPerms = (id, proj = PROJECT) => rolesOf(proj).find(r => r.id === id)?.perms || cloud.JOB_PERMS[id] || null;
@@ -528,7 +533,7 @@ const ehsLeadL = () => ('EHS Lead ' + (PROJECT?.mainCompany || '').trim()).trim(
 const modName = (k, def) => (PROJECT?.labels?.[k] || '').trim() || def;
 const jobLabel = p => [jobName(p?.job) || '', p?.company || ''].filter(Boolean).join(' · ');
 // ---------- hiérarchie d'approbation : niveau de la fonction (réglable par projet) + supérieur direct (N+1) ----------
-const DEFAULT_LEVELS = { sub: 1, other: 1, site: 2, hse: 3, cm: 3, pm: 4, hsem: 5, client_cm: 6, client_hse: 7 };
+const DEFAULT_LEVELS = { sub: 1, other: 1, site: 2, hse: 3, cm: 3, pm: 4, hsem: 5, client_cm: 6, client_hse: 7, worker: 1, crane: 1, operator: 1, rigger: 1, store: 1, firstaid: 1, visitor: 1, foreman: 2, ctx: 3, prev: 3, css: 4 };
 const levelsOf = (proj = PROJECT) => ({ ...DEFAULT_LEVELS, ...(proj?.levels || {}) });
 const levelOf = id => (DIR[id]?.job ? (levelsOf()[DIR[id].job] || 1) : 0) || 0;
 /** Supérieurs d'une personne : son N+1, le N+1 de son N+1, etc. */
@@ -944,6 +949,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.10', 'Décembre 2026', ['Équipe du projet rangée par famille : direction, sécurité, terrain, client et extérieurs', 'Nouvelles fonctions : chef d’équipe, ouvrier, grutier, opérateur d’engins, élingueur, magasinier, secouriste, conducteur de travaux, conseiller en prévention, coordinateur sécurité-santé, visiteur', 'Le terrain se compte en chiffres, personnel des entreprises sans compte compris']],
   ['5.9', 'Décembre 2026', ['Défilement plus fluide sur iPhone', 'Plan rapide même avec des milliers d’éléments', 'Cinq langues de plus pour le terrain : espagnol, italien, bulgare, ukrainien et arabe (écran de droite à gauche)']],
   ['5.8', 'Décembre 2026', ['Barre du bas flottante : la pastille glisse d’un onglet à l’autre', 'Quatre nouvelles langues pour les écrans du terrain : portugais, polonais, roumain et turc (le reste s’affiche en anglais)']],
   ['5.7', 'Décembre 2026', ['Taille du texte au choix dans Réglages : normale, grande ou très grande', 'Prête pour les gros chantiers : actions, équipements et communications s’affichent par 50, même avec des milliers de fiches', 'Équipe : recherche par nom, fonction ou entreprise, affichage par 50', 'Sur ordinateur, le bouton « Nouveau » du bandeau passe en blanc']],
@@ -6463,7 +6469,7 @@ function staffSheet(s, w, canEdit, onDone) {
   const certRow = (c, i) => { const st = docState(c); return `<div class="pp-row"><span class="ib-dot" style="--c:${st.c}">${ic(st.k === 'ok' ? 'check' : st.k === 'none' ? 'file' : 'alert', 16)}</span><span class="grow"><b>${esc(c.type)}</b><small>${esc([c.obtained ? 'obtenu le ' + dateFR(c.obtained) : '', c.expiry ? 'jusqu’au ' + dateFR(c.expiry) : 'sans date de fin', c.fromEvent ? 'formation enregistrée dans l’app' : ''].filter(Boolean).join(' · '))}</small></span><span class="stage-chip" style="--sc:${st.c};--sf:#fff">${st.fr}</span>${canEdit ? `<button type="button" class="icon-btn" data-crm="${i}" aria-label="Retirer">${ic('x', 16)}</button>` : ''}</div>`; };
   openSheet(`<h3>${isNew ? 'Nouvelle personne' : esc(w.name)}</h3><p class="muted small" style="margin-top:-6px">${esc(s.name)}</p>
     <label class="f">Nom et prénom</label><input class="in" id="sw-n" value="${esc(w.name)}" autocomplete="off" ${canEdit ? '' : 'disabled'}>
-    <div class="btns" style="margin:0"><div><label class="f">Fonction</label><input class="in" id="sw-j" value="${esc(w.job || '')}" placeholder="ex. monteur, grutier" autocomplete="off" ${canEdit ? '' : 'disabled'}></div><div><label class="f">N° de badge</label><input class="in" id="sw-b" value="${esc(w.badge || '')}" autocomplete="off" ${canEdit ? '' : 'disabled'}></div></div>
+    <div class="btns" style="margin:0"><div><label class="f">Fonction</label><input class="in" id="sw-j" list="sw-jobs" value="${esc(w.job || '')}" placeholder="ex. chef d’équipe, ouvrier, grutier" autocomplete="off" ${canEdit ? '' : 'disabled'}><datalist id="sw-jobs"><option value="Chef d’équipe"><option value="Ouvrier"><option value="Grutier"><option value="Opérateur d’engins"><option value="Élingueur / signaleur"><option value="Magasinier"><option value="Secouriste"><option value="Monteur"><option value="Électricien"><option value="Soudeur"><option value="Coffreur"><option value="Ferrailleur"><option value="Échafaudeur"></datalist></div><div><label class="f">N° de badge</label><input class="in" id="sw-b" value="${esc(w.badge || '')}" autocomplete="off" ${canEdit ? '' : 'disabled'}></div></div>
     ${teamOn() && Object.keys(DIR).length ? `<label class="f">Compte dans l’app <span class="muted small">(facultatif)</span></label><select class="in" id="sw-u" ${canEdit ? '' : 'disabled'}><option value="">Pas de compte</option>${Object.entries(DIR).sort((a, b) => String(a[1]?.name || '').localeCompare(String(b[1]?.name || ''), 'fr')).map(([id, p]) => `<option value="${esc(id)}" ${id === w.uid ? 'selected' : ''}>${esc(p?.name || p?.email || id)}</option>`).join('')}</select><p class="muted small" style="margin:4px 0 0">Si la personne a un compte, elle reçoit aussi le rappel avant l’expiration de ses certificats.</p>` : ''}
     <label class="f">Formations et certificats</label><div class="iv-list" id="sw-c"></div>
     ${canEdit ? `<details class="more" id="sw-new"><summary>Ajouter un certificat</summary>
@@ -6685,7 +6691,7 @@ async function vRole(projId, rid) {
   if ($('#r-del')) $('#r-del').onclick = async () => {
     if (holders.length) return toast(`${holders.length} personne${holders.length > 1 ? 's ont' : ' a'} cette fonction : donnez-leur d’abord une autre fonction.`, 5000);
     if (!await confirmBox(`Supprimer la fonction « ${r.name} » ?`, '', 'Supprimer')) return;
-    p.roles = p.roles.filter(x => x.id !== r.id); const { [r.id]: _gone, ...rest } = levelsOf(p); p.levels = rest; save.flush(); await db.put('projects', p); sync(); location.replace('#/project/' + p.id);
+    p.roles = rolesOf(p).filter(x => x.id !== r.id); if (NEW_JOBS.includes(r.id)) p.removedRoles = [...new Set([...(p.removedRoles || []), r.id])]; const { [r.id]: _gone, ...rest } = levelsOf(p); p.levels = rest; save.flush(); await db.put('projects', p); sync(); location.replace('#/project/' + p.id);
   };
 }
 /** v4.92 : espace créateur — tous les projets, leurs feux verts, et les outils pour tout régler (admins) */
@@ -6942,6 +6948,50 @@ async function vZones(id) {
   });
   drawList();
 }
+// v5.10 : équipe du projet par famille — rôles clés nommés, terrain en chiffres (comptes + personnel des entreprises sans compte)
+const FIELD_KW = [['foreman', /chef d.?[ée]quipe|brigadier|contrema[iî]tre|foreman|ploegbaas|meestergast/i], ['crane', /grutier|crane|kraan/i],
+  ['operator', /op[ée]rateur|machiniste|conducteur d.?engin|engin|machinist/i], ['rigger', /[ée]lingu|signal|rigger|banksman|seiner/i],
+  ['store', /magasin|store|magazijn/i], ['firstaid', /secouris|first.?aid|EHBO/i]];
+const fieldJob = txt => (FIELD_KW.find(([, re]) => re.test(txt || '')) || ['worker'])[0];
+const FAM_L = { dir: 'Direction', safe: 'Sécurité', field: 'Terrain', ext: 'Client et extérieurs' };
+const FIELD_PL = { foreman: ['chef d’équipe', 'chefs d’équipe'], worker: ['ouvrier', 'ouvriers'], crane: ['grutier', 'grutiers'], operator: ['opérateur d’engins', 'opérateurs d’engins'], rigger: ['élingueur / signaleur', 'élingueurs / signaleurs'], store: ['magasinier', 'magasiniers'], firstaid: ['secouriste', 'secouristes'], sub: ['responsable sous-traitant', 'responsables sous-traitants'] };
+function projFieldPeople(p) {
+  const subs = new Set(p.companyIds || []), out = [];
+  for (const x of projPeople(p)) if (cloud.JOB_FAM.field.includes(x.job) || x.job === 'firstaid') out.push({ name: x.name, company: x.company || '', job: x.job, account: true });
+  for (const [subId, list] of Object.entries(STAFF)) if (!subs.size || subs.has(subId)) for (const w of list) if (!w.archived && !w.uid) out.push({ name: w.name, company: SUBNAME[subId] || '', job: fieldJob(w.job), jobTxt: w.job || '', account: false });
+  return out;
+}
+let SUBNAME = {};
+function projTeamCard(p) {
+  const ppl = projPeople(p), lvq = levelsOf(p), roles = rolesOf(p);
+  const need = id => ['permit', 'rams', 'lift'].some(kind => flowIds(kind, p).some(f => f === id || (f === '@client' && CLIENT_JOBS.includes(id))));
+  const custom = roles.filter(r => !Object.values(cloud.JOB_FAM).flat().includes(r.id)).map(r => r.id);
+  const famRows = fam => [...(fam === 'ext' ? [...cloud.JOB_FAM.ext, ...custom] : cloud.JOB_FAM[fam])].filter(id => roles.some(r => r.id === id) && id !== 'firstaid')
+    .sort((a, b) => (lvq[b] || 1) - (lvq[a] || 1)).map(id => [id, jobName(id, p), need(id)]).filter(([id, , nd]) => nd || ppl.some(x => x.job === id));
+  const cell = ([j, l, nd]) => { const who = ppl.filter(x => x.job === j); return `<div class="tf ${who.length ? '' : nd ? 'todo' : 'none'}"><span>${esc(l)}</span><b>${who.length ? esc(who.slice(0, 3).map(x => x.name).join(', ')) + (who.length > 3 ? ` <small class="muted">+${who.length - 3}</small>` : '') : nd ? 'À désigner' : '—'}</b></div>`; };
+  const field = projFieldPeople(p), byJob = {};
+  for (const x of field) (byJob[x.job] ||= []).push(x);
+  const order = ['foreman', 'worker', 'crane', 'operator', 'rigger', 'store', 'firstaid', 'sub'];
+  const chips = order.filter(k => byJob[k]?.length).map(k => `<button type="button" class="tm-chip" data-fj="${k}"><b>${byJob[k].length}</b> ${byJob[k].length > 1 ? FIELD_PL[k][1] : FIELD_PL[k][0]}</button>`).join('');
+  const nComp = new Set(field.map(x => x.company).filter(Boolean)).size;
+  const fam = k => { const rows = famRows(k); return rows.length ? `<div class="tm-fam"><h4>${FAM_L[k]}</h4><div class="team-fn">${rows.map(cell).join('')}</div></div>` : ''; };
+  return `<div class="section-head" id="sec-team"><span>Équipe du projet</span><span class="muted small">${ppl.length} compte${ppl.length > 1 ? 's' : ''}${field.length ? ` · ${field.length} sur le terrain` : ''}</span></div>
+    <div class="card tm-card">${fam('dir')}${fam('safe')}
+      <div class="tm-fam"><h4>${FAM_L.field}</h4>${chips ? `<div class="tm-chips">${chips}</div><p class="muted small tm-note">${nComp ? `${nComp} entreprise${nComp > 1 ? 's' : ''} · ` : ''}touchez un chiffre pour voir les noms. Les personnes sans compte viennent du personnel déclaré par entreprise.</p>`
+        : `<p class="muted small tm-note">Personne pour l’instant. Ajoutez le personnel de chaque entreprise dans <a href="#/subs">Sous-traitants</a> : chefs d’équipe, ouvriers, grutiers… même sans compte.</p>`}</div>
+      ${fam('ext')}</div>
+    <a class="btn block" href="#/team">${ic('users', 18)} Inviter et gérer les personnes</a>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-fj]'); if (!b || !PROJECT) return;
+  const k = b.dataset.fj; db.get('projects', location.hash.split('/')[2] || PROJECT.id).then(p => {
+    const list = projFieldPeople(p || PROJECT).filter(x => x.job === k).sort((a, c) => natural(a.company + a.name, c.company + c.name)), by = {};
+    for (const x of list) (by[x.company || 'Sans entreprise'] ||= []).push(x);
+    openSheet(`<h3>${list.length} ${list.length > 1 ? FIELD_PL[k][1] : FIELD_PL[k][0]}</h3>${Object.entries(by).map(([c, l]) => `<div class="section-head"><span>${esc(c)}</span><span class="muted small">${l.length}</span></div>
+      <div class="card tm-list">${l.map(x => `<div class="tm-row"><span class="p-av">${initialsOf(x.name)}</span><span class="grow"><b>${esc(x.name || '—')}</b>${x.jobTxt ? `<small class="muted">${esc(x.jobTxt)}</small>` : ''}</span>${x.account ? '<span class="sm-tag">Compte</span>' : ''}</div>`).join('')}</div>`).join('')}
+      <button class="btn block" data-close style="margin-top:12px">Fermer</button>`);
+  });
+});
 async function vProject(id) {
   if (!cloud.isAdmin()) return vNotFound();
   const isNew = id === 'new';
@@ -6949,6 +6999,7 @@ async function vProject(id) {
   const others = isNew ? (await db.all('projects')).filter(x => !x.archived).sort((a, b) => a.name.localeCompare(b.name)) : [];
   const p = isNew ? { name: '', code: '', site: '', color: PALETTE[(await db.all('projects')).length % PALETTE.length], companyIds: [], archived: false } : await db.get('projects', id);
   if (!p) return vNotFound();
+  if (!isNew && teamOn()) { await loadStaff(); SUBNAME = Object.fromEntries((await db.all('subs')).map(x => [x.id, x.name || ''])); } // v5.10 : personnel des entreprises compté dans l'équipe du projet
   setTop({ title: isNew ? 'Nouveau projet' : p.name, sub: isNew ? 'Donnez-lui un nom : vous réglerez le reste juste après' : 'Configuration du projet', back: '#/studio' });
   view.className = 'v-cfg';
   const { allSubs } = await maps();
@@ -6986,10 +7037,7 @@ async function vProject(id) {
     ${[['entreprise', COMPANY_TYPES.entreprise.plural], ['sub', COMPANY_TYPES.sub.plural]].map(([t, label]) => types[t].length ? `
       <div class="muted small" style="margin:10px 2px 6px;font-weight:700">${label}</div>
       <div class="check-grid">${types[t].map(s => `<label class="check-item" style="--c:${esc(s.color)}"><input type="checkbox" data-comp="${s.id}" ${(p.companyIds || []).includes(s.id) ? 'checked' : ''}><span class="mono">${esc(abbr(s.name))}</span><b>${esc(s.name)}</b></label>`).join('')}</div>` : '').join('')}
-    ${teamOn() ? (() => { const ppl = projPeople(p), lvq = levelsOf(p), FUNCS = [...rolesOf(p)].sort((a, b) => (lvq[b.id] || 1) - (lvq[a.id] || 1)).map(r => [r.id, r.name, ['permit', 'rams', 'lift'].some(kind => flowIds(kind, p).some(id => id === r.id || (id === '@client' && CLIENT_JOBS.includes(r.id))))]).filter(([id, , need]) => need || ppl.some(x => x.job === id));
-      return `<div class="section-head" id="sec-team"><span>Équipe du projet</span><span class="muted small">${ppl.length} personne${ppl.length > 1 ? 's' : ''}</span></div>
-      <div class="card team-fn">${FUNCS.map(([j, l, need]) => { const who = ppl.filter(x => x.job === j); return `<div class="tf ${who.length ? '' : need ? 'todo' : 'none'}"><span>${l}</span><b>${who.length ? esc(who.map(x => x.name).join(', ')) : need ? 'À désigner' : '—'}</b></div>`; }).join('')}</div>
-      <a class="btn block" href="#/team">${ic('users', 18)} Inviter et gérer les personnes</a>`; })() : ''}
+    ${teamOn() ? projTeamCard(p) : ''}
     ${(() => { const own = cloud.isOwner(), lv = levelsOf(p), ppl = teamOn() ? projPeople(p) : [], roles = [...rolesOf(p)].sort((a, b) => (lv[b.id] || 1) - (lv[a.id] || 1) || natural(a.name, b.name));
       return `<div class="section-head" id="sec-roles"><span>Fonctions et hiérarchie</span><span class="muted small">${roles.length} fonctions</span></div>
       <p class="muted small" style="margin:-4px 2px 8px">Chaque fonction a un nom, un niveau et des accès. Un niveau plus haut peut vérifier et approuver le travail des niveaux plus bas.${own ? '' : ' Seuls les créateurs de l’app peuvent les modifier.'}</p>

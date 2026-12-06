@@ -417,6 +417,18 @@ export const JOBS = {
   client_hse: 'HSE Manager client',
   sub: 'Sous-traitant',
   other: 'Autre',
+  // v5.10 : toutes les personnes d'un chantier, même avec peu d'accès
+  ctx: 'Conducteur de travaux',
+  prev: 'Conseiller en prévention',
+  css: 'Coordinateur sécurité-santé',
+  firstaid: 'Secouriste',
+  foreman: 'Chef d’équipe',
+  worker: 'Ouvrier',
+  crane: 'Grutier',
+  operator: 'Opérateur d’engins',
+  rigger: 'Élingueur / signaleur',
+  store: 'Magasinier',
+  visitor: 'Visiteur / inspecteur',
 };
 /** Noms des inspecteurs (cache local pour l'affichage hors ligne) */
 export async function names() { return await db.getMeta('profiles', {}); }
@@ -454,6 +466,22 @@ export const JOB_PERMS = {
   pm:         { obs: 'all', audit: 'view', details: false, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true },
   client_cm:  { obs: 'view', audit: 'view', details: false, export: true, actions: 'view', team: true, teamActions: true, incident: 'view', permit: 'view', event: 'view', registers: 'view' },
   client_hse: { obs: 'all', audit: 'all', details: true, export: true, actions: 'all', team: true, teamActions: true, incident: 'view', permit: 'view', event: true, registers: true },
+  ctx:        { obs: 'all', audit: 'view', details: false, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true },
+  prev:       { obs: 'all', audit: 'all', details: true, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true, eqEhs: true },
+  css:        { obs: 'all', audit: 'view', details: true, export: true, actions: 'view', team: true, teamActions: true, incident: 'view', permit: 'view', event: 'view', registers: 'view' },
+  firstaid:   { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: false, event: false, registers: false },
+  foreman:    { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: true, event: true, registers: false },
+  worker:     { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: false },
+  crane:      { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: false, event: false, registers: false },
+  operator:   { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: false, event: false, registers: false },
+  rigger:     { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: false, event: false, registers: false },
+  store:      { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: true, store: true },
+  visitor:    { obs: true, audit: false, details: false, export: false, actions: false, team: false, teamActions: false, incident: false, permit: false, event: false, registers: false },
+};
+/** v5.10 : familles de fonctions (affichage de l'équipe du projet) */
+export const JOB_FAM = {
+  dir: ['pm', 'cm', 'ctx', 'site'], safe: ['hsem', 'hse', 'prev', 'css', 'firstaid'],
+  field: ['foreman', 'worker', 'crane', 'operator', 'rigger', 'store', 'sub'], ext: ['client_hse', 'client_cm', 'visitor', 'other'],
 };
 /** droits à activer explicitement (décochés par défaut) */
 export const OPT_IN = ['team', 'teamActions', 'store', 'eqEhs'];
