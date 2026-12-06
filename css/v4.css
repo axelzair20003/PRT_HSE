@@ -2472,8 +2472,8 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
   .eq-top:not(:has(> :not(.mod-new))) { display: none; }
   body:has(#thumb-new.on) main#view::after { content: ''; display: block; height: 72px; }
   body:has(#view .es-big) #thumb-new { display: none; }
-  .seg.obs-filter { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px 12px; padding: 2px 16px; scroll-padding: 16px; }
-  .seg.obs-filter button { min-height: 40px; }
+  .seg.obs-filter { flex-wrap: nowrap; overflow-x: auto; margin: 0 -12px 12px; padding: 2px 12px; scroll-padding: 12px; }
+  .seg.obs-filter button { min-height: 44px; }
 }
 
 @media (min-width: 1024px) {
