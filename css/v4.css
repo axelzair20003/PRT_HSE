@@ -28,7 +28,7 @@ body { font-family: -apple-system, 'SF Pro Text', BlinkMacSystemFont, 'Segoe UI'
 b, strong { font-weight: 600; }
 h2 { font-weight: 600; }
 
-/* ---------- barre du haut : bleu Jan De Nul, sobre ----------
+/* ---------- barre du haut : bleu marine, sobre ----------
    Reste foncée exprès : sur iPhone, l'heure et la batterie s'affichent en blanc
    par-dessus (réglage fixé à l'installation de l'app sur l'écran d'accueil). */
 #topbar { background: var(--brand); color: #fff; border-bottom: 0; box-shadow: none; }
@@ -2248,3 +2248,26 @@ a.mf-row, a.mf-row:hover { text-decoration: none; color: var(--ink); }
 /* v5.1 : filtres du plan et lien d'aide à la taille d'un doigt */
 .map-chips button { min-height: 44px; }
 .sos-p a { display: inline-block; padding: 11px 0; }
+/* v5.2 : bouton « Afficher 50 de plus » en bas des longues listes */
+.lt-more { margin-top: 12px; min-height: 48px; }
+/* v5.2 : bouton d'envoi du permis et du levage, collé en bas sur téléphone seulement (sur PC il reste en haut de la fiche) */
+@media (min-width: 1024px) { .done-bar.ph-only { display: none; } }
+@media (max-width: 1023px) { body:has(.done-bar.ph-only) .flow-btns [data-pgo="submit"], body:has(.done-bar.ph-only) .flow-btns [data-lgo="submit"] { display: none; } }
+/* v5.2 : affichage « Plein soleil » — fond blanc pur, texte noir, contours marqués, rien de pâle */
+:root[data-sun] { --bg: #fff; --surface: #fff; --surface-2: #fff; --ink: #000; --muted: #1F2937; --line: #4B5563; }
+:root[data-sun] body { font-weight: 500; }
+:root[data-sun] .card, :root[data-sun] .in, :root[data-sun] .menu-list, :root[data-sun] .reg-tile, :root[data-sun] .seg { border-width: 1.5px; border-color: #1F2937; box-shadow: none; }
+:root[data-sun] .btn { border: 2px solid #0A1322; font-weight: 700; }
+:root[data-sun] .btn.primary { background: #06224A; border-color: #06224A; }
+:root[data-sun] .btn.danger { border-color: #8E0F0F; color: #8E0F0F; }
+:root[data-sun] .muted, :root[data-sun] .small, :root[data-sun] small { color: #1F2937; }
+:root[data-sun] ::placeholder { color: #374151; opacity: 1; }
+:root[data-sun] #tabbar { border-top: 2px solid #0A1322; }
+:root[data-sun] #tabbar a { color: #1F2937; font-weight: 700; }
+:root[data-sun] #tabbar a.on { color: #06224A; }
+:root[data-sun] .obs-tag, :root[data-sun] .st-chip, :root[data-sun] .stage-chip, :root[data-sun] .chip { background: #fff; color: color-mix(in srgb, var(--oc, var(--sc, #0A1322)) 55%, #000); border: 1.5px solid currentColor; }
+:root[data-sun] .section-head span { color: #000; }
+:root[data-sun] .reg-tile { border: 1.5px solid #1F2937; background: #fff; }
+:root[data-sun] .inc-cards > *, :root[data-sun] .obs-card, :root[data-sun] .tb-item { border-color: #1F2937; }
+/* le bouton « Afficher 50 de plus » ne passe pas sous le bouton flottant « Nouveau » */
+@media (max-width: 1023px) { .lt-more { margin-bottom: 76px; } }

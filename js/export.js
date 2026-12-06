@@ -193,7 +193,7 @@ export async function buildPDF(insp) {
 
   // ============ PAGE 1 : SYNTHÈSE ============
   header(currentTitle);
-  // logos du rapport (ex. Jan De Nul + Besix) : en haut de la 1re page, en petit dans le pied des suivantes
+  // logos du rapport (2 maximum) : en haut de la 1re page, en petit dans le pied des suivantes
   const logos = [];
   for (const id of [project?.logoId, project?.logo2Id].filter(Boolean)) {
     const lb = await db.getBlob(id).catch(() => null);

@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.1.0';
+export const APP_VERSION = '5.2.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -269,6 +269,8 @@ async function saveSettings(s) { await db.setMeta('settings', s); }
 function applyTheme(t) {
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  // v5.2 : « Plein soleil » = clair, fond blanc pur, texte noir, bordures marquées
+  if (t === 'sun') document.documentElement.dataset.sun = '1'; else delete document.documentElement.dataset.sun;
   document.querySelector('meta[name=theme-color]').content = '#0B2D5B';
 }
 
@@ -470,6 +472,9 @@ const flowStep = (id, proj = PROJECT) => id === '@lift' ? { id, lift: true, l: '
 const flowOf = (kind, proj = PROJECT) => flowIds(kind, proj).map(id => flowStep(id, proj));
 const flowL = (kind, i) => { const f = flowOf(kind); return (f[i] || f[f.length - 1]).l; };
 /** Nom d'un module sur ce projet (renommable par projet) */
+// v5.2 : le nom de l'entreprise générale est un réglage du projet (plus rien d'écrit en dur dans le code)
+const mainCo = (proj = PROJECT) => (proj?.mainCompany || '').trim() || 'Entreprise générale';
+const ehsLeadL = () => ('EHS Lead ' + (PROJECT?.mainCompany || '').trim()).trim();
 const modName = (k, def) => (PROJECT?.labels?.[k] || '').trim() || def;
 const jobLabel = p => [jobName(p?.job) || '', p?.company || ''].filter(Boolean).join(' · ');
 // ---------- hiérarchie d'approbation : niveau de la fonction (réglable par projet) + supérieur direct (N+1) ----------
@@ -889,6 +894,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.2', 'Décembre 2026', ['Affichage « Plein soleil » dans les réglages : fond blanc, texte noir, contours marqués', 'Permis et levage : le bouton d’envoi reste sous le pouce', 'Longues listes affichées par 50, avec un bouton pour voir la suite', 'Le nom de l’entreprise générale se règle dans la configuration du projet']],
   ['5.1', 'Décembre 2026', ['L’écran reste allumé pendant un audit', 'Texte enregistré au moins toutes les 1,5 seconde, même en tapant sans pause', 'Filtres du plan plus faciles à toucher']],
   ['5.0', 'Décembre 2026', ['Android : petite vibration quand une fiche est enregistrée, et raccourcis en appuyant longtemps sur l’icône', 'Réglages : rubrique « Informations légales » (confidentialité, mentions légales, conditions, licences)', 'Confidentialité : le suivi des pannes et l’assistant IA y sont maintenant décrits', 'Produit dangereux : bouton « Enregistrer » sous le pouce, plus de fiche vide après une tuile touchée par erreur']],
   ['4.99', 'Décembre 2026', ['Incident : le bouton « Déclarer » reste sous le pouce', 'Anglais et néerlandais : accueil, aide et messages récents traduits']],
@@ -2107,7 +2113,18 @@ document.addEventListener('click', e => {
   const tr = e.target.closest('.inc-table tr[data-href], .dash-rank tr[data-href]'); if (tr && !e.target.closest('a, button, select, input')) location.hash = tr.dataset.href;
 });
 // ---------- barre de liste commune : période (comme Oasis), recherche, export Excel de ce qui est affiché ----------
-const LT = { f: {}, last: {} };
+const LT = { f: {}, last: {}, more: {} };
+// v5.2 : les longues listes s'affichent par paquets de 50 (rapide même avec des centaines de fiches) ; un bouton affiche la suite
+const LT_STEP = 50;
+function ltCut(key, list, host) {
+  const n = LT.more[key] || LT_STEP;
+  queueMicrotask(() => {
+    const h = view.querySelector(host); if (!h) return; h.querySelector(':scope > .lt-more')?.remove();
+    const rest = list.length - n; if (rest <= 0) return;
+    h.insertAdjacentHTML('beforeend', `<button type="button" class="btn block lt-more" data-ltmore="${key}">Afficher ${Math.min(LT_STEP, rest)} de plus<span class="muted small"> · ${n} sur ${list.length}</span></button>`);
+  });
+  return list.slice(0, n);
+}
 function ltOK(key, d) {
   const f = LT.f[key] || {}, p = f.p || ''; if (!p) return true; if (!d) return false; d = d.slice(0, 10);
   const t = todayISO(), now = new Date();
@@ -2140,6 +2157,8 @@ function ltBar(key, opt = {}) {
 /** sheet = nom de la feuille de l'export (Incidents, Permis, …) */
 function ltBind(key, draw, sheet) {
   const f = LT.f[key] ||= {}; let keep = null;
+  LT.more[key] = LT_STEP;
+  view.addEventListener('click', e => { const b = e.target.closest('[data-ltmore]'); if (b && b.dataset.ltmore === key) { LT.more[key] = (LT.more[key] || LT_STEP) + LT_STEP; draw(); } });
   const bind = () => {
     const w = view.querySelector(`[data-lt="${key}"]`); if (!w) return;
     // v4.79 : les filtres propres au module (entreprise, type…) rejoignent la barre ; sur téléphone tout est replié derrière « Filtres »
@@ -2151,7 +2170,7 @@ function ltBind(key, draw, sheet) {
       w.querySelector('.lt-tog').onclick = () => { f.open = !f.open; w.classList.toggle('open', f.open); w.querySelector('.lt-tog').setAttribute('aria-expanded', String(f.open)); };
     }
     w.querySelector('.lt-p').onchange = e => { f.p = e.target.value; if (f.p === 'y' && !f.y) f.y = String(new Date().getFullYear()); keep = ex ? [...ex.children] : null; w.outerHTML = ltBar(key); bind(); draw(); };
-    w.querySelector('.lt-q').oninput = debounce(e => { f.q = e.target.value; draw(); }, 200);
+    w.querySelector('.lt-q').oninput = debounce(e => { f.q = e.target.value; LT.more[key] = LT_STEP; draw(); }, 200);
     w.querySelector('.lt-x').addEventListener('click', async () => {
       const l = LT.last[key] || []; if (!l.length) return toast('Rien à exporter avec ces filtres');
       try { toast('Préparation du fichier Excel…'); await exportPowerBI({ only: sheet, ids: new Set(l.map(x => x.id)) }); } catch (err) { toast('Export impossible : ' + (err?.message || err), 5000); }
@@ -2275,7 +2294,7 @@ async function exportPowerBI(opts = {}) {
   if (evRows.length) add(evRows, 'Communication', { sujet: 40, entreprises: 30 });
   if (permRows.length) add(permRows, 'Permis', { description: 40, refus: 30, type: 24, entreprise: 20 });
   const ramsRows = (admin ? await db.all('rams') : await pAll('rams')).filter(x => !x.deleted && sel(x)).map(x => ({
-    rams: x.ref || '', nom: x.name || '', statut: RSTATUS[ramsState(x)]?.fr || '', entreprise: subs[x.subId]?.name || 'JDN-Besix', type_document: x.docType || '', debut: D(x.startDate), valable_jusqu_au: D(x.validUntil),
+    rams: x.ref || '', nom: x.name || '', statut: RSTATUS[ramsState(x)]?.fr || '', entreprise: subs[x.subId]?.name || mainCo(), type_document: x.docType || '', debut: D(x.startDate), valable_jusqu_au: D(x.validUntil),
     permis_requis: (x.permits || []).map(k => PERMIT_TYPES[k]?.l || k).join(', '), hra: (x.hra || []).join(', '), risques: (x.risks || []).length,
     risque_residuel_max: Math.max(0, ...(x.risks || []).map(k => kinneyR(k.p1, k.e1, k.s1))), signatures: (x.signatures || []).length }));
   if (ramsRows.length) add(ramsRows, 'RAMS', { nom: 34, permis_requis: 30, hra: 34 });
@@ -2837,9 +2856,9 @@ async function vObservations() {
     const pool = all.filter(o => !obsF.sub || o.subId === obsF.sub);
     const list = lt('obs', pool.filter(o => !obsF.type || o.type === obsF.type), o => o.date, o => [o.description, o.zone, o.ref].join(' '));
     $('#obody').innerHTML = `<div class="seg obs-filter">${[['', 'Toutes'], ...Object.entries(OBS_TYPES).map(([k, t]) => [k, t.l])].map(([k, l]) => `<button type="button" data-ot="${k}" class="${obsF.type === k ? 'on' : ''}" ${k ? `style="--oc:${OBS_TYPES[k].c}"` : ''}>${l}<b>${k ? pool.filter(o => o.type === k).length : pool.length}</b></button>`).join('')}</div>
-      ${list.length ? `<div class="inc-cards">${list.map(o => obsCard(o, subs)).join('')}</div>
+      ${list.length ? `<div class="inc-cards">${ltCut('obs', list, '#obody').map(o => obsCard(o, subs)).join('')}</div>
       <div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Date</th><th>Type</th><th>Entreprise</th><th>Zone</th><th>Description</th><th>Mesure immédiate</th><th>Par</th></tr></thead><tbody>
-      ${list.map(o => `<tr data-href="#/obs/${o.id}" tabindex="0"><td class="it-due">${dateFR(o.date)}</td><td><span class="st-chip" style="--sc:${OBS_TYPES[o.type]?.c || '#607D8B'}">${esc(OBS_TYPES[o.type]?.l || 'Observation')}</span></td><td>${subs[o.subId] ? subChip(subs[o.subId]) : '—'}</td><td>${esc(o.zone || '—')}</td><td class="it-what"><b>${esc(o.description || '—')}</b></td><td class="it-what">${esc(o.immediate || '—')}</td><td>${esc(personFull(o.owner, o.inspectors || '—'))}</td></tr>`).join('')}</tbody></table></div>`
+      ${ltCut('obs', list, '#obody').map(o => `<tr data-href="#/obs/${o.id}" tabindex="0"><td class="it-due">${dateFR(o.date)}</td><td><span class="st-chip" style="--sc:${OBS_TYPES[o.type]?.c || '#607D8B'}">${esc(OBS_TYPES[o.type]?.l || 'Observation')}</span></td><td>${subs[o.subId] ? subChip(subs[o.subId]) : '—'}</td><td>${esc(o.zone || '—')}</td><td class="it-what"><b>${esc(o.description || '—')}</b></td><td class="it-what">${esc(o.immediate || '—')}</td><td>${esc(personFull(o.owner, o.inspectors || '—'))}</td></tr>`).join('')}</tbody></table></div>`
       : `<div class="empty">${all.length ? 'Aucune observation pour ce filtre.' : 'Aucune observation pour l’instant.<br><span class="muted small">Touchez + pour en créer une, ou une zone sur le plan.</span>'}</div>`}`;
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="o-new">${ic('plus')} Nouvelle observation</button>${ltBar('obs')}
@@ -3089,7 +3108,7 @@ async function vIncident(id) {
     <div class="section-head"><span>Ce qui s’est passé</span></div>
     <div class="card">
       <label class="f" style="margin-top:0">Description courte ${req}</label>
-      <input class="in" data-k="title" value="${esc(i.title)}" placeholder="ex. Ouvrier JDN glissé en ouvrant une caisse au cutter, coupure à la main droite">
+      <input class="in" data-k="title" value="${esc(i.title)}" placeholder="ex. Ouvrier glissé en ouvrant une caisse au cutter, coupure à la main droite">
       <div class="btns" style="margin-bottom:0"><div><label class="f">Date de l’incident ${req}</label><input class="in" type="date" data-k="date" value="${esc(i.date || '')}"></div><div><label class="f">Heure ${req}</label><input class="in" type="time" data-k="time" value="${esc(i.time || '')}"></div></div>
       <label class="f">Que s’est-il passé ? ${req}</label><textarea class="in" data-k="what" rows="4" placeholder="Description détaillée : ce qui a mené à l’incident et ce qui a suivi juste après">${esc(i.what)}</textarea>
       <label class="f">Mesure immédiate prise ${req}</label><textarea class="in" data-k="immediate" placeholder="Ce qui a été fait tout de suite pour éviter une nouvelle exposition au même risque">${esc(i.immediate)}</textarea>
@@ -3305,7 +3324,7 @@ async function confirmValidation(i, st, note) {
 function witnessSheet(i) {
   openSheet(`<h3>Déclaration de témoin</h3>
     <label class="f" style="margin-top:0">Nom du témoin</label><input class="in" id="w-name" autocomplete="off">
-    <label class="f">Entreprise</label><input class="in" id="w-comp" list="comp-list2" autocomplete="off"><datalist id="comp-list2">${['JDN-Besix', ...Object.values(DIR).map(p => p.company)].filter((x, k, a) => x && a.indexOf(x) === k).map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+    <label class="f">Entreprise</label><input class="in" id="w-comp" list="comp-list2" autocomplete="off"><datalist id="comp-list2">${[mainCo(), ...Object.values(DIR).map(p => p.company)].filter((x, k, a) => x && a.indexOf(x) === k).map(c => `<option value="${esc(c)}">`).join('')}</datalist>
     <label class="f">Ce qu’il a vu</label><textarea class="in" id="w-st" rows="4"></textarea>
     <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="w-ok">Enregistrer</button><button class="btn block" data-close>Annuler</button></div>`,
   (el, close) => el.querySelector('#w-ok').onclick = async () => {
@@ -3331,9 +3350,9 @@ async function vIncidents() {
   const draw = () => {
     const list = lt('inc', all.filter(F[incF.stage][1]), i => i.date, i => [i.ref, i.title, i.zone].join(' '));
     $('#ibody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-is="${k}" class="${incF.stage === k ? 'on' : ''}">${l}<b>${all.filter(f).length}</b></button>`).join('')}</div>
-      <div class="inc-cards">${list.map(i => incCard(i, subs)).join('') || '<div class="empty">Aucun incident.</div>'}</div>
+      <div class="inc-cards">${ltCut('inc', list, '#ibody').map(i => incCard(i, subs)).join('') || '<div class="empty">Aucun incident.</div>'}</div>
       <div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Incident ID</th><th>Date et heure</th><th>Étape</th><th>Type</th><th>Sous-type</th><th>Employé par</th><th>Classification</th><th>Jours perdus</th><th>Description</th><th>Gravité potentielle</th><th>Gravité réelle</th><th>Signalé par</th><th>Entreprise</th></tr></thead><tbody>
-      ${list.map(i => `<tr data-href="#/incident/${i.id}" tabindex="0"><td><a href="#/incident/${i.id}">${esc(i.ref || '—')}</a></td><td class="it-due">${dateFR(i.date)}<br><span class="muted">${esc(i.time || '')}</span></td><td>${i.stage === 'draft' ? '<span class="stage-chip draft">Brouillon</span>' : stageChip(i.stage)}</td>
+      ${ltCut('inc', list, '#ibody').map(i => `<tr data-href="#/incident/${i.id}" tabindex="0"><td><a href="#/incident/${i.id}">${esc(i.ref || '—')}</a></td><td class="it-due">${dateFR(i.date)}<br><span class="muted">${esc(i.time || '')}</span></td><td>${i.stage === 'draft' ? '<span class="stage-chip draft">Brouillon</span>' : stageChip(i.stage)}</td>
         <td>${esc(incTypes(i) || '—')}</td><td>${esc(subOf(i) || '—')}</td><td>${esc(i.injury?.employer || '—')}</td><td>${esc(i.injury?.classification || '—')}</td><td>${i.injury?.daysLost ?? '—'}</td>
         <td class="it-what"><b>${esc(i.title || '—')}</b></td><td>${sevChip(i.potential)}</td><td>${sevChip(i.severity)}</td><td>${esc(personFull(i.owner, i.reporterName || '—'))}</td><td>${subs[i.subId] ? subChip(subs[i.subId]) : '<span class="muted">—</span>'}</td></tr>`).join('') || '<tr><td colspan="13" class="it-empty">Aucun incident</td></tr>'}</tbody></table></div>`;
     view.querySelectorAll('.inc-table tr[data-href]').forEach(tr => { tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href; }; });
@@ -3533,9 +3552,9 @@ async function vPermit(id) {
   view.innerHTML = `${head}
     <div class="section-head"><span>Demande</span></div>
     <div class="card" id="p-common">
-      ${edit ? '' : `<div class="kv"><span>Requesting Company</span><b>${esc(subs[p.subId]?.name || p.company || 'JDN-Besix')}</b></div><div class="kv"><span>Approved RAMS</span><b>${r ? `<a href="#/rams/${r.id}">${esc(r.ref)} · ${esc(r.name)}</a>` : '—'}</b></div>`}
+      ${edit ? '' : `<div class="kv"><span>Requesting Company</span><b>${esc(subs[p.subId]?.name || p.company || mainCo())}</b></div><div class="kv"><span>Approved RAMS</span><b>${r ? `<a href="#/rams/${r.id}">${esc(r.ref)} · ${esc(r.name)}</a>` : '—'}</b></div>`}
       <div ${edit ? '' : 'hidden'}><label class="f" style="margin-top:0">Requesting Company <span class="req">*</span></label>
-      <select class="in" id="p-sub" ${edit ? '' : 'disabled'}><option value="">${esc(p.company || 'JDN-Besix')}</option>${subList.filter(s => !s.archived || s.id === p.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === p.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <select class="in" id="p-sub" ${edit ? '' : 'disabled'}><option value="">${esc(p.company || mainCo())}</option>${subList.filter(s => !s.archived || s.id === p.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === p.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       </div>${holder.map(f => fieldHTML(f, p[f.k], !edit)).join('')}
       <div ${edit ? '' : 'hidden'}><label class="f">Approved RAMS number <span class="req">*</span></label>
       <select class="in" id="p-rams" ${edit ? '' : 'disabled'}><option value="">— ${rams.length ? 'Choisir une RAMS approuvée' : 'Aucune RAMS approuvée dans le registre'} —</option>${rams.map(x => `<option value="${x.id}" ${x.id === p.ramsId ? 'selected' : ''}>${esc(x.ref)} · ${esc(x.name)}</option>`).join('')}</select>
@@ -3557,7 +3576,8 @@ async function vPermit(id) {
       p.status === 'pending' ? `<li><span><b>Étape ${p.step + 1} · ${esc(flowL('permit', p.step))}</b> <span class="muted">en attente de ${esc(personFull(p.approver, '—'))}</span></span><small></small></li>` : '',
       p.status === 'refused' ? `<li class="h-refuse"><span><b>Refusé</b> <span class="muted">par ${esc(personFull(p.refusal?.by))}</span><q>${esc(p.refusal?.note || '')}</q></span><small>${dtFR(p.refusal?.at)}</small></li>` : '',
       p.submittedAt ? `<li><span><b>Demandé</b> <span class="muted">par ${esc(personFull(p.owner, p.holderName))}</span></span><small>${dtFR(p.submittedAt)}</small></li>` : ''].reverse().join('')}</ol></div>` : ''}
-    ${p.status === 'draft' && owner ? `<button class="btn danger block" id="p-del" style="margin-top:16px">${ic('trash')} Supprimer le brouillon</button>` : ''}`;
+    ${p.status === 'draft' && owner ? `<button class="btn danger block" id="p-del" style="margin-top:16px">${ic('trash')} Supprimer le brouillon</button>` : ''}
+    ${p.status === 'draft' && (owner || admin) ? `<div class="done-bar ph-only"><button class="btn primary block" id="p-send">${ic('check', 20)} Envoyer pour approbation</button></div>` : ''}`;
   if (edit) reqProgress(view);
   bindFields($('#p-common'), p, flush => flush ? save.flush() : save());
   bindFields($('#p-type'), p.x, flush => flush ? save.flush() : save());
@@ -3581,6 +3601,7 @@ async function vPermit(id) {
   await bindPlace('p', p, plans[planId], { edit, color: T.c, label: 'P', onChange: fl => fl ? save.flush() : save() });
   $('#p-del')?.addEventListener('click', async () => { if (await confirmBox('Supprimer ce brouillon ?', '', 'Supprimer')) { await db.remove('permits', p.id); location.replace('#/permits'); } });
   view.querySelector('.flow-btns').addEventListener('click', e => { const b = e.target.closest('[data-pgo]'); if (b) { save.flush(); permitGo(p, b.dataset.pgo); } });
+  $('#p-send')?.addEventListener('click', () => { save.flush(); permitGo(p, 'submit'); }); // v5.2 : même action, bouton sous le pouce
 }
 function permitButtons(p, owner, admin, myTurn) {
   if (p.status === 'draft') return owner || admin ? `<button class="btn primary block" data-pgo="submit">${ic('check', 18)} Envoyer pour approbation</button>${admin && teamOn() ? `<button class="btn block" data-pgo="express" style="margin-top:8px">${ic('clock', 18)} Dernière minute : approuver directement</button>` : ''}` : '';
@@ -3657,10 +3678,10 @@ async function vPermits() {
   const draw = () => {
     const pool = all.filter(p => (!permF.type || p.type === permF.type) && (!permF.mine || p.owner === cloud.uid())), list = lt('perm', pool.filter(F[permF.st][1]), p => p.startDate, p => [p.ref, p.description, p.zone, p.holderName].join(' '));
     $('#pbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-ps="${k}" class="${permF.st === k ? 'on' : ''}">${l}<b>${pool.filter(f).length}</b></button>`).join('')}</div>
-      <div class="inc-cards">${list.map(p => permitCard(p, subs)).join('') || '<div class="empty">Aucun permis.</div>'}</div>
+      <div class="inc-cards">${ltCut('perm', list, '#pbody').map(p => permitCard(p, subs)).join('') || '<div class="empty">Aucun permis.</div>'}</div>
       <div class="card dg-wrap inc-table"><table class="dg"><thead><tr>${[['ref', 'N°'], ['type', 'Type'], ['st', 'Statut'], ['chez', 'Étape / chez'], ['by', 'Demandé par'], ['sub', 'Entreprise'], ['zone', 'Zone'], ['start', 'Début'], ['end', 'Fin'], ['holder', 'Titulaire'], ['desc', 'Description']].map(([k, l]) => `<th data-psort="${k}" class="${permF.sort.k === k ? 'on' : ''}">${l}${permF.sort.k === k ? (permF.sort.d > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead><tbody>
-      ${[...list].sort((x, y) => { const g = { ref: p => p.ref || '', type: p => PERMIT_TYPES[p.type]?.fr || '', st: p => p.status, chez: p => p.status === 'pending' ? personFull(p.approver, '') : '', by: p => personFull(p.owner, p.holderName || ''), sub: p => subs[p.subId]?.name || p.company || '', zone: p => p.zone || '', start: p => (p.startDate || '') + (p.startTime || ''), end: p => p.endDate || '', holder: p => p.holderName || '', desc: p => p.description || '' }[permF.sort.k] || (p => p.startDate || ''); const a = g(x), b = g(y); return (a < b ? -1 : a > b ? 1 : 0) * permF.sort.d; }).map(p => `<tr data-href="#/permit/${p.id}" tabindex="0"><td><a href="#/permit/${p.id}">${esc(p.ref)}</a></td><td>${esc(PERMIT_TYPES[p.type]?.fr || p.type)}</td><td>${pStatusChip(p.status)}</td><td>${p.status === 'pending' ? `${p.step + 1}/${flowOf('permit').length} · ${esc(personFull(p.approver, '—'))}` : p.express ? 'Dernière minute' : '—'}</td><td>${esc(personFull(p.owner, p.holderName || '—'))}</td>
-        <td>${subs[p.subId] ? subChip(subs[p.subId]) : esc(p.company || 'JDN-Besix')}</td><td>${esc(p.zone || '—')}</td><td class="it-due">${dateFR(p.startDate)}<br><span class="muted">${esc(p.startTime || '')}</span></td><td class="it-due">${dateFR(p.endDate)}<br><span class="muted">${esc(p.endTime || '')}</span></td><td>${esc(p.holderName || '—')}</td><td class="it-what"><b>${esc(p.description || '—')}</b></td></tr>`).join('') || '<tr><td colspan="11" class="empty">Aucun permis</td></tr>'}</tbody></table></div>`;
+      ${ltCut('perm', [...list].sort((x, y) => { const g = { ref: p => p.ref || '', type: p => PERMIT_TYPES[p.type]?.fr || '', st: p => p.status, chez: p => p.status === 'pending' ? personFull(p.approver, '') : '', by: p => personFull(p.owner, p.holderName || ''), sub: p => subs[p.subId]?.name || p.company || '', zone: p => p.zone || '', start: p => (p.startDate || '') + (p.startTime || ''), end: p => p.endDate || '', holder: p => p.holderName || '', desc: p => p.description || '' }[permF.sort.k] || (p => p.startDate || ''); const a = g(x), b = g(y); return (a < b ? -1 : a > b ? 1 : 0) * permF.sort.d; }), '#pbody').map(p => `<tr data-href="#/permit/${p.id}" tabindex="0"><td><a href="#/permit/${p.id}">${esc(p.ref)}</a></td><td>${esc(PERMIT_TYPES[p.type]?.fr || p.type)}</td><td>${pStatusChip(p.status)}</td><td>${p.status === 'pending' ? `${p.step + 1}/${flowOf('permit').length} · ${esc(personFull(p.approver, '—'))}` : p.express ? 'Dernière minute' : '—'}</td><td>${esc(personFull(p.owner, p.holderName || '—'))}</td>
+        <td>${subs[p.subId] ? subChip(subs[p.subId]) : esc(p.company || mainCo())}</td><td>${esc(p.zone || '—')}</td><td class="it-due">${dateFR(p.startDate)}<br><span class="muted">${esc(p.startTime || '')}</span></td><td class="it-due">${dateFR(p.endDate)}<br><span class="muted">${esc(p.endTime || '')}</span></td><td>${esc(p.holderName || '—')}</td><td class="it-what"><b>${esc(p.description || '—')}</b></td></tr>`).join('') || '<tr><td colspan="11" class="empty">Aucun permis</td></tr>'}</tbody></table></div>`;
     view.querySelectorAll('.inc-table tr[data-href]').forEach(tr => { tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href; }; });
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="p-new">${ic('plus')} Demander un permis</button>${ltBar('perm')}
@@ -3708,7 +3729,7 @@ async function vRams(id) {
   const save = debounce(() => db.put('rams', r), 300);
   onCleanup(() => save.flush());
   const top = [...(r.risks || [])].map(x => ({ ...x, R0: kinneyR(x.p0, x.e0, x.s0), R1: kinneyR(x.p1, x.e1, x.s1) })).sort((a, b) => b.R1 - a.R1);
-  const comp = subs[r.subId]?.name || r.company || 'JDN-Besix';
+  const comp = subs[r.subId]?.name || r.company || mainCo();
   const head = `<div class="card inc-head">
     <div class="row wrap" style="gap:8px">${rStatusChip(r)}<span class="stage-chip draft">${esc(r.docType || 'RAMS')}</span><span class="grow"></span><span class="muted small">${r.validUntil ? 'valable jusqu’au ' + dateFR(r.validUntil) : ''}</span></div>
     <div class="act-head-title">${esc(r.name || 'RAMS à compléter')}</div>
@@ -3741,21 +3762,21 @@ async function vRams(id) {
     { k: 'description', l: 'Work description', t: 'area', req: 1 }, { k: 'createdDate', l: 'Date de création', t: 'date' }, { k: 'startDate', l: 'Start date', t: 'date', req: 1 }, { k: 'validUntil', l: 'Valid until (renouvellement 90 jours)', t: 'date', req: 1 },
     { k: 'link', l: 'RAMS link (SharePoint)', t: 'text' }, { k: 'folderLink', l: 'Folder link', t: 'text' }, { k: 'preparedBy', l: 'Prepared by', t: 'text', req: 1 },
     { k: 'contractorEhs', l: 'Contractor EHS (nom, téléphone)', t: 'text', req: 1 }, { k: 'packageLead', l: 'Package lead (nom, téléphone)', t: 'text' },
-    { k: 'projectLeadPhone', l: 'Téléphone du project lead', t: 'text' }, { k: 'ehsLeadPhone', l: 'Téléphone de l’EHS Lead JDN-Besix', t: 'text' }, { k: 'areas', l: 'Areas', t: 'text', req: 1 },
+    { k: 'projectLeadPhone', l: 'Téléphone du project lead', t: 'text' }, { k: 'ehsLeadPhone', l: 'Téléphone de l’' + ehsLeadL(), t: 'text' }, { k: 'areas', l: 'Areas', t: 'text', req: 1 },
     { k: 'hra', l: 'HRA — activités à haut risque', t: 'multi', o: RAMS_HRA, req: 1 }, { k: 'equipment', l: 'Matériel et équipements', t: 'area' }, { k: 'chemicals', l: 'Chemicals (COSHH)', t: 'text' },
     { k: 'ppe', l: 'EPI obligatoires', t: 'multi', o: RAMS_PPE }, { k: 'training', l: 'Formations requises', t: 'text' }];
   const sheet = `<div class="section-head"><span>Fiche (frontsheet)</span></div>
     <div class="card" id="r-sheet">
       ${edit ? '' : `<div class="kv"><span>Company</span><b>${esc(comp)}</b></div>`}
       <div ${edit ? '' : 'hidden'}><label class="f" style="margin-top:0">Company <span class="req">*</span></label>
-      <select class="in" id="r-sub" ${edit ? '' : 'disabled'}><option value="">JDN-Besix</option>${subList.filter(s => !s.archived || s.id === r.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === r.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <select class="in" id="r-sub" ${edit ? '' : 'disabled'}><option value="">${esc(mainCo())}</option>${subList.filter(s => !s.archived || s.id === r.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === r.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       </div>${fSheet.map(f => fieldHTML(f, r[f.k], !edit)).join('')}
       ${edit && ramsZones.length ? `<label class="f">Zones du plan</label><div class="zq">${ramsZones.map(z => `<button type="button" class="${areaList(r).includes(z) ? 'on' : ''}" data-rz="${esc(z)}">${esc(z)}</button>`).join('')}</div>` : ''}
       ${ramsPlan && planZonesOf(ramsPlan).length && (edit || areaList(r).length) ? `<label class="f">Lieu sur le plan</label><div id="r-plan" class="pv plan-box" style="height:30vh"></div>${edit ? '<p class="muted small place-hint">Touchez une zone du plan ou une étiquette ci-dessus pour l’ajouter ou la retirer.</p>' : ''}` : ''}
       <label class="f">Permit required activities</label>
       <div class="chips-wrap">${Object.entries(PERMIT_TYPES).map(([k, t]) => `<button type="button" class="pchip ${(r.permits || []).includes(k) ? 'on' : ''}" data-rp="${k}" ${edit ? '' : 'disabled'}>${esc(t.l)}</button>`).join('')}</div>
     </div>
-    ${teamOn() ? `<div class="card who-box" style="padding:0">${peopleRow('supervisor', 'Contractor supervisor · fait signer les ouvriers', r.supervisor, edit, false)}${peopleRow('ehsLead', 'EHS Lead JDN-Besix', r.ehsLead, edit, false)}</div>` : ''}`;
+    ${teamOn() ? `<div class="card who-box" style="padding:0">${peopleRow('supervisor', 'Contractor supervisor · fait signer les ouvriers', r.supervisor, edit, false)}${peopleRow('ehsLead', ehsLeadL(), r.ehsLead, edit, false)}</div>` : ''}`;
   const risk = `<div class="section-head"><span>Analyse de risques</span><span class="muted small">Kinney : R = P × E × S</span></div>
     <div class="card small muted k-legend">${[[400, 'Arrêt'], [200, 'Élevé'], [70, 'Substantiel'], [20, 'Faible'], [1, 'Négligeable']].map(([v, l]) => `<span><i style="background:${kinneyLevel(v + 0.1).c}"></i>${l}</span>`).join('')}</div>
     ${!edit ? (r.risks || []).map((x, k) => `<div class="card k-card">
@@ -3798,7 +3819,7 @@ async function vRams(id) {
     const rp = e.target.closest('[data-rp]');
     if (rp && !rp.disabled) { const s2 = new Set(r.permits || []); s2.has(rp.dataset.rp) ? s2.delete(rp.dataset.rp) : s2.add(rp.dataset.rp); r.permits = [...s2]; rp.classList.toggle('on'); save.flush(); return; }
     const pp = e.target.closest('[data-people]');
-    if (pp) { save.flush(); const k = pp.dataset.people; personSheet({ title: k === 'supervisor' ? 'Contractor supervisor' : 'EHS Lead JDN-Besix', current: r[k], noneLabel: 'Personne', onPick: async v => { r[k] = v || null; await db.put('rams', r); render(); } }); return; }
+    if (pp) { save.flush(); const k = pp.dataset.people; personSheet({ title: k === 'supervisor' ? 'Contractor supervisor' : ehsLeadL(), current: r[k], noneLabel: 'Personne', onPick: async v => { r[k] = v || null; await db.put('rams', r); render(); } }); return; }
     if (e.target.closest('#r-add')) { r.risks = [...(r.risks || []), { task: '', hazard: '', risk: '', mElim: '', mSubst: '', mTech: '', mOrg: '', mPpe: '' }]; await db.put('rams', r); render(); return; }
     const rd = e.target.closest('[data-rdel]');
     if (rd && await confirmBox('Supprimer ce risque ?', '', 'Supprimer')) { r.risks = r.risks.filter((_, k) => k !== +rd.dataset.rdel); await db.put('rams', r); render(); return; }
@@ -3865,7 +3886,7 @@ async function vRamsList() {
     <div class="muted small act-meta"><span class="ellip">${esc([r.ref ? 'N° ' + r.ref : '', (r.permits || []).map(k => PERMIT_TYPES[k]?.fr).filter(Boolean).join(', '), (r.signatures || []).length ? r.signatures.length + ' signature' + (r.signatures.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · '))}</span>${subs[r.subId] ? subChip(subs[r.subId]) : ''}</div></a>`;
   const draw = () => {
     const list = lt('rams', all.filter(F[ramsF.st][1]), r => r.startDate || r.createdAt, r => [r.ref, r.name, (r.permits || []).map(k => PERMIT_TYPES[k]?.fr).join(' '), subs[r.subId]?.name].join(' '));
-    $('#rbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-rs="${k}" class="${ramsF.st === k ? 'on' : ''}">${l}<b>${all.filter(f).length}</b></button>`).join('')}</div>${list.map(card).join('') || '<div class="empty">Aucune RAMS.</div>'}`;
+    $('#rbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-rs="${k}" class="${ramsF.st === k ? 'on' : ''}">${l}<b>${all.filter(f).length}</b></button>`).join('')}</div>${ltCut('rams', list, '#rbody').map(card).join('') || '<div class="empty">Aucune RAMS.</div>'}`;
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="r-new">${ic('plus')} Nouvelle RAMS</button>${ltBar('rams')}<div id="rbody"></div>`;
   draw(); ltBind('rams', draw, 'RAMS');
@@ -4240,7 +4261,7 @@ async function vRegItem(kind, id) {
       <div class="section-head"><span>Bibliothèque BESIX</span><span class="muted small" id="q-libn"></span></div><div class="card"><input class="in" id="q-lib" placeholder="Rechercher un produit (nom, fabricant)…" autocomplete="off"><div class="lib-res" id="q-libr"></div></div>`}
     <div class="section-head"><span>Fiche</span></div>
     <div class="card" id="q-f">${F.map(f => fieldHTML(f, x[f.k])).join('')}
-      <label class="f">Entreprise</label><select class="in" id="q-sub"><option value="">JDN-Besix / général</option>${subList.filter(s => !s.archived || s.id === x.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === x.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <label class="f">Entreprise</label><select class="in" id="q-sub"><option value="">${esc(mainCo())} / général</option>${subList.filter(s => !s.archived || s.id === x.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === x.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       <label class="f">Photo${kind === 'chemical' ? ' de l’étiquette' : ''}</label><label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="q-photo" multiple></label><div class="thumbs" id="q-thumbs"></div>
     </div>
     <div class="section-head"><span>Emplacement</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
@@ -4896,7 +4917,7 @@ async function vEquip(id) {
     <div class="card" id="q-f">${F.map(f => fieldHTML(f, e[f.k])).join('')}
       <label class="f">Équipement neuf ?</label>${seg('isNew', [[true, 'Oui'], [false, 'Non']])}
       <label class="f">Propriétaire</label>${seg('ownership', Object.entries(EQ_OWN))}
-      <label class="f">Entreprise</label><select class="in" id="q-co"><option value="">JDN-Besix / général</option>${subList.filter(s => !s.archived || s.id === e.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === e.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <label class="f">Entreprise</label><select class="in" id="q-co"><option value="">${esc(mainCo())} / général</option>${subList.filter(s => !s.archived || s.id === e.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === e.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       ${fieldHTML({ k: 'responsible', l: 'Responsable de l’équipement', t: 'text' }, e.responsible)}
       <label class="f">Le responsable est-il un sous-traitant ?</label>${seg('respIsSub', [[true, 'Oui'], [false, 'Non']])}
       ${stocked ? '' : fieldHTML({ k: 'usedBy', l: 'Actuellement utilisé par', t: 'text' }, e.usedBy)}
@@ -5157,7 +5178,7 @@ async function vEquipList() {
         ${eqStocked(e) && e.stock !== 'scrap' ? `<div class="row eq-card-f"><span class="small eq-stock-line s-${esc(e.stock)} grow">${esc(eqStockFR(e))}</span>${act(e)}</div>` : ''}</a>`; }).join('') || '<div class="empty">Aucun équipement pour ce filtre.</div>'}</div>
       ${list.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Équipement</th><th>Statut</th><th>N° de série</th><th>Prochain contrôle</th><th>Magasin</th><th>Entreprise</th><th></th></tr></thead><tbody>
         ${list.map(e => { const S = EQ_ST[eqState(e)]; return `<tr data-href="#/equip/${e.id}"${pk(e)} class="${on(e)}"><td>${eqF.sel ? `<span class="eq-pickbox">${eqF.sel.has(e.id) ? ic('check', 14) : ''}</span>` : ''}<a href="#/equip/${e.id}"><b>${esc(eqName(e))}</b></a><div class="muted small">${esc([EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr, e.zone ? 'zone ' + e.zone : '', eqRef(e)].filter(Boolean).join(' · '))}</div></td><td><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span></td><td>${esc(e.serial || '')}</td>
-          <td>${eqNext(e) ? dateFR(eqNext(e)) : '—'}</td><td>${esc(eqStocked(e) ? eqStockFR(e) : '—')}</td><td>${esc(subs[e.subId]?.name || 'JDN-Besix')}</td><td class="eq-act">${act(e)}</td></tr>`; }).join('')}</tbody></table></div>` : ''}${!mgr && cloud.canEdit('registers') ? `<div class="card eq-ask"><b>Vous ne trouvez pas ce qu’il vous faut ?</b><span class="muted small">Le magasinier vous répond et vous attribue le matériel.</span><button type="button" class="btn primary block" id="q-ask2">${ic('send', 18)} Faire une demande de matériel</button></div>` : ''}`;
+          <td>${eqNext(e) ? dateFR(eqNext(e)) : '—'}</td><td>${esc(eqStocked(e) ? eqStockFR(e) : '—')}</td><td>${esc(subs[e.subId]?.name || mainCo())}</td><td class="eq-act">${act(e)}</td></tr>`; }).join('')}</tbody></table></div>` : ''}${!mgr && cloud.canEdit('registers') ? `<div class="card eq-ask"><b>Vous ne trouvez pas ce qu’il vous faut ?</b><span class="muted small">Le magasinier vous répond et vous attribue le matériel.</span><button type="button" class="btn primary block" id="q-ask2">${ic('send', 18)} Faire une demande de matériel</button></div>` : ''}`;
     view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = x => { if (eqF.sel || x.target.closest('a, button')) return; location.hash = r.dataset.href; });
     eqSelBar(list);
   };
@@ -6834,7 +6855,7 @@ async function vProject(id) {
         <div><label class="f">Site</label><input class="in" data-k="site" value="${esc(p.site)}" placeholder="ex. Ville"></div>
       </div>
       <label class="f">Contact HSE <span class="muted small">(reçoit les emails du bouton Aide et les idées)</span></label><input class="in" data-k="helpEmail" type="email" inputmode="email" autocomplete="off" value="${esc(p.helpEmail || '')}" placeholder="ex. responsable.hse@entreprise.com">
-      <label class="f">Logos du rapport PDF <span class="muted small">(2 maximum, ex. Jan De Nul + Besix)</span></label>
+      <label class="f">Logos du rapport PDF <span class="muted small">(2 maximum)</span></label>
       <div class="logo-slots">${[['logoId', 'Logo 1'], ['logo2Id', 'Logo 2']].map(([k, l]) => `<div class="logo-slot">
         <div class="logo-box" data-lbox="${k}">${p[k] ? '<img alt="">' : `<span class="muted small">${l}</span>`}</div>
         <div class="row" style="gap:6px"><label class="btn grow small-btn">${p[k] ? 'Changer' : 'Ajouter'}<input type="file" accept="image/*" class="hidden-input" data-lin="${k}"></label>${p[k] ? `<button class="btn danger small-btn" data-ldel="${k}" aria-label="Retirer">${ic('x', 18)}</button>` : ''}</div></div>`).join('')}</div>
@@ -6900,6 +6921,7 @@ async function vProject(id) {
     <div class="card">
       <div class="btns" style="margin-top:0">
         <div><label class="f" style="margin-top:0">Client (maître d’ouvrage)</label><input class="in" data-k="client" value="${esc(p.client || '')}" placeholder="Nom du client" autocomplete="off"></div>
+        <div><label class="f" style="margin-top:0">Entreprise générale</label><input class="in" data-k="mainCompany" value="${esc(p.mainCompany || '')}" placeholder="Nom affiché quand aucune entreprise n’est choisie" autocomplete="off"></div>
         <div><label class="f" style="margin-top:0">Validité d’une RAMS (jours)</label><input class="in" data-k="ramsDays" type="number" inputmode="numeric" min="7" max="365" value="${esc(p.ramsDays || '')}" placeholder="90"></div>
       </div>
       <div class="btns" style="margin-bottom:12px">
@@ -6978,7 +7000,7 @@ async function vProject(id) {
       if (!p.name.trim()) return toast('Indiquez le nom du projet');
       p.code ||= p.name.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
       const tpl = others.find(x => x.id === $('#tpl')?.value);
-      if (tpl) for (const k of ['modulesOff', 'companyIds', 'liftDirectors', 'ramsDays', 'aiOff', 'helpEmail', 'client']) if (tpl[k] !== undefined && tpl[k] !== null) p[k] = Array.isArray(tpl[k]) ? [...tpl[k]] : tpl[k];
+      if (tpl) for (const k of ['modulesOff', 'companyIds', 'liftDirectors', 'ramsDays', 'aiOff', 'helpEmail', 'client', 'mainCompany']) if (tpl[k] !== undefined && tpl[k] !== null) p[k] = Array.isArray(tpl[k]) ? [...tpl[k]] : tpl[k];
       if (tpl) for (const k of ['logoId', 'logo2Id']) p[k] ||= tpl[k] || null;
       const created = await db.put('projects', p);
       toast('Projet créé'); location.replace('#/project/' + created.id);
@@ -7106,7 +7128,7 @@ async function vSettings() {
     <div class="card set-prefs">
       ${cloud.enabled ? '' : `<label class="f" style="margin-top:0">Inspecteur par défaut</label><input class="in" data-s="inspector" list="hse-list" value="${esc(st.inspector)}" autocomplete="off">`}
       <label class="f" style="margin-top:0">Langue</label><select class="in" id="ui-lang" data-noi18n>${LANGS.map(([v, l]) => `<option value="${v}" ${langPref() === v ? 'selected' : ''}>${v === 'auto' ? { fr: 'Automatique (langue du téléphone)', en: 'Automatic (phone language)', nl: 'Automatisch (taal van de telefoon)' }[lang()] : l}</option>`).join('')}</select>
-      <label class="f">Affichage</label><div class="seg" id="theme">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([v, l]) => `<button data-val="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}" aria-pressed="${(st.theme || 'auto') === v}">${l}</button>`).join('')}</div>
+      <label class="f">Affichage</label><div class="seg" id="theme">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre'], ['sun', 'Plein soleil']].map(([v, l]) => `<button data-val="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}" aria-pressed="${(st.theme || 'auto') === v}">${l}</button>`).join('')}</div>
       <label class="row check-line perm-row" style="margin-top:12px"><span class="grow"><b>Joindre les photos aux actions envoyées</b><small>« Envoyer à l’entreprise » : décochez si le client interdit de diffuser les photos du site</small></span>
         <input type="checkbox" class="switch" id="share-ph" ${st.sharePhotos === false ? '' : 'checked'}></label>
     </div>
@@ -7269,7 +7291,7 @@ function jobForm(state, companies = []) {
   return `<label class="f" for="a-job" style="margin-top:0">Fonction</label>
     <select class="in" id="a-job"><option value="">— Choisir —</option>${Object.entries(jobsMap()).map(([k, l]) => `<option value="${esc(k)}" ${state.job === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
     <label class="f" for="a-comp">Entreprise</label>
-    <input class="in" id="a-comp" list="comp-list" value="${esc(state.company || '')}" placeholder="ex. JDN-Besix, client, Alphascaff…" autocomplete="off">
+    <input class="in" id="a-comp" list="comp-list" value="${esc(state.company || '')}" placeholder="ex. entreprise générale, client, sous-traitant…" autocomplete="off">
     <datalist id="comp-list">${[...new Set(companies.filter(Boolean))].sort(natural).map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
 }
 function bindJobForm(state, onChange) {
@@ -7283,7 +7305,7 @@ function bindJobForm(state, onChange) {
 }
 async function companyNames() {
   const [{ allSubs }, dir] = await Promise.all([maps(), cloud.directory().catch(() => ({}))]);
-  return ['JDN-Besix', ...allSubs.map(x => x.name), ...Object.values(dir).map(p => p.company)];
+  return [mainCo(), ...allSubs.map(x => x.name), ...Object.values(dir).map(p => p.company)];
 }
 // ---- v4.49 : droits par module (Aucun · Voir · Créer · Tout) + modèles + aperçu ----
 const ACC_MODS = [
@@ -7953,7 +7975,7 @@ async function vLift(id) {
     <div class="section-head"><span>Le lifting plan</span></div><div class="card" id="l-form">
       <div class="btns" style="margin:0"><div>${f('N° <span class="req">*</span>', 'ref', 'text', 'placeholder="ex. LP-016"')}</div><div>${f('Révision', 'rev', 'text', 'placeholder="R0"')}</div></div>
       ${f('Opération <span class="req">*</span>', 'title', 'text', 'placeholder="ex. Pose des chambres fibre VKE"')}
-      <label class="f">Entreprise</label><select class="in" data-x="subId"><option value="">JDN-Besix / autre</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === l.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <label class="f">Entreprise</label><select class="in" data-x="subId"><option value="">${esc(mainCo())} / autre</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === l.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       <div class="btns" style="margin:0"><div>${f('Début <span class="req">*</span>', 'startDate', 'date')}</div><div>${f('Fin <span class="req">*</span>', 'endDate', 'date')}</div></div>
       ${f('Lien SharePoint du PDF complet <span class="muted small">(facultatif)</span>', 'link', 'url', 'placeholder="https://…sharepoint.com/…" inputmode="url" autocomplete="off"')}
     </div>
@@ -7979,7 +8001,7 @@ async function vLift(id) {
       ${edit || canCal ? `<div class="lift-tools">${edit ? `<button class="btn" id="l-pin">${ic('pin', 18)} <span>${l.pin ? 'Déplacer la grue' : 'Placer la grue'}</span></button>` : ''}${edit && !plan.scale ? `<button class="btn" id="l-reach" ${l.pin ? '' : 'disabled'}>${ic('target', 18)} Portée max</button>` : ''}${canCal ? `<button class="btn" id="l-cal">${ic('fit', 18)} ${plan.scale ? 'Recalibrer l’échelle' : 'Régler l’échelle du plan'}</button>` : ''}</div>` : ''}
       <p class="muted small" id="l-hint" style="margin:8px 0 0"></p>
     </div>` : '';
-  view.innerHTML = head + (edit ? form : sum) + where;
+  view.innerHTML = head + (edit ? form : sum) + where + (edit ? `<div class="done-bar ph-only"><button class="btn primary block" data-lgo="submit">${ic('check', 20)} Envoyer pour validation</button></div>` : '');
   // champs
   if (edit) {
     const root = $('#l-form').parentElement;

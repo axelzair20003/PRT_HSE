@@ -65,7 +65,7 @@ Les téléphones qui avaient déjà l'app **gardent** leur plan et leurs audits 
 - Sécurité renforcée : fonctions de contrôle dans un schéma privé, aucun accès sans compte, test d'intrusion (23 tentatives bloquées), 0 alerte de sécurité Supabase.
 
 ## Nouveautés v4.0 — nouveau style « Premium sobre »
-- Police IBM Plex Sans intégrée (hors ligne), palette sobre, une seule couleur forte (bleu JDN), échelles de texte/arrondis/ombres.
+- Police IBM Plex Sans intégrée (hors ligne), palette sobre, une seule couleur forte (bleu marine), échelles de texte/arrondis/ombres.
 - Accueil : « Bonjour + prénom », carte « pouls du chantier » (score moyen 30 j, tendance, courbe 8 semaines), entreprises en liste groupée.
 - Notation : contrôle segmenté, couleur douce de la note choisie. Résumé : anneau du score qui se remplit, « merci » quand l'audit est complet.
 - Style dans css/v4.css (chargé après app.css) : le retirer de index.html rend l'ancien style.
@@ -158,7 +158,7 @@ Une fois configurée :
 - **Bloquer un accès** : Réglages → Équipe → *Bloquer* (ses audits restent visibles pour l'admin).
 - **Mot de passe oublié** : supprimer l'utilisateur dans Supabase (**Authentication → Users**) ; l'invitation reste valable (même lien, même code), il recrée son compte. (La réinitialisation par email demande un serveur mail d'entreprise branché sur Supabase.)
 - **Gratuit** : 500 Mo de base (des dizaines de milliers d'audits), 1 Go de photos (≈ 5 000 photos), 50 000 utilisateurs/mois. Un projet gratuit est mis en pause après 7 jours sans activité : les données sont conservées, il suffit de le relancer depuis supabase.com.
-- **Avec 15–20 HSE** : le 1 Go de photos gratuit sera plein en quelques semaines → passer au plan **Pro (25 $/mois)** : 100 Go de photos, 8 Go de base, plus de mise en pause, sauvegardes quotidiennes. À faire payer par le projet / Jan De Nul.
+- **Avec 15–20 HSE** : le 1 Go de photos gratuit sera plein en quelques semaines → passer au plan **Pro (25 $/mois)** : 100 Go de photos, 8 Go de base, plus de mise en pause, sauvegardes quotidiennes. À faire payer par le projet.
 - **Pas de sauvegarde automatique** en gratuit : l'admin HSE fait régulièrement Réglages → *Excel — toutes les inspections* et *Sauvegarde complète*.
-- **Données personnelles** : photos de chantier et noms de sous-traitants sont hébergés chez Supabase (UE). À valider avec Jan De Nul si nécessaire.
+- **Données personnelles** : photos de chantier et noms de sous-traitants sont hébergés chez Supabase (UE). À valider avec l’entreprise si nécessaire.
 
