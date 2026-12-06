@@ -67,11 +67,15 @@ async function rules(e: any): Promise<Msg[]> {
   const NEUTRE: Record<string, Record<string, string>> = {
     fr: { _t: 'Nouvel élément à traiter', _d: 'Touchez pour ouvrir l’app', inc: 'Un incident vous attend dans l’app', perm: 'Un permis ou une RAMS vous attend dans l’app', act: 'Une action vous attend dans l’app', met: 'Des metrics vous attendent dans l’app', ev: 'Vous êtes invité à une formation ou une réunion', eq: 'Une demande de matériel vous attend dans l’app' },
     en: { _t: 'New item to handle', _d: 'Tap to open the app', inc: 'An incident is waiting for you in the app', perm: 'A permit or RAMS is waiting for you in the app', act: 'An action is waiting for you in the app', met: 'Metrics are waiting for you in the app', ev: 'You are invited to a training or a meeting', eq: 'An equipment request is waiting for you in the app' },
+    pt: { _t: 'Novo elemento a tratar', _d: 'Toque para abrir a app', inc: 'Um incidente espera por si na app', perm: 'Uma licença ou RAMS espera por si na app', act: 'Uma ação espera por si na app', met: 'Métricas esperam por si na app', ev: 'Está convidado para uma formação ou reunião', eq: 'Um pedido de material espera por si na app' },
+    pl: { _t: 'Nowy element do załatwienia', _d: 'Dotknij, aby otworzyć aplikację', inc: 'W aplikacji czeka na Ciebie incydent', perm: 'W aplikacji czeka na Ciebie pozwolenie lub RAMS', act: 'W aplikacji czeka na Ciebie działanie', met: 'W aplikacji czekają na Ciebie wskaźniki', ev: 'Zaproszenie na szkolenie lub spotkanie', eq: 'W aplikacji czeka na Ciebie zamówienie sprzętu' },
+    ro: { _t: 'Element nou de rezolvat', _d: 'Atingeți pentru a deschide aplicația', inc: 'Un incident vă așteaptă în aplicație', perm: 'Un permis sau un RAMS vă așteaptă în aplicație', act: 'O acțiune vă așteaptă în aplicație', met: 'Indicatori vă așteaptă în aplicație', ev: 'Sunteți invitat la o instruire sau o ședință', eq: 'O cerere de echipament vă așteaptă în aplicație' },
+    tr: { _t: 'Ele alınacak yeni öğe', _d: 'Uygulamayı açmak için dokunun', inc: 'Uygulamada sizi bir olay bekliyor', perm: 'Uygulamada sizi bir izin veya RAMS bekliyor', act: 'Uygulamada sizi bir eylem bekliyor', met: 'Uygulamada sizi göstergeler bekliyor', ev: 'Bir eğitime veya toplantıya davetlisiniz', eq: 'Uygulamada sizi bir malzeme talebi bekliyor' },
     nl: { _t: 'Nieuw element te behandelen', _d: 'Tik om de app te openen', inc: 'Er wacht een incident op u in de app', perm: 'Er wacht een vergunning of RAMS op u in de app', act: 'Er wacht een actie op u in de app', met: 'Er wachten metrics op u in de app', ev: 'U bent uitgenodigd voor een opleiding of vergadering', eq: 'Er wacht een materiaalaanvraag op u in de app' },
   };
   const loc = (l: string, cat: string) => ({ title: NEUTRE[l]._t, body: NEUTRE[l][cat] || NEUTRE[l]._d });
   // on ne se notifie jamais soi-même
-  return out.map(m => ({ ...m, ...loc('fr', m.cat), i18n: { en: loc('en', m.cat), nl: loc('nl', m.cat) }, to: [...new Set(m.to.filter((u: string) => u && u !== e.by))] })).filter(m => m.to.length);
+  return out.map(m => ({ ...m, ...loc('fr', m.cat), i18n: Object.fromEntries(['en', 'nl', 'pt', 'pl', 'ro', 'tr'].map(l => [l, loc(l, m.cat)])), to: [...new Set(m.to.filter((u: string) => u && u !== e.by))] })).filter(m => m.to.length);
 }
 
 /** rappel du matin : à chaque personne, le nombre de ses actions en retard */
@@ -157,7 +161,8 @@ Deno.serve(async req => {
     const subs = (all || []).filter((s: any) => s.prefs?.[m.cat] !== false); // catégorie coupée par la personne sur ce téléphone
     for (const s of subs) {
       try {
-        const L = m.i18n?.[s.prefs?.lang] || m; // langue choisie dans l'app sur ce téléphone
+        const lg = s.prefs?.lang; // langue choisie dans l'app sur ce téléphone ; texte pas traduit dans cette langue → anglais (v5.8)
+        const L = m.i18n?.[lg] || (lg && lg !== 'fr' ? m.i18n?.en : null) || m;
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: L.title, body: L.body, url: m.url, tag: e.op === 'daily' ? ({ eq: 'controles', doc: 'documents', cert: 'certificats' } as Record<string, string>)[m.cat] || 'retard' : `${e.kind}-${e.id}` }), { TTL: 86400 });
         sent++;
       } catch (err: any) { if ([404, 410].includes(err?.statusCode)) await sb.from('push_subs').delete().eq('id', s.id); }

@@ -8,6 +8,10 @@ const TXT: Record<string, (n: number) => { title: string; body: string }> = {
   fr: n => ({ title: n > 1 ? `${n} levages prévus aujourd'hui` : "Levage prévu aujourd'hui", body: 'Touchez pour voir où sur le plan' }),
   en: n => ({ title: n > 1 ? `${n} lifts planned today` : 'Lift planned today', body: 'Tap to see where on the plan' }),
   nl: n => ({ title: n > 1 ? `${n} hijswerken gepland vandaag` : 'Hijswerk gepland vandaag', body: 'Tik om te zien waar op het plan' }),
+  pt: n => ({ title: n > 1 ? `${n} elevações previstas hoje` : 'Elevação prevista hoje', body: 'Toque para ver onde na planta' }),
+  pl: n => ({ title: n > 1 ? `Podnoszenia zaplanowane na dziś: ${n}` : 'Podnoszenie zaplanowane na dziś', body: 'Dotknij, aby zobaczyć miejsce na planie' }),
+  ro: n => ({ title: n > 1 ? `${n} ridicări prevăzute azi` : 'Ridicare prevăzută azi', body: 'Atingeți pentru a vedea unde pe plan' }),
+  tr: n => ({ title: n > 1 ? `Bugün ${n} kaldırma planlandı` : 'Bugün kaldırma planlandı', body: 'Planda nerede olduğunu görmek için dokunun' }),
 };
 
 Deno.serve(async req => {
@@ -30,7 +34,7 @@ Deno.serve(async req => {
     const { data: subs } = await sb.from('push_subs').select('id, endpoint, p256dh, auth, prefs').eq('user_id', u);
     for (const s of (subs || []).filter((x: any) => x.prefs?.late !== false)) {
       try {
-        const L = (TXT[s.prefs?.lang] || TXT.fr)(n);
+        const L = (TXT[s.prefs?.lang] || (s.prefs?.lang && s.prefs.lang !== 'fr' ? TXT.en : TXT.fr))(n);
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: L.title, body: L.body, url: '#/map?view=lift', tag: 'levages' }), { TTL: 43200 });
         sent++;
       } catch (err: any) { if ([404, 410].includes(err?.statusCode)) await sb.from('push_subs').delete().eq('id', s.id); }
