@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.5.0';
+export const APP_VERSION = '5.6.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -133,10 +133,10 @@ function setTop({ title, sub = '', back = null, actions = [], onTitle = null }) 
   const b = document.createElement('button'); b.id = 'band-new'; b.type = 'button'; top.appendChild(b);
   let src = null;
   const sync = () => {
-    const m = document.querySelector('#view > .mod-new');
+    const m = document.querySelector('#view > .mod-new, #view > .eq-top > .mod-new');
     if (m === src && b.classList.contains('on') === !!m) return;
     src = m; b.classList.toggle('on', !!m);
-    if (m) { const t = [...m.childNodes].filter(n => n.nodeType === 3 || (n.nodeType === 1 && !/^(SMALL|SVG)$/i.test(n.tagName) && !n.classList.contains('lbl-s'))).map(n => n.textContent).join(' ').replace(/\s+/g, ' ').trim();
+    if (m) { const c = m.cloneNode(true); c.querySelectorAll('svg, small, .lbl-s').forEach(x => x.remove()); const t = c.textContent.replace(/\s+/g, ' ').trim();
       b.innerHTML = ic('plus', 18) + `<span>${esc(t)}</span>`; b.setAttribute('aria-label', t); }
   };
   b.onclick = () => src?.click();
@@ -145,6 +145,22 @@ function setTop({ title, sub = '', back = null, actions = [], onTitle = null }) 
 // logo du menu latéral (PC) → accueil, comme dans Oasis
 document.querySelector('.side-brand')?.addEventListener('click', () => { location.hash = '#/'; });
 document.querySelector('.side-brand')?.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); location.hash = '#/'; } });
+// v5.6 : écran vide utile — à quoi sert le module, et le bouton pour commencer (repris du bouton « Nouveau … » de l'écran)
+const EMPTY = {
+  audit: ['clipboard', 'Aucun audit pour l’instant', 'Un audit PRT note une entreprise sur le terrain, critère par critère.', 'Nouvel audit'],
+  obs: ['eye', 'Aucune observation pour l’instant', 'Signalez ce que vous voyez sur le terrain : une bonne pratique, un acte ou une condition dangereuse.', 'Nouvelle observation'],
+  act: ['action', 'Aucune action pour l’instant', 'Une action corrige un constat : qui fait quoi, et pour quand. Elle se crée aussi toute seule quand un critère d’audit est mal noté.', 'Nouvelle action'],
+  inc: ['siren', 'Aucun incident déclaré', 'Accident, presque-accident ou dégât matériel : déclarez-le ici, même sans blessé.', 'Déclarer un incident'],
+  perm: ['permit', 'Aucun permis pour l’instant', 'Un permis couvre un travail à risque. Il est demandé ici, puis approuvé avant de commencer.', 'Demander un permis'],
+  rams: ['rams', 'Aucune RAMS pour l’instant', 'La RAMS décrit un travail, ses risques et les mesures prévues. Elle est approuvée avant de commencer.', 'Nouvelle RAMS'],
+  ev: ['megaphone', 'Aucune communication pour l’instant', 'Toolbox, briefing ou accueil sécurité : gardez la trace du sujet et des participants.', 'Nouvelle communication'],
+  chem: ['flask', 'Aucun produit pour l’instant', 'Listez les produits dangereux présents sur le chantier, avec leur fiche de données de sécurité.', 'Ajouter un produit'],
+  met: ['chart', 'Aucune déclaration pour l’instant', 'Chaque mois, déclarez les heures travaillées et l’effectif du chantier.', 'Nouvelle déclaration mensuelle'],
+  kb: ['book', 'Aucun article pour le moment', 'Consignes, procédures et définitions à lire par l’équipe.', 'Ajouter un article'],
+  sub: ['building', 'Aucune entreprise pour l’instant', 'Ajoutez les sous-traitants du chantier pour suivre leurs audits, leurs actions et leurs documents.', 'Ajouter une entreprise'],
+};
+function emptyBig(k) { const [i, t, d, cta] = EMPTY[k]; return `<div class="empty-state card es-big"><span class="es-ic">${ic(i, 30)}</span><b>${t}</b><span>${d}</span><button type="button" class="btn primary" data-enew>${ic('plus', 18)} ${cta}</button></div>`; }
+document.addEventListener('click', e => { if (e.target.closest('[data-enew]')) document.querySelector('#view .mod-new')?.click(); });
 const helpAction = { icon: 'help', aria: 'Barème', onClick: () => showScale() };
 function showScale() {
   openSheet(`<h3>Barème de notation</h3>
@@ -894,6 +910,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.6', 'Décembre 2026', ['Listes plus lisibles sur téléphone : le bouton « Nouveau » flotte en bas à droite, les filtres tiennent sur une ligne', 'Écrans vides utiles : chaque module explique à quoi il sert et propose de commencer', 'Sous-traitants : chiffres clés en tête et outils rangés', 'Sur ordinateur : fond clair partout, bandeau du haut moins haut, menu de gauche complet', 'Réglages : un seul profil, deux colonnes sur grand écran', 'Textes un peu plus grands : plus aucun texte sous 12 points']],
   ['5.5', 'Décembre 2026', ['Espace créateur repensé : chiffres clés, ce qui demande une action, état de l’app', 'Réglages rangés par rubrique, avec votre profil en tête', 'Menu de gauche plus lisible sur ordinateur']],
   ['5.4', 'Décembre 2026', ['Double authentification : code à 6 chiffres, obligatoire sur ordinateur', 'Verrou Face ID à l’ouverture de l’app sur téléphone (Réglages)', 'Mot de passe oublié : un créateur peut aussi dépanner un administrateur', 'Retirer la double authentification d’une personne qui a perdu son téléphone']],
   ['5.2', 'Décembre 2026', ['Permis et levage : le bouton d’envoi reste sous le pouce', 'Longues listes affichées par 50, avec un bouton pour voir la suite', 'Le nom de l’entreprise générale se règle dans la configuration du projet']],
@@ -2392,9 +2409,8 @@ async function vActions(q) {
       $('#abody').innerHTML = `
         <div class="seg obs-filter">${[['todo', 'À faire'], ['late', 'En retard'], ['done', 'Clôturées']].map(([k, l]) => `<button data-view="${k}" class="${f.view === k ? 'on' : ''}">${l}<b>${pool.filter(views[k]).length}</b></button>`).join('')}</div>
         ${mine ? `<div class="card small row">${mine === 'approve' ? 'Actions à approuver par moi' : 'Actions assignées par moi'}<span class="grow"></span><a href="#/actions">Tout afficher</a></div>` : ''}
-        ${list.map(a => actionCard(a, subs)).join('') || `<div class="empty">${!pool.length
-          ? 'Aucune action pour l’instant.<br><span class="muted small">Elles se créent automatiquement quand un critère est noté 0, 1 ou 2 pendant un audit.</span>'
-          : { todo: 'Rien à faire, tout est traité 👍', late: 'Aucune action en retard 👍', done: 'Aucune action clôturée pour l’instant.' }[f.view]}</div>`}`;
+        ${list.map(a => actionCard(a, subs)).join('') || (!pool.length ? emptyBig('act')
+          : `<div class="empty">${{ todo: 'Rien à faire, tout est traité', late: 'Aucune action en retard', done: 'Aucune action clôturée pour l’instant.' }[f.view]}</div>`)}`;
     }
   };
   const moveAction = async (id, status) => {
@@ -2861,7 +2877,7 @@ async function vObservations() {
       ${list.length ? `<div class="inc-cards">${ltCut('obs', list, '#obody').map(o => obsCard(o, subs)).join('')}</div>
       <div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Date</th><th>Type</th><th>Entreprise</th><th>Zone</th><th>Description</th><th>Mesure immédiate</th><th>Par</th></tr></thead><tbody>
       ${ltCut('obs', list, '#obody').map(o => `<tr data-href="#/obs/${o.id}" tabindex="0"><td class="it-due">${dateFR(o.date)}</td><td><span class="st-chip" style="--sc:${OBS_TYPES[o.type]?.c || '#607D8B'}">${esc(OBS_TYPES[o.type]?.l || 'Observation')}</span></td><td>${subs[o.subId] ? subChip(subs[o.subId]) : '—'}</td><td>${esc(o.zone || '—')}</td><td class="it-what"><b>${esc(o.description || '—')}</b></td><td class="it-what">${esc(o.immediate || '—')}</td><td>${esc(personFull(o.owner, o.inspectors || '—'))}</td></tr>`).join('')}</tbody></table></div>`
-      : `<div class="empty">${all.length ? 'Aucune observation pour ce filtre.' : 'Aucune observation pour l’instant.<br><span class="muted small">Touchez + pour en créer une, ou une zone sur le plan.</span>'}</div>`}`;
+      : (all.length ? '<div class="empty">Aucune observation pour ce filtre.</div>' : emptyBig('obs'))}`;
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="o-new">${ic('plus')} Nouvelle observation</button>${ltBar('obs')}
     <select class="in" id="o-sub" style="margin:12px 0 10px"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${obsF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
@@ -3352,7 +3368,7 @@ async function vIncidents() {
   const draw = () => {
     const list = lt('inc', all.filter(F[incF.stage][1]), i => i.date, i => [i.ref, i.title, i.zone].join(' '));
     $('#ibody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-is="${k}" class="${incF.stage === k ? 'on' : ''}">${l}<b>${all.filter(f).length}</b></button>`).join('')}</div>
-      <div class="inc-cards">${ltCut('inc', list, '#ibody').map(i => incCard(i, subs)).join('') || '<div class="empty">Aucun incident.</div>'}</div>
+      <div class="inc-cards">${ltCut('inc', list, '#ibody').map(i => incCard(i, subs)).join('') || (all.length ? '<div class="empty">Aucun incident pour ce filtre.</div>' : emptyBig('inc'))}</div>
       <div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Incident ID</th><th>Date et heure</th><th>Étape</th><th>Type</th><th>Sous-type</th><th>Employé par</th><th>Classification</th><th>Jours perdus</th><th>Description</th><th>Gravité potentielle</th><th>Gravité réelle</th><th>Signalé par</th><th>Entreprise</th></tr></thead><tbody>
       ${ltCut('inc', list, '#ibody').map(i => `<tr data-href="#/incident/${i.id}" tabindex="0"><td><a href="#/incident/${i.id}">${esc(i.ref || '—')}</a></td><td class="it-due">${dateFR(i.date)}<br><span class="muted">${esc(i.time || '')}</span></td><td>${i.stage === 'draft' ? '<span class="stage-chip draft">Brouillon</span>' : stageChip(i.stage)}</td>
         <td>${esc(incTypes(i) || '—')}</td><td>${esc(subOf(i) || '—')}</td><td>${esc(i.injury?.employer || '—')}</td><td>${esc(i.injury?.classification || '—')}</td><td>${i.injury?.daysLost ?? '—'}</td>
@@ -3680,7 +3696,7 @@ async function vPermits() {
   const draw = () => {
     const pool = all.filter(p => (!permF.type || p.type === permF.type) && (!permF.mine || p.owner === cloud.uid())), list = lt('perm', pool.filter(F[permF.st][1]), p => p.startDate, p => [p.ref, p.description, p.zone, p.holderName].join(' '));
     $('#pbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-ps="${k}" class="${permF.st === k ? 'on' : ''}">${l}<b>${pool.filter(f).length}</b></button>`).join('')}</div>
-      <div class="inc-cards">${ltCut('perm', list, '#pbody').map(p => permitCard(p, subs)).join('') || '<div class="empty">Aucun permis.</div>'}</div>
+      <div class="inc-cards">${ltCut('perm', list, '#pbody').map(p => permitCard(p, subs)).join('') || (all.length ? '<div class="empty">Aucun permis pour ce filtre.</div>' : emptyBig('perm'))}</div>
       <div class="card dg-wrap inc-table"><table class="dg"><thead><tr>${[['ref', 'N°'], ['type', 'Type'], ['st', 'Statut'], ['chez', 'Étape / chez'], ['by', 'Demandé par'], ['sub', 'Entreprise'], ['zone', 'Zone'], ['start', 'Début'], ['end', 'Fin'], ['holder', 'Titulaire'], ['desc', 'Description']].map(([k, l]) => `<th data-psort="${k}" class="${permF.sort.k === k ? 'on' : ''}">${l}${permF.sort.k === k ? (permF.sort.d > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead><tbody>
       ${ltCut('perm', [...list].sort((x, y) => { const g = { ref: p => p.ref || '', type: p => PERMIT_TYPES[p.type]?.fr || '', st: p => p.status, chez: p => p.status === 'pending' ? personFull(p.approver, '') : '', by: p => personFull(p.owner, p.holderName || ''), sub: p => subs[p.subId]?.name || p.company || '', zone: p => p.zone || '', start: p => (p.startDate || '') + (p.startTime || ''), end: p => p.endDate || '', holder: p => p.holderName || '', desc: p => p.description || '' }[permF.sort.k] || (p => p.startDate || ''); const a = g(x), b = g(y); return (a < b ? -1 : a > b ? 1 : 0) * permF.sort.d; }), '#pbody').map(p => `<tr data-href="#/permit/${p.id}" tabindex="0"><td><a href="#/permit/${p.id}">${esc(p.ref)}</a></td><td>${esc(PERMIT_TYPES[p.type]?.fr || p.type)}</td><td>${pStatusChip(p.status)}</td><td>${p.status === 'pending' ? `${p.step + 1}/${flowOf('permit').length} · ${esc(personFull(p.approver, '—'))}` : p.express ? 'Dernière minute' : '—'}</td><td>${esc(personFull(p.owner, p.holderName || '—'))}</td>
         <td>${subs[p.subId] ? subChip(subs[p.subId]) : esc(p.company || mainCo())}</td><td>${esc(p.zone || '—')}</td><td class="it-due">${dateFR(p.startDate)}<br><span class="muted">${esc(p.startTime || '')}</span></td><td class="it-due">${dateFR(p.endDate)}<br><span class="muted">${esc(p.endTime || '')}</span></td><td>${esc(p.holderName || '—')}</td><td class="it-what"><b>${esc(p.description || '—')}</b></td></tr>`).join('') || '<tr><td colspan="11" class="empty">Aucun permis</td></tr>'}</tbody></table></div>`;
@@ -3888,7 +3904,7 @@ async function vRamsList() {
     <div class="muted small act-meta"><span class="ellip">${esc([r.ref ? 'N° ' + r.ref : '', (r.permits || []).map(k => PERMIT_TYPES[k]?.fr).filter(Boolean).join(', '), (r.signatures || []).length ? r.signatures.length + ' signature' + (r.signatures.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · '))}</span>${subs[r.subId] ? subChip(subs[r.subId]) : ''}</div></a>`;
   const draw = () => {
     const list = lt('rams', all.filter(F[ramsF.st][1]), r => r.startDate || r.createdAt, r => [r.ref, r.name, (r.permits || []).map(k => PERMIT_TYPES[k]?.fr).join(' '), subs[r.subId]?.name].join(' '));
-    $('#rbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-rs="${k}" class="${ramsF.st === k ? 'on' : ''}">${l}<b>${all.filter(f).length}</b></button>`).join('')}</div>${ltCut('rams', list, '#rbody').map(card).join('') || '<div class="empty">Aucune RAMS.</div>'}`;
+    $('#rbody').innerHTML = `<div class="seg obs-filter">${Object.entries(F).map(([k, [l, f]]) => `<button type="button" data-rs="${k}" class="${ramsF.st === k ? 'on' : ''}">${l}<b>${all.filter(f).length}</b></button>`).join('')}</div>${ltCut('rams', list, '#rbody').map(card).join('') || (all.length ? '<div class="empty">Aucune RAMS pour ce filtre.</div>' : emptyBig('rams'))}`;
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="r-new">${ic('plus')} Nouvelle RAMS</button>${ltBar('rams')}<div id="rbody"></div>`;
   draw(); ltBind('rams', draw, 'RAMS');
@@ -4126,7 +4142,7 @@ async function vEvents() {
       ${list.map(e => { const t = EVENT_TYPES[e.type] || EVENT_TYPES.comm, np = (e.attendees || []).length || e.headcount || 0; return `<a class="card link inc-card" href="#/event/${e.id}" style="box-shadow:inset 4px 0 0 ${t.c}, var(--sh-1)">
         <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${t.c};--sf:#fff">${esc(t.l)}</span>${e.certifying === true ? '<span class="stage-chip" style="--sc:#0B7285;--sf:#fff">Certifiante</span>' : ''}<span class="grow"></span><span class="muted small">${dateFR(e.date)}</span></div>
         <div class="act-title">${esc(e.title || 'À compléter')}</div>
-        <div class="muted small act-meta"><span class="ellip">${esc([np ? np + ' participant' + (np > 1 ? 's' : '') : '', e.presenter ? 'par ' + e.presenter : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '))}</span>${(e.subIds || []).slice(0, 2).map(id => subs[id] ? subChip(subs[id]) : '').join('')}</div></a>`; }).join('') || '<div class="empty">Aucune communication pour l’instant.</div>'}`;
+        <div class="muted small act-meta"><span class="ellip">${esc([np ? np + ' participant' + (np > 1 ? 's' : '') : '', e.presenter ? 'par ' + e.presenter : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '))}</span>${(e.subIds || []).slice(0, 2).map(id => subs[id] ? subChip(subs[id]) : '').join('')}</div></a>`; }).join('') || (all.length ? '<div class="empty">Aucune communication pour ce filtre.</div>' : emptyBig('ev'))}`;
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="e-new">${ic('plus')} Nouvelle communication</button>${ltBar('ev')}
     <div class="glance ev-glance"><a><b>${thisMonth.length}</b><span>Ce mois-ci</span></a><a><b>${people(thisMonth)}</b><span>Participants</span></a><a><b>${all.length}</b><span>Au total</span></a></div>
@@ -4195,7 +4211,7 @@ async function vRegList(kind) {
         <div class="row" style="gap:6px"><span class="stage-chip" style="--sc:${CH_ST_C[chStage(x)]};--sf:#fff">${esc(chStFR(x))}</span><span class="muted small ellip">${esc((x.classes || []).join(' · '))}</span><span class="grow"></span>${x.approved === false ? '<span class="stage-chip" style="--sc:#C62828;--sf:#fff">Refusé</span>' : ''}</div>
         <div class="act-title">${esc(x.name || 'Produit à compléter')}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([x.supplier, x.quantity ? x.quantity + ' ' + (x.unit || '') : '', x.storage ? 'Stockage : ' + x.storage : (x.zone ? 'Zone ' + x.zone : '')].filter(Boolean).join(' · '))}</span>${subs[x.subId] ? subChip(subs[x.subId]) : ''}</div></a>`).join('')
-      || `<div class="empty">${all.length ? 'Rien pour ce filtre.' : `Aucun ${R.one} pour l’instant.`}</div>`;
+      || (all.length ? '<div class="empty">Rien pour ce filtre.</div>' : kind === 'chemical' ? emptyBig('chem') : `<div class="empty">Aucun ${R.one} pour l’instant.</div>`);
     if (kind === 'chemical' && list.length) $('#gbody').innerHTML = `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Produit</th><th>Statut</th><th>Fabricant</th><th>Type</th><th>Classification</th><th>Isocyanates</th><th>Date FDS</th><th>Entreprise</th><th>Zone</th></tr></thead><tbody>${list.map(x => `<tr data-href="#/chem/${x.id}" tabindex="0"><td class="it-what"><b>${esc(x.name || '—')}</b></td><td><span class="st-chip" style="--sc:${CH_ST_C[chStage(x)]}">${esc(chStFR(x))}</span></td><td>${esc(x.manufacturer || '—')}</td><td>${esc(x.ptype || '—')}</td><td class="it-what">${esc((x.classes || []).join(', ') || '—')}</td><td>${x.iso === true ? 'Oui' : x.iso === false ? 'Non' : '—'}</td><td class="it-due">${x.sdsDate ? dateFR(x.sdsDate) : '—'}</td><td>${subs[x.subId] ? subChip(subs[x.subId]) : '—'}</td><td>${esc(x.zone || '—')}</td></tr>`).join('')}</tbody></table></div><div class="inc-cards">${$('#gbody').innerHTML}</div>`;
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="g-new">${ic('plus')} Ajouter un ${R.one}</button>${kind === 'chemical' ? ltBar('chem') : ''}
@@ -4485,7 +4501,7 @@ async function vMetrics() {
     $('#mbody').innerHTML = `<div class="inc-cards">${list.map(m => { const S = MET_ST[m.status] || MET_ST.draft; return `<a class="card link inc-card" href="#/metric/${m.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
       <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${metRef(m)}</span></div>
       <div class="act-title">${esc(metLabel(m))}${m.scope === 'office' ? ' · ' + esc(m.office || 'Bureau') : ''}</div>
-      <div class="muted small act-meta"><span class="ellip">${m.active === false ? 'Pas d’activité' : `${nf(metHours(m))} h · ${nf(metPeople(m))} personnes`} · par ${esc(personFull(m.reporter || m.owner, m.reporterName || '—'))}</span></div></a>`; }).join('') || '<div class="empty">Aucune déclaration pour l’instant.</div>'}</div>
+      <div class="muted small act-meta"><span class="ellip">${m.active === false ? 'Pas d’activité' : `${nf(metHours(m))} h · ${nf(metPeople(m))} personnes`} · par ${esc(personFull(m.reporter || m.owner, m.reporterName || '—'))}</span></div></a>`; }).join('') || (all.length ? '<div class="empty">Aucune déclaration pour ce filtre.</div>' : emptyBig('met'))}</div>
     ${list.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Metric ID</th><th>Déclaré par</th><th>Date</th><th>Projet / bureau</th><th>Pays</th><th>Étape</th><th>Mois</th><th>Année</th><th>Validateur</th>${MET_CATS.map(([, l]) => `<th>${esc(l)} · heures</th><th>${esc(l)} · personnes</th>`).join('')}<th>Total heures</th></tr></thead><tbody>
       ${list.map(m => { const S = MET_ST[m.status] || MET_ST.draft; return `<tr data-href="#/metric/${m.id}"><td><a href="#/metric/${m.id}">${metRef(m)}</a></td><td>${esc(personFull(m.reporter || m.owner, m.reporterName || '—'))}</td><td>${m.log?.[0] ? dtFR(m.log[0].at) : '—'}</td><td>${esc(m.scope === 'office' ? m.office || 'Bureau' : PROJECT?.name || '')}</td><td>${esc(m.country || '')}</td>
         <td><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span></td><td>${String(m.month).padStart(2, '0')}</td><td>${m.year}</td><td>${esc(m.validation ? personFull(m.validation.by, m.validation.byName) : m.validator ? personFull(m.validator, '—') : 'Admins')}</td>
@@ -4662,7 +4678,7 @@ async function vKb() {
     const q = kbF.q.trim().toLowerCase();
     const list = all.filter(a => (!kbF.cat || (a.category || 'Autre') === kbF.cat) && (!q || (a.name || '').toLowerCase().includes(q) || (a.body || '').toLowerCase().includes(q)));
     view.querySelectorAll('[data-kc]').forEach(b => b.classList.toggle('on', b.dataset.kc === kbF.cat));
-    if (!list.length) { $('#kbody').innerHTML = `<div class="empty">${all.length ? 'Aucun article ne correspond.' : 'Aucun article pour le moment.' + (admin ? ' Ajoutez les consignes à lire par l’équipe.' : '')}</div>`; return; }
+    if (!list.length) { $('#kbody').innerHTML = all.length ? '<div class="empty">Aucun article ne correspond.</div>' : emptyBig('kb'); return; }
     $('#kbody').innerHTML = `<div class="inc-cards">${list.map(a => `<a class="card link kb-card" href="#/kb/${a.id}"><span class="grow"><b>${esc(a.name || 'Sans titre')}</b><small class="muted">${esc(a.category || '')}${a.status !== 'published' ? ' · Brouillon' : ''}</small></span>${kbToRead(a) ? '<span class="kb-new">À lire</span>' : ''}${ic('chevron', 18)}</a>`).join('') || '<div class="empty">Aucun article.</div>'}</div>
       ${list.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Nom</th><th>Workflow</th><th>Catégorie</th><th>Projets</th><th>Créé le</th><th>À lire et confirmer</th>${admin ? '<th>Lu par</th>' : ''}</tr></thead><tbody>
         ${list.map(a => `<tr data-href="#/kb/${a.id}"><td><a href="#/kb/${a.id}">${esc(a.name || 'Sans titre')}</a></td><td>${(KB_ST[a.status] || KB_ST.draft).fr}</td><td>${esc(a.category || '')}</td><td>${a.restrict ? (a.projects || []).length + ' projet(s)' : 'Tous'}</td><td>${a.createdAt ? dtFR(a.createdAt) : ''}</td><td>${a.ack ? (kbToRead(a) ? '<span class="kb-new">À lire</span>' : 'Oui') : '—'}</td>${admin ? `<td class="num">${a.ack ? (a.acks || []).length : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : ''}`;
@@ -6212,7 +6228,7 @@ async function vAudits(q) {
       return `<div class="section-head"><span>${label}</span><span class="muted small">${g.length}${k.length === 7 ? avgTxt : ''}</span></div>${inspList(g, subs)}`;
     }).join('');
     const stale = !auditF.st ? base.filter(staleDraft) : [];
-    $('#alist').innerHTML = (html || `<div class="empty">${search ? 'Aucun audit ne correspond' : 'Aucun audit'}</div>`) +
+    $('#alist').innerHTML = (html || (insps.length ? `<div class="empty">${search ? 'Aucun audit ne correspond' : 'Aucun audit pour ce filtre.'}</div>` : emptyBig('audit'))) +
       (stale.length ? `<button type="button" class="card month-fold drafts-fold" data-st-go="draft"><span class="grow"><b>${stale.length} brouillon${stale.length > 1 ? 's' : ''} oublié${stale.length > 1 ? 's' : ''}</b><small>Commencés mais rien de noté depuis plus de 2 jours</small></span>${ic('chevron')}</button>` : '') +
       (auditF.st === 'draft' && base.some(staleDraft) ? `<button class="btn block danger" id="a-purge" style="margin-top:12px">${ic('trash')} Supprimer les brouillons de plus de 2 jours</button>` : '');
   };
@@ -6249,7 +6265,7 @@ async function vAudits(q) {
 
 async function vSubs() {
   await loadStaff();
-  setTop({ title: 'Sous-traitants', actions: cloud.isAdmin() ? [{ icon: 'plus', aria: 'Ajouter', onClick: newSub }] : [] });
+  setTop({ title: 'Sous-traitants', sub: PROJECT?.name || '' });
   const [{ subList: subs }, insps, acts] = await Promise.all([maps(), pAll('inspections'), pAll('actions')]);
   const rows = subs.filter(s => showArchived || !s.archived).map(s => {
     const mine = insps.filter(i => hasSub(i, s.id)).map(i => ({ i, pct: overallScore(i.scores, i.bonus, i.penalty).pct })).filter(x => x.pct !== null).sort((a, b) => b.i.date.localeCompare(a.i.date));
@@ -6257,10 +6273,15 @@ async function vSubs() {
     return { s, n: mine.length, last, trend: prev ? Math.round((mine[0].pct - prev.pct) * 100) : null, pct: mine[0]?.pct ?? null, open: acts.filter(a => a.subId === s.id && a.status !== 'Closed').length, late: acts.filter(a => a.subId === s.id && isLate(a)).length };
   }).sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1) || a.s.name.localeCompare(b.s.name));
   let rank = 0;
+  // v5.6 : trois chiffres en tête, même bouton « Ajouter » que les autres écrans, outils rangés en bas
+  const live = rows.filter(r => !r.s.archived), scored = live.filter(r => r.pct !== null);
+  const avg = scored.length ? Math.round(scored.reduce((a, r) => a + r.pct, 0) / scored.length * 100) : null;
+  const weak = scored.filter(r => ['Weak', 'Unacceptable'].includes(rating(r.pct).name)).length;
   view.innerHTML = `
-    ${cloud.isAdmin() ? '' : `<button class="btn primary big mod-new" id="nc-new">${ic('plus')} Ajouter une entreprise</button>`}
+    <button class="btn primary big mod-new" id="nc-new">${ic('plus')} Ajouter une entreprise</button>
     ${auditTabs('sub')}
-    <div class="section-head"><span>Classement — dernier audit</span></div>
+    ${live.length ? `<div class="glance ev-glance sub-glance"><a><b>${live.length}</b><span>Entreprise${live.length > 1 ? 's' : ''}</span></a><a><b>${avg === null ? '—' : avg + ' %'}</b><span>Score moyen</span></a><a class="${weak ? 'late' : ''}"><b>${weak}</b><span>Score faible</span></a></div>` : ''}
+    ${rows.length ? '<div class="section-head"><span>Classement — dernier audit</span></div>' : ''}
     ${rows.map(({ s, pct, open, late, n, last, trend }) => `<a class="card link row sub-row" href="#/sub/${s.id}" style="--c:${esc(s.color)};${s.archived ? 'opacity:.5' : ''}">
         <span class="rank">${pct === null ? '–' : ++rank}</span>
         <div class="grow"><b>${esc(s.name || 'Sans nom')}</b>
@@ -6269,12 +6290,12 @@ async function vSubs() {
           ${open ? `<div class="small ${late ? 'late' : 'muted'}">${open} action${open > 1 ? 's' : ''} ouverte${open > 1 ? 's' : ''}${late ? ` · ${late} en retard` : ''}</div>` : ''}
           ${subDocAlerts(s).length ? `<div class="small late">${ic('alert', 14)} ${subDocAlerts(s).map(d => `${esc(d.type.split(' (')[0])} : ${docState(d).fr.toLowerCase()}`).join(' · ')}</div>` : ''}
           ${staffAlerts(s).length ? `<div class="small late">${ic('users', 14)} ${staffAlerts(s).length} certificat${staffAlerts(s).length > 1 ? 's' : ''} du personnel à renouveler</div>` : ''}</div>
-        ${pct === null ? '' : badge(pct)}</a>`).join('') || '<div class="empty">Aucune entreprise</div>'}
-    <div class="row" style="justify-content:space-between;margin:14px 4px">
-      <label class="row small" style="gap:8px"><input type="checkbox" id="arch" ${showArchived ? 'checked' : ''} style="width:22px;height:22px"> Archivés</label>
-      ${cloud.isAdmin() ? '<button class="link-btn" id="bulk">Import rapide</button>' : ''}</div>`;
-  $('#arch').onchange = e => { showArchived = e.target.checked; render(); };
-  $('#nc-new')?.addEventListener('click', () => addCompanySheet(() => render()));
+        ${pct === null ? '' : badge(pct)}</a>`).join('') || (subs.length ? '<div class="empty">Aucune entreprise active.</div>' : emptyBig('sub'))}
+    <div class="sub-tools">
+      ${subs.some(s => s.archived) || showArchived ? `<label class="sub-arch"><input type="checkbox" id="arch" ${showArchived ? 'checked' : ''}> Afficher les entreprises archivées</label>` : '<span></span>'}
+      ${cloud.isAdmin() ? `<button type="button" class="btn" id="bulk">${ic('upload', 18)} Import rapide</button>` : ''}</div>`;
+  $('#arch') && ($('#arch').onchange = e => { showArchived = e.target.checked; render(); });
+  $('#nc-new')?.addEventListener('click', () => cloud.isAdmin() ? newSub() : addCompanySheet(() => render()));
   $('#bulk') && ($('#bulk').onclick = () => openSheet(`<h3>Import rapide</h3>
     <p class="muted small">Un nom d’entreprise par ligne (copier-coller depuis Excel possible).</p>
     <textarea class="in" id="bulk-t" style="min-height:180px" placeholder="Entreprise A&#10;Entreprise B"></textarea>
@@ -7174,21 +7195,33 @@ function settingsLayout() {
   const wrap = document.createElement('div'); wrap.className = 'set-wrap';
   const rail = document.createElement('nav'); rail.className = 'set-rail'; rail.setAttribute('aria-label', 'Rubriques des réglages');
   const body = document.createElement('div'); body.className = 'set-body';
-  body.innerHTML = `<div class="set-me"><span class="sm-av">${nm ? esc(initialsOf(nm)) : ic('me', 26)}</span>
+  const me = document.createElement('div'); me.className = 'set-me card';
+  me.innerHTML = `<span class="sm-av">${nm ? esc(initialsOf(nm)) : ic('me', 26)}</span>
       <span class="sm-t"><b>${esc(nm || 'Mon compte')}</b><small>${esc([role, mail && mail !== nm ? mail : ''].filter(Boolean).join(' · '))}</small></span>
-      <span class="sm-tags">${PROJECT ? `<span class="sm-tag">${esc(PROJECT.name)}</span>` : ''}<span class="sm-tag soft">Version ${APP_VERSION}</span></span></div>`;
-  before.forEach(el => body.append(el));
+      <span class="sm-tags">${PROJECT ? `<span class="sm-tag">${esc(PROJECT.name)}</span>` : ''}<span class="sm-tag soft">Version ${APP_VERSION}</span></span>`;
+  // v5.6 : une seule carte de profil (l'ancienne carte du compte faisait doublon) ; le bouton de synchronisation y est repris
+  before.forEach(el => { if (el.classList.contains('member')) { const sp = el.querySelector('#sync-now'); if (sp) me.querySelector('.sm-tags').append(sp); el.remove(); } else body.append(el); });
+  const colA = document.createElement('div'), colB = document.createElement('div'); colA.className = colB.className = 'set-col';
+  const cols = document.createElement('div'); cols.className = 'set-cols'; cols.append(colA, colB); body.append(cols);
+  const boxes = [];
   for (const sec of secs) {
     const o = ORDER.find(x => x[0] === sec.title), k = o?.[1] || 'x' + rank(sec.title);
     const box = document.createElement('section'); box.className = 'set-sec' + (k === 'danger' ? ' is-danger' : ''); box.id = 'set-' + k;
-    sec.els.forEach(el => box.append(el)); body.append(box);
+    sec.els.forEach(el => box.append(el)); colA.append(box); boxes.push(box);
     const b = document.createElement('button'); b.type = 'button'; b.dataset.go = 'set-' + k; b.innerHTML = `${ic(o?.[2] || 'gear', 18)}<span>${esc(sec.title)}</span>`; rail.append(b);
   }
   after.forEach(el => body.append(el));
-  wrap.append(rail, body); view.append(wrap); view.classList.add('v-settings');
-  rail.firstElementChild?.classList.add('on');
-  rail.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; rail.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
-    document.getElementById(b.dataset.go)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); });
+  wrap.append(rail, body); view.append(me, wrap); view.classList.add('v-settings');
+  // grand écran : les rubriques se répartissent sur deux colonnes de hauteur proche, dans l'ordre du menu (colonne 1 puis colonne 2)
+  if (matchMedia('(min-width: 1500px)').matches && boxes.length > 3) {
+    const h = boxes.map(b => b.offsetHeight), tot = h.reduce((a, b) => a + b, 0); let acc = 0, k = 0, best = Infinity;
+    h.forEach((x, i) => { acc += x; const d = Math.abs(tot - 2 * acc); if (d < best && i < h.length - 1) { best = d; k = i + 1; } });
+    boxes.slice(k).forEach(b => colB.append(b));
+  }
+  rail.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return;
+    const sec = document.getElementById(b.dataset.go); if (!sec) return;
+    sec.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+    sec.classList.remove('flash'); void sec.offsetWidth; sec.classList.add('flash'); });
 }
 async function vSettings() {
   setTimeout(pushCard, 200);
@@ -8526,13 +8559,12 @@ async function startApp() {
   // v4.42 : action principale toujours à portée de pouce sur téléphone (reprend le bouton « Nouvelle … » de la liste quand il sort de l'écran)
   (() => {
     const fab = document.createElement('button'); fab.id = 'thumb-new'; fab.type = 'button'; fab.tabIndex = -1; fab.setAttribute('aria-label', 'Nouvel élément'); fab.setAttribute('aria-hidden', 'true'); document.body.append(fab);
-    let io, src;
+    let src;
     const setup = () => {
-      io?.disconnect(); fab.classList.remove('on'); src = document.querySelector('#view .mod-new');
+      fab.classList.remove('on'); fab.tabIndex = -1; fab.setAttribute('aria-hidden', 'true'); src = document.querySelector('#view .mod-new');
       if (!src || matchMedia('(min-width: 1024px)').matches) return;
       fab.innerHTML = src.innerHTML; fab.setAttribute('aria-label', src.textContent.trim());
-      io = new IntersectionObserver(([e]) => { const on = !e.isIntersecting && e.boundingClientRect.top < 0; fab.classList.toggle('on', on); fab.tabIndex = on ? 0 : -1; fab.setAttribute('aria-hidden', on ? 'false' : 'true'); });
-      io.observe(src);
+      fab.classList.add('on'); fab.tabIndex = 0; fab.setAttribute('aria-hidden', 'false');
     };
     fab.onclick = () => src?.click();
     let t; new MutationObserver(() => { if (src && src.isConnected) return; clearTimeout(t); t = setTimeout(setup, 50); }).observe(document.body, { childList: true, subtree: true });
