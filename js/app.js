@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.20.0';
+export const APP_VERSION = '5.20.1';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1774,7 +1774,7 @@ function actionCard(a, subs) {
     <div class="row">${subChip(subs[a.subId])}<span class="prio-txt p-${a.priority}">${prioIc(a.priority)}<span>${PRIO_FR[a.priority] || a.priority}</span></span><span class="grow"></span>${dueChip(a)}</div>
     <div class="act-title">${esc(a.observation || a.corrective || 'Observation à compléter')}</div>
     ${a.refusal && a.status !== 'Closed' && a.status !== 'To verify' ? `<div class="act-refused">${ic('alert', 14)} Refusée : ${esc(a.refusal.note || '')}</div>` : ''}
-    <div class="muted small act-meta"><span class="ellip">${esc([a.zone ? 'Zone ' + String(a.zone).replace(/^zone\s+/i, '') : '', actionRef(a) || (a.obsId ? 'Depuis une observation' : a.incidentId ? 'Incident ' + (a.incidentRef || '') : '')].filter(Boolean).join(' · '))}${a.status === 'In progress' ? ' · <b>En cours</b>' : ''}</span>${who}</div></a>`;
+    <div class="muted small act-meta"><span class="ellip">${esc([a.zone ? 'Zone ' + String(a.zone).replace(/^zone\s+/i, '') : '', actionRef(a) || (a.obsId ? 'Depuis une observation' : a.incidentId ? 'Incident ' + (a.incidentRef || '') : '')].filter(Boolean).join(' · '))}${a.status === 'In progress' ? `${a.zone || actionRef(a) || a.obsId || a.incidentId ? ' · ' : ''}<b>En cours</b>` : ''}</span>${who}</div></a>`;
 }
 
 // ---------- formulaire inspection (création + modification) ----------
