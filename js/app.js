@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.20.1';
+export const APP_VERSION = '5.21.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1008,6 +1008,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.21', 'Décembre 2026', ['Plan : la photo est légèrement adoucie pour que les pastilles ressortent.', 'Équipement : « Demandes » rejoint les onglets, au lieu d’un bouton isolé.', 'Incident grave : carte cerclée de rouge, comme les actions en retard.', 'Fiche d’incident : « Annuler » devient discret, « Valider » reste le seul bouton principal.']],
   ['5.20', 'Décembre 2026', ['Tableau des actions sur PC : les colonnes vides ne s’affichent plus.', 'Accueil : toutes les tuiles ont la même hauteur.', 'Plan sur téléphone : un fondu au bord montre que les filtres défilent.']],
   ['5.19', 'Décembre 2026', ['Nouveau style : cartes plus nettes posées sur le fond, et le bandeau bleu marine qui passe sous une feuille arrondie sur téléphone.', 'Retard beaucoup plus visible (pastille rouge pleine avec horloge, carte cerclée) ; la priorité se lit par un chevron et un mot, pas seulement par la couleur.', 'Un seul style d’onglets dans toute l’app ; un seul bouton principal sur la fiche action.', 'Accueil sur PC : les chiffres du jour et les éléments à traiter d’abord, les raccourcis de création ensuite, plus discrets.', 'Plan sur PC : chaque ligne de la liste commence par ce qui a été constaté.', 'Nettoyage : plus de « — » ni de « Action libre » sur les cartes.']],
   ['5.18', 'Décembre 2026', ['Accueil sur téléphone pour les comptes de terrain (ouvrier, chef d’équipe, visiteur, sous-traitant) : les 4 gestes qu’ils utilisent le plus en grand, le reste derrière « Tous les modules ». Le HSE, les admins et les spécialistes gardent la grille complète.', 'Observation en trois gestes : 1 photo, 2 type, 3 lieu ; la description et l’entreprise deviennent facultatives. Le bouton final devient « Envoyer ».', 'Bandeau de levage : « Zone » n’est plus écrit deux fois.']],
@@ -3377,7 +3378,7 @@ async function vIncident(id) {
 function incButtons(i, admin) {
   if (i.stage === 'draft') return '';
   if (i.stage === 'validate') return admin
-    ? `<div class="flow-2"><button class="btn danger" data-igo="cancel">${ic('x', 18)} Annuler</button><button class="btn primary" data-igo="validate">${ic('check', 18)} Valider</button></div>`
+    ? `<div class="flow-2"><button class="btn ghost flow-cancel" data-igo="cancel">${ic('x', 18)} Annuler</button><button class="btn primary" data-igo="validate">${ic('check', 18)} Valider</button></div>`
     : `<p class="flow-wait">${ic('clock', 18)}<span>En attente de validation par <b>l’administrateur HSE</b></span></p>`;
   if (i.stage === 'investigation') return canInvestigate(i)
     ? `<div class="flow-2 one"><button class="btn primary" data-igo="finish">${ic('check', 18)} Enquête terminée</button></div><p class="muted small flow-hint">L’administrateur HSE clôturera l’incident ou le renverra avec un commentaire.</p>`
@@ -5319,8 +5320,8 @@ async function vEquipList() {
   };
   view.innerHTML = `<div class="eq-top">${mgr ? `<button class="btn primary big mod-new eq-cta" id="q-new">${ic('plus')}<span><span class="lbl-l">Enregistrer un équipement</span><span class="lbl-s">Nouvel équipement</span><small>Nouveau matériel arrivé sur le chantier · il passe par les 3 feux verts</small></span></button>`
       : '<p class="eq-intro">Choisissez dans la liste le matériel « Utilisable · Au magasin » et touchez « Demander ». Si vous ne trouvez pas, faites une demande en bas de la liste.</p>'}
-    <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>${mgr ? '<span class="lbl-l">Demandes reçues des conducteurs</span><span class="lbl-s">Demandes</span>' : 'Mes demandes'}</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div></div>
-    <div class="inc-tabs eq-tabs">${[['list', 'Équipements'], ['people', 'Par conducteur'], ...(bulkL.length ? [['stock', 'Stock']] : [])].map(([k, l]) => `<button type="button" class="${eqF.view === k ? 'on' : ''}" data-qv="${k}">${l}${k === 'people' && all.some(eqLate) ? ' <span class="eq-n">' + all.filter(eqLate).length + '</span>' : k === 'stock' && bulkL.some(stLow) ? ' <span class="eq-n">' + bulkL.filter(stLow).length + '</span>' : ''}</button>`).join('')}</div>
+</div>
+    <div class="inc-tabs eq-tabs">${[['list', 'Équipements'], ['people', 'Par conducteur'], ...(bulkL.length ? [['stock', 'Stock']] : [])].map(([k, l]) => `<button type="button" class="${eqF.view === k ? 'on' : ''}" data-qv="${k}">${l}${k === 'people' && all.some(eqLate) ? ' <span class="eq-n">' + all.filter(eqLate).length + '</span>' : k === 'stock' && bulkL.some(stLow) ? ' <span class="eq-n">' + bulkL.filter(stLow).length + '</span>' : ''}</button>`).join('')}<a class="eq-reqtab" href="#/eqreqs">${mgr ? 'Demandes' : 'Mes demandes'}${nReq ? ` <span class="eq-n">${nReq}</span>` : ''}</a></div>
     ${eqF.view === 'list' ? `<div class="eq-lh"><div class="eq-fbar${eqF.fOpen ? ' open' : ''}">${ltBar('equip', { tog: false })}<button type="button" class="btn eq-ftog" id="q-ftog" aria-expanded="${!!eqF.fOpen}">${ic('filter', 18)}<span>Filtres</span><span class="eq-n" id="q-fn" hidden></span></button>` : ''}
     ${eqF.view === 'list' ? `<div class="glance ev-glance eq-kpi"><a data-qst="store"><b>${all.filter(e => e.stock === 'store' && eqUsable(e)).length}</b><span>Disponible</span></a><a data-qst="assigned"><b>${all.filter(e => e.stock === 'out').length}</b><span>Attribué</span></a><a data-qst="todo" class="${n('overdue') + n('out') ? 'is-late' : ''}"><b>${n('gates') + n('overdue') + n('due') + n('out') + n('repair')}</b><span>À régler</span></a></div>
     <div class="btns eq-sels"><select class="in" id="q-fcat"><option value="">Tous les types</option>${Object.entries(EQ_CATS).filter(([k]) => !EQ_HIDE_CAT.includes(k) || all.some(e => e.cat === k)).map(([k, c]) => `<option value="${k}" ${eqF.cat === k ? 'selected' : ''}>${esc(c.fr || c.l)}</option>`).join('')}</select>
