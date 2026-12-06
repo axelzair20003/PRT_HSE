@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.13.0';
+export const APP_VERSION = '5.14.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -986,6 +986,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.14', 'Décembre 2026', ['Admin de chantier : un créateur peut nommer un admin limité à certains chantiers. Il y gère l’équipe, les accès, les absences, les réglages et les validations, sans voir les autres chantiers.', 'Alerte quand un chantier n’a pas d’admin, ou quand son admin est absent.']],
   ['5.13', 'Décembre 2026', ['Absences : notez qui est absent et qui le remplace ; ses approbations et actions en attente peuvent lui être transférées en un geste.', 'Départ d’une personne : avant de bloquer son compte, l’application liste ce qu’elle avait en cours et propose de le confier à quelqu’un.', 'Une même personne peut avoir une fonction différente selon le chantier.', 'Astreinte de la semaine : nom et téléphone affichés dans l’écran Aide.', 'Historique des réglages du chantier avec retour en arrière, dossier complet du chantier en Excel, clôture guidée avec durée de conservation des données.', 'Personnel des entreprises : chantiers où chacun travaille et date de l’accueil sécurité.', 'Alerte s’il n’y a qu’un seul créateur.']],
   ['5.12', 'Décembre 2026', ['Sur ordinateur, le menu de gauche se replie en icônes et s’ouvre au survol : plus de place pour le contenu. Le bouton en haut du menu le garde ouvert']],
   ['5.11', 'Décembre 2026', ['Plus rien ne dépasse sous la barre du bas', 'Mode sombre : accueil plus net, priorités aux mêmes couleurs qu’en clair']],
@@ -6664,7 +6665,9 @@ async function importPlanFile(f, projectId) {
 /** v4.92 : validité d'une RAMS, réglable par projet (90 jours par défaut) */
 const ramsDays = () => Math.min(365, Math.max(7, +PROJECT?.ramsDays || 90));
 /** Personnes rattachées à un projet (les admins et les comptes « tous les projets » y sont d'office) */
-const projPeople = p => Object.entries(DIR).map(([id, x]) => ({ id, ...x })).filter(x => x.role === 'admin' || !Array.isArray(x.projects) || !x.projects.length || x.projects.includes(p.id)).sort((a, b) => natural(a.name || '', b.name || ''));
+const projPeople = p => Object.entries(DIR).map(([id, x]) => ({ id, ...x })).filter(x => !Array.isArray(x.projects) || !x.projects.length || x.projects.includes(p.id)).sort((a, b) => natural(a.name || '', b.name || ''));
+/** v5.14 : admins dédiés au chantier (hors créateurs et admins généraux), présents aujourd'hui ou non */
+const siteAdmins = p => Object.entries(DIR).filter(([, x]) => x && x.role === 'admin' && Array.isArray(x.projects) && x.projects.includes(p.id)).map(([id, x]) => ({ id, ...x }));
 /** Feux verts d'un projet : ce qu'il faut régler avant de l'ouvrir à l'équipe */
 function projLamps(p, plans) {
   const mine = plans.filter(x => pid(x) === p.id), ppl = teamOn() ? projPeople(p) : [];
@@ -6678,6 +6681,8 @@ function projLamps(p, plans) {
   if (teamOn()) {
     const on = k => !(p.modulesOff || []).includes(k), kinds = [on('permit') && 'permit', on('rams') && 'rams', on('lifts') && 'lift'].filter(Boolean);
     const missing = kinds.flatMap(kind => flowIds(kind, p).filter(id => !flowHolders(p, id, ppl).length).map(id => flowStep(id, p).l));
+    const sa = siteAdmins(p), here = sa.filter(x => !x.away);
+    L.push(['admin', 'Admin', here.length > 0, !sa.length ? 'Personne pour tout gérer sur place en l’absence des créateurs' : here.length ? `${here.map(x => x.name).join(', ')}` : 'Admin absent : nommez un autre admin', 'sec-team']);
     L.push(['flow', 'Validations', !missing.length, missing.length ? `À désigner : ${[...new Set(missing)].slice(0, 3).join(', ')}` : 'Chaque étape a une personne', 'sec-flow']);
   }
   return L.map(([k, l, ok, hint, sec]) => ({ k, l, ok, hint, sec }));
@@ -6773,6 +6778,8 @@ async function vStudio() {
   if (own && nFb) att.push(['bulb', `${nFb} retour${nFb > 1 ? 's' : ''} de l’équipe à lire`, 'Idées et problèmes signalés', 'href="#/feedback"']);
   // v5.13 : absences en cours avec du travail en attente, données d'un chantier clôturé à supprimer
   await loadAbs();
+  if (teamOn() && own) for (const p of live) { const sa = siteAdmins(p); if (!sa.length) att.push(['users', `${p.name} : aucun admin de chantier`, 'Nommez quelqu’un qui gère tout sur place quand vous n’êtes pas là', 'href="#/team"']);
+    else if (sa.every(x => x.away)) att.push(['clock', `${p.name} : admin absent`, `${sa.map(x => x.name).join(', ')} absent${sa.length > 1 ? 's' : ''} : aucun autre admin sur ce chantier`, 'href="#/team"']); }
   for (const a of ABS.filter(a => a.from <= todayISO() && todayISO() <= a.to)) {
     const n = (await pendingOf(a.uid)).length; if (!n) continue;
     att.push(['clock', `${personFull(a.uid)} absent : ${n} élément${n > 1 ? 's' : ''} en attente`, a.sub ? `À transférer à ${personFull(a.sub)}` : 'Aucun remplaçant désigné', `href="#/member/${esc(a.uid)}"`]);
@@ -7368,8 +7375,10 @@ const PW_RULE = '10 caractères minimum, avec majuscule, minuscule et chiffre.';
 const strongPw = p => p.length >= 10 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p);
 /** v5.5 : met en forme les Réglages — carte profil, rubriques dans un ordre logique, sommaire à gauche sur PC */
 function settingsLayout() {
-  const ORDER = [['Mon compte', 'compte', 'me'], ['Préférences', 'pref', 'gear'], ['Notifications', 'notif', 'megaphone'], ['Apparence de l’app', 'look', 'edit'], ['Administration', 'admin', 'shield'],
-    ['Audits PRT', 'prt', 'clipboard'], ['Données et sauvegarde', 'data', 'download'], ['Aide', 'help', 'lifebuoy'], ['Informations légales', 'legal', 'book'], ['Zone sensible', 'danger', 'trash']];
+  // v5.14 : trois groupes fixes. Pour moi (colonne 1), Pour le chantier (colonne 2, admins), puis légal et zone sensible en bas
+  const ORDER = [['Mon compte', 'compte', 'me', 'A'], ['Préférences', 'pref', 'gear', 'A'], ['Notifications', 'notif', 'megaphone', 'A'],
+    ['Administration', 'admin', 'shield', 'B'], ['Apparence de l’app', 'look', 'edit', 'B'], ['Audits PRT', 'prt', 'clipboard', 'B'], ['Données et sauvegarde', 'data', 'download', 'B'], ['Aide', 'help', 'lifebuoy', 'A'],
+    ['Informations légales', 'legal', 'book', 'C'], ['Zone sensible', 'danger', 'trash', 'C']];
   const kids = [...view.children], secs = []; let cur = null; const before = [], after = [];
   for (const el of kids) {
     if (el.classList.contains('section-head')) { cur = { title: el.querySelector('span')?.textContent.trim() || '', els: [el] }; secs.push(cur); }
@@ -7390,27 +7399,35 @@ function settingsLayout() {
       <span class="sm-tags">${PROJECT ? `<span class="sm-tag">${esc(PROJECT.name)}</span>` : ''}<span class="sm-tag soft">Version ${APP_VERSION}</span></span>`;
   // v5.6 : une seule carte de profil (l'ancienne carte du compte faisait doublon) ; le bouton de synchronisation y est repris
   before.forEach(el => { if (el.classList.contains('member')) { const sp = el.querySelector('#sync-now'); if (sp) me.querySelector('.sm-tags').append(sp); el.remove(); } else body.append(el); });
-  const colA = document.createElement('div'), colB = document.createElement('div'); colA.className = colB.className = 'set-col';
-  const cols = document.createElement('div'); cols.className = 'set-cols'; cols.append(colA, colB); body.append(cols);
-  const boxes = [];
+  // v5.14 : sur PC, une rubrique à la fois (comme les réglages d'un logiciel pro) ; sur téléphone, tout se lit en défilant
+  const PAGES = [['compte', 'Mon compte', ['compte'], 'Mot de passe, double authentification et session.', 'me', 'Personnel'],
+    ['pref', 'Préférences', ['pref', 'notif'], 'Langue, affichage, taille du texte et notifications de cet appareil.', 'gear', 'Personnel'],
+    ['admin', 'Administration', ['admin'], 'Chantiers, entreprises, équipe et accès.', 'shield', 'Chantier'],
+    ['look', 'Apparence', ['look'], 'Nom et logo de l’app, visibles par toute l’équipe.', 'edit', 'Chantier'],
+    ['prt', 'Audits PRT', ['prt'], 'Barème de notation et export des audits.', 'clipboard', 'Chantier'],
+    ['data', 'Données', ['data', 'danger'], 'Sauvegardes et effacement des données.', 'download', 'Chantier'],
+    ['help', 'Aide et informations', ['help', 'legal'], 'Guide de démarrage, confidentialité et mentions légales.', 'lifebuoy', 'Autres']];
+  const list = document.createElement('div'); list.className = 'set-secs';
+  const pageOf = {}, boxes = {};
   for (const sec of secs) {
     const o = ORDER.find(x => x[0] === sec.title), k = o?.[1] || 'x' + rank(sec.title);
     const box = document.createElement('section'); box.className = 'set-sec' + (k === 'danger' ? ' is-danger' : ''); box.id = 'set-' + k;
-    sec.els.forEach(el => box.append(el)); colA.append(box); boxes.push(box);
-    const b = document.createElement('button'); b.type = 'button'; b.dataset.go = 'set-' + k; b.innerHTML = `${ic(o?.[2] || 'gear', 18)}<span>${esc(sec.title)}</span>`; rail.append(b);
+    sec.els.forEach(el => box.append(el)); list.append(box); boxes[k] = box;
   }
-  after.forEach(el => body.append(el));
-  wrap.append(rail, body); view.append(me, wrap); view.classList.add('v-settings');
-  // grand écran : les rubriques se répartissent sur deux colonnes de hauteur proche, dans l'ordre du menu (colonne 1 puis colonne 2)
-  if (matchMedia('(min-width: 1500px)').matches && boxes.length > 3) {
-    const h = boxes.map(b => b.offsetHeight), tot = h.reduce((a, b) => a + b, 0); let acc = 0, k = 0, best = Infinity;
-    h.forEach((x, i) => { acc += x; const d = Math.abs(tot - 2 * acc); if (d < best && i < h.length - 1) { best = d; k = i + 1; } });
-    boxes.slice(k).forEach(b => colB.append(b));
+  const pages = PAGES.filter(pg => pg[2].some(k => boxes[k]));
+  // rubriques inconnues : rangées avec l'administration
+  for (const k of Object.keys(boxes)) if (!PAGES.some(pg => pg[2].includes(k))) (pages.find(pg => pg[0] === 'admin') || pages[0])[2].push(k);
+  pages.forEach(pg => pg[2].forEach(k => { pageOf[k] = pg[0]; }));
+  body.append(list); after.forEach(el => body.append(el));
+  let lastG = '';
+  for (const pg of pages) {
+    if (pg[5] !== lastG) { const h = document.createElement('span'); h.className = 'set-rail-g'; h.textContent = pg[5]; rail.append(h); lastG = pg[5]; }
+    const b = document.createElement('button'); b.type = 'button'; b.dataset.page = pg[0]; if (pg[0] === 'data' && boxes.danger) b.classList.add('has-danger');
+    b.innerHTML = `${ic(pg[4], 18)}<span>${esc(pg[1])}</span>`; rail.append(b);
   }
-  rail.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return;
-    const sec = document.getElementById(b.dataset.go); if (!sec) return;
-    sec.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
-    sec.classList.remove('flash'); void sec.offsetWidth; sec.classList.add('flash'); });
+  wrap.append(body); view.append(me, wrap); view.classList.add('v-settings');
+  // v5.14 : une seule colonne lisible, titres de rubrique clairs, sans sommaire (inspiré des réglages simples et pros)
+  view.classList.add('set-linear');
 }
 async function vSettings() {
   setTimeout(pushCard, 200);
@@ -7690,31 +7707,47 @@ function bindAccessMatrix(state, onChange) {
     setTimeout(() => el.querySelector('#tpl-n').focus(), 60);
   });
 }
+/** v5.14 : un admin de chantier ne gère que les comptes dont tous les chantiers sont les siens */
+function canManage(p) {
+  if (cloud.isOwner()) return true; if (!p) return false;
+  const sc = cloud.myScope(); if (p.role === 'admin' || p.owner) return false; if (!sc) return true;
+  return Array.isArray(p.projects) && p.projects.length > 0 && p.projects.every(x => sc.includes(x));
+}
 function accessForm(state, projects) {
   return `
     <label class="f">Rôle</label>
     <div class="seg type-seg" id="a-role">
       <button type="button" data-role="inspector" class="${state.role !== 'admin' ? 'on' : ''}">Utilisateur<small>droits selon sa fonction</small></button>
-      ${cloud.isOwner() ? `<button type="button" data-role="admin" class="${state.role === 'admin' ? 'on' : ''}">Admin de chantier<small>voit tout, gère l’équipe</small></button>` : ''}</div>
+      ${cloud.isOwner() ? `<button type="button" data-role="admin" class="${state.role === 'admin' ? 'on' : ''}">Admin de chantier<small>gère tout sur ses chantiers</small></button>` : ''}</div>
     <div id="a-hse" ${state.role === 'admin' ? 'hidden' : ''}>
       ${accessMatrix(state)}
-      <label class="f">Projets autorisés</label>
+    </div>
+    ${(() => { const sc = cloud.myScope(); if (sc && !(state.projects || []).length) state.projects = PROJECT && sc.includes(PROJECT.id) ? [PROJECT.id] : [sc[0]];
+      const adm = state.role === 'admin';
+      return `<label class="f" id="a-scope-l">${adm ? 'Chantiers qu’il gère' : 'Projets autorisés'}</label>
       <div class="perm-list">
-        <label class="perm-row"><span class="grow"><b>Tous les projets</b><small>y compris les futurs projets</small></span>
-          <input type="checkbox" class="switch" id="a-all" ${!state.projects || !state.projects.length ? 'checked' : ''}></label>
-        <div id="a-projs" class="chips-wrap" ${!state.projects || !state.projects.length ? 'hidden' : ''}>${projects.filter(p => !p.archived).map(p => `<button type="button" class="pchip ${(state.projects || []).includes(p.id) ? 'on' : ''}" data-proj="${p.id}">${esc(p.name)}</button>`).join('')}</div>
+        ${sc ? '' : `<label class="perm-row"><span class="grow"><b id="a-all-b">${adm ? 'Tous les chantiers' : 'Tous les projets'}</b><small id="a-all-s">${adm ? 'admin général, y compris les futurs chantiers' : 'y compris les futurs projets'}</small></span>
+          <input type="checkbox" class="switch" id="a-all" ${!state.projects || !state.projects.length ? 'checked' : ''}></label>`}
+        <div id="a-projs" class="chips-wrap" ${!sc && (!state.projects || !state.projects.length) ? 'hidden' : ''}>${projects.filter(p => !p.archived && (!sc || sc.includes(p.id))).map(p => `<button type="button" class="pchip ${(state.projects || []).includes(p.id) ? 'on' : ''}" data-proj="${p.id}">${esc(p.name)}</button>`).join('')}</div>
       </div>
+      <p class="muted small" id="a-scope-h" style="margin:6px 2px 0" ${adm ? '' : 'hidden'}>Il gère l’équipe, les accès, les absences, les réglages et les validations de ces chantiers, sans voir les autres. Seuls les créateurs nomment les admins.</p>`; })()}
+    <div id="a-hse2" ${state.role === 'admin' ? 'hidden' : ''}>
       ${state._subs?.length ? `<label class="f">Limité à une entreprise</label>
       <select class="in" id="a-sub"><option value="">Non : voit selon sa fonction</option>${state._subs.map(x => `<option value="${esc(x.id)}" ${state.perms.ownSub === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
       <p class="muted small" style="margin:6px 2px 0">Pour un compte de sous-traitant : il ne voit que les fiches de son entreprise et celles qui le concernent.</p>` : ''}
     </div>`;
 }
 function bindAccessForm(state, onChange) {
-  $('#a-role').onclick = e => { const b = e.target.closest('[data-role]'); if (!b) return; state.role = b.dataset.role; $('#a-role').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); $('#a-hse').hidden = state.role === 'admin'; onChange(); };
+  $('#a-role').onclick = e => { const b = e.target.closest('[data-role]'); if (!b) return; state.role = b.dataset.role; $('#a-role').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    const adm = state.role === 'admin'; $('#a-hse').hidden = adm; if ($('#a-hse2')) $('#a-hse2').hidden = adm; $('#a-scope-h').hidden = !adm;
+    $('#a-scope-l').textContent = adm ? 'Chantiers qu’il gère' : 'Projets autorisés';
+    if ($('#a-all-b')) { $('#a-all-b').textContent = adm ? 'Tous les chantiers' : 'Tous les projets'; $('#a-all-s').textContent = adm ? 'admin général, y compris les futurs chantiers' : 'y compris les futurs projets'; }
+    onChange(); };
   bindAccessMatrix(state, onChange);
   $('#a-sub')?.addEventListener('change', e => { if (e.target.value) state.perms.ownSub = e.target.value; else delete state.perms.ownSub; onChange(); });
-  $('#a-all').onchange = e => { $('#a-projs').hidden = e.target.checked; if (e.target.checked) state.projects = null; else state.projects = PROJECT ? [PROJECT.id] : []; view.querySelectorAll('[data-proj]').forEach(b => b.classList.toggle('on', (state.projects || []).includes(b.dataset.proj))); onChange(); };
-  $('#a-projs').onclick = e => { const b = e.target.closest('[data-proj]'); if (!b) return; const id = b.dataset.proj; const cur = new Set(state.projects || []); cur.has(id) ? cur.delete(id) : cur.add(id); state.projects = [...cur]; b.classList.toggle('on', cur.has(id)); onChange(); };
+  if ($('#a-all')) $('#a-all').onchange = e => { $('#a-projs').hidden = e.target.checked; if (e.target.checked) state.projects = null; else state.projects = PROJECT ? [PROJECT.id] : []; view.querySelectorAll('[data-proj]').forEach(b => b.classList.toggle('on', (state.projects || []).includes(b.dataset.proj))); onChange(); };
+  $('#a-projs').onclick = e => { const b = e.target.closest('[data-proj]'); if (!b) return; const id = b.dataset.proj; const cur = new Set(state.projects || []); cur.has(id) ? cur.delete(id) : cur.add(id);
+    if (!cur.size && cloud.myScope()) { toast('Au moins un de vos chantiers'); return; } state.projects = [...cur]; b.classList.toggle('on', cur.has(id)); onChange(); };
 }
 
 async function vTeam() {
@@ -7940,13 +7973,13 @@ async function vMember(id) {
     <div class="section-head"><span>Absences et remplacement</span></div>
     <p class="muted small" style="margin:-4px 2px 8px">Pendant une absence, ce qu’on veut confier à ${esc((p.name || p.email).split(' ')[0])} est proposé à son remplaçant. Le motif n’est jamais noté.</p>
     <div class="card" id="m-abs"></div>
-    ${p.id === cloud.uid() ? '<div class="card small">C’est votre compte : vos droits d’administrateur ne peuvent pas être modifiés ici.</div>' : p.role === 'admin' && !cloud.isOwner() ? '<div class="card small">Ce compte est administrateur : seul un créateur de l’app peut le modifier.</div>' : `
+    ${p.id === cloud.uid() ? '<div class="card small">C’est votre compte : vos droits d’administrateur ne peuvent pas être modifiés ici.</div>' : !canManage(p) ? `<div class="card small">${p.role === 'admin' ? 'Ce compte est administrateur : seul un créateur de l’app peut le modifier.' : 'Cette personne travaille aussi sur d’autres chantiers : seul un créateur ou un admin général peut modifier son accès.'}</div>` : `
     <div class="card">${(state._tpl = (await db.getMeta('roleTemplates')) || [], state._subs = (await db.all('subs')).filter(x => !x.deleted && !x.archived && x.name).sort((a, b) => a.name.localeCompare(b.name)), accessForm(state, projects))}</div>
     <p class="muted small" style="text-align:center;margin:8px 0 4px">${ic('check', 14)} Enregistré automatiquement · effet à la prochaine ouverture de l’app</p>
     <div class="section-head"><span>Accès au compte</span></div>
     <div class="menu-list set-list">
-      ${p.role === 'admin' && !cloud.isOwner() || id === cloud.uid() ? '' : `<button type="button" id="m-pw">${ic('lock')}<span class="grow"><b>Mot de passe provisoire</b><small>Si la personne a oublié le sien</small></span>${ic('chevron')}</button>`}
-      ${p.role === 'admin' && !cloud.isOwner() || id === cloud.uid() ? '' : `<button type="button" id="m-mfa">${ic('shield')}<span class="grow"><b>Retirer la double authentification</b><small>Si la personne a perdu ou changé de téléphone</small></span>${ic('chevron')}</button>`}
+      ${!canManage(p) || id === cloud.uid() ? '' : `<button type="button" id="m-pw">${ic('lock')}<span class="grow"><b>Mot de passe provisoire</b><small>Si la personne a oublié le sien</small></span>${ic('chevron')}</button>`}
+      ${!canManage(p) || id === cloud.uid() ? '' : `<button type="button" id="m-mfa">${ic('shield')}<span class="grow"><b>Retirer la double authentification</b><small>Si la personne a perdu ou changé de téléphone</small></span>${ic('chevron')}</button>`}
       <button type="button" id="m-act" class="${p.active ? 'is-danger' : ''}">${ic(p.active ? 'lock' : 'check')}<span class="grow"><b>${p.active ? 'Bloquer l’accès' : 'Réactiver l’accès'}</b><small>${p.active ? 'Déconnectée de tous ses appareils, plus aucune connexion possible. Ses fiches restent.' : 'Compte bloqué : connexion impossible pour le moment.'}</small></span></button>
     </div>
     <div class="section-head"><span>Zone sensible</span></div>
@@ -7993,7 +8026,8 @@ async function vMember(id) {
     try { await cloud.setAccess(id, { role: state.role, perms: state.perms, projects: state.projects }); toast('Accès mis à jour'); } catch (e) { toast(e.message, 4000); }
   }, 600);
   onCleanup(() => save.flush && pendingSaves.has(save) && save.flush());
-  bindAccessForm(state, save);
+  if ($('#a-role')) bindAccessForm(state, save);
+  if (!canManage(p) && id !== cloud.uid()) view.querySelectorAll('#m-act, #m-del').forEach(e => { e.hidden = true; });
   $('#m-pw')?.addEventListener('click', async () => {
     const pw = 'HSE-' + Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
     if (!await confirmBox('Créer un mot de passe provisoire ?', `${esc(p.name || p.email)} ne pourra plus utiliser son ancien mot de passe.`, 'Créer', 'primary')) return;
@@ -8015,7 +8049,7 @@ async function vMember(id) {
     if (!await confirmBox('Supprimer définitivement ce compte ?', 'Le compte, son profil et ses abonnements aux notifications sont supprimés. Ses audits, incidents, permis et actions restent conservés (obligation légale) et vous sont rattachés. Action irréversible.', 'Supprimer')) return;
     try { await cloud.deleteUser(id); toast('Compte supprimé'); location.hash = '#/team'; } catch (e) { toast('Suppression impossible : ' + e.message, 5000); }
   });
-  $('#m-act').onclick = async () => {
+  if ($('#m-act')) $('#m-act').onclick = async () => {
     if (p.active) { // v5.13 : rien ne doit rester bloqué chez une personne qui part
       const pend = await pendingOf(id);
       if (pend.length) {

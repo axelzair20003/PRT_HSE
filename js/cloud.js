@@ -32,6 +32,8 @@ export function setViewAs(v) { VIEW = v || null; try { v ? localStorage.setItem(
 export const isAdmin = () => !viewAs() && realAdmin();
 /** v4.92 : créateur de l'app (au-dessus des admins de chantier). Tant que le serveur n'a pas la colonne, les admins comptent comme créateurs. */
 export const isOwner = () => !viewAs() && realAdmin() && (!enabled || profile?.owner !== false);
+/** v5.14 : admin de chantier = admin (pas créateur) limité à certains chantiers ; null = pas de limite */
+export const myScope = () => (enabled && isAdmin() && !isOwner() && Array.isArray(profile?.projects) && profile.projects.length ? profile.projects : null);
 export const myName = () => profile?.name || profile?.email || '';
 export const myEmail = () => profile?.email || '';
 

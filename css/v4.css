@@ -2654,3 +2654,54 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
 .close-steps { margin: 12px 0 0; padding: 0 0 0 22px; display: grid; gap: 16px; }
 .close-steps li { display: grid; gap: 6px; } .close-steps li::marker { font-weight: 700; color: var(--brand); }
 .tm-warn { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--warn-ink); }
+
+/* ===================== v5.14 : Réglages rangés en trois groupes ===================== */
+.set-rail-sep { display: block; height: 1px; margin: 8px 12px; background: var(--line); }
+.set-rail button span { min-width: 0; white-space: normal; text-align: left; line-height: 1.25; }
+.set-foot { display: grid; gap: 0; }
+@media (min-width: 1500px) {
+  .set-cols.one { grid-template-columns: minmax(0, 1fr); max-width: 680px; }
+  .set-foot { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 28px; align-items: start; margin-top: 8px; padding-top: 20px; border-top: 1px solid var(--line); }
+  #set-legal .menu-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  #set-legal .menu-list > :nth-child(odd) { border-right: 1px solid var(--line); }
+}
+
+/* ===================== v5.14 : Réglages sur PC, une rubrique à la fois ===================== */
+.set-rail-g { display: none; }
+@media (min-width: 1024px) {
+  main#view.v-settings.set-paged { max-width: 1040px; }
+  .set-paged .set-wrap { grid-template-columns: 220px minmax(0, 720px); gap: 40px; }
+  .set-paged .set-rail { padding: 8px; }
+  .set-paged .set-rail-g { display: block; padding: 14px 10px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .set-paged .set-rail-g:first-child { padding-top: 4px; }
+  .set-paged .set-rail button:last-child { color: var(--ink-2, #3D4A5C); } .set-paged .set-rail button:last-child .ic { color: var(--muted); }
+  .set-paged .set-rail button.on, .set-paged .set-rail button.on:last-child { color: var(--brand); } .set-paged .set-rail button.on .ic { color: currentColor; }
+  .set-ph { margin: 2px 0 24px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+  .set-ph h2 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.01em; color: var(--ink); }
+  .set-ph p { margin: 6px 0 0; font-size: 15px; color: var(--muted); }
+  .set-paged .set-sec { margin-bottom: 28px; }
+  .set-paged .set-sec.solo > .section-head:first-child { display: none; }
+  .set-paged .set-sec[hidden] { display: none; }
+  .set-paged #set-legal .menu-list { display: block; }
+  .set-paged #set-legal .menu-list > :nth-child(odd) { border-right: 0; }
+  .set-paged .set-body > .set-foot, .set-paged .set-body > p.muted { text-align: left; }
+  :root[data-theme="dark"] .set-paged .set-rail button.on { color: #CFE0FF; }
+}
+
+/* ===================== v5.14 : Réglages en une colonne, titres lisibles ===================== */
+.set-linear .set-sec > .section-head:first-child span { font-size: 17px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink); }
+.set-linear .set-sec.is-danger > .section-head span { color: var(--danger); }
+.set-linear .set-sec > .section-head:first-child { margin: 0 2px 10px; }
+@media (min-width: 1024px) {
+  main#view.v-settings.set-linear { max-width: 920px; }
+  .set-linear .set-wrap { display: block; }
+  .set-linear .set-sec { margin-bottom: 32px; }
+  .set-linear > .set-me { margin-bottom: 32px; }
+  .set-linear #set-legal .menu-list { display: block; }
+  .set-linear #set-legal .menu-list > :nth-child(odd) { border-right: 0; }
+  body.is-fiche main#view.v-settings.set-linear:not(.full) { max-width: 920px; }
+  body.is-fiche:has(main.v-settings.set-linear) #topbar { padding-inline: max(32px, calc((100% - 920px) / 2 + 32px)); }
+}
+.set-linear .set-sec > .section-head:first-child { border-top: 0; padding-top: 0; }
+.set-linear .set-sec::before { display: none; }
+.set-linear .set-prefs > .set-ts-l { margin-top: 16px; }
