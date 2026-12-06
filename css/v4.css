@@ -2558,3 +2558,14 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
   .done-bar { bottom: calc(var(--safe-b) + 78px); }
 }
 @media (max-width: 1023px) and (prefers-reduced-motion: reduce) { #tab-lens { transition: opacity 150ms ease; } #tab-lens.move { animation: none; } }
+.mf-cap { padding: 10px 12px; margin: 0; text-align: center; }
+
+/* ===================== v5.9 : défilement fluide sur iPhone ===================== */
+#tabbar.vv-fix, #topbar.vv-fix { transform: translateZ(0); }
+@media (max-width: 1023px) {
+  /* la barre du bas n'applique plus de flou à ce qui défile dessous (recalculé à chaque image sur iPhone) : fond presque opaque à la place */
+  #tabbar, :root[data-theme="dark"] #tabbar { -webkit-backdrop-filter: none; backdrop-filter: none; background: color-mix(in srgb, var(--surface) 97%, transparent); transform: translateZ(0); }
+  #tab-lens { will-change: auto; }
+  #tab-lens.move { will-change: transform; }
+  html { overscroll-behavior-y: none; }
+}

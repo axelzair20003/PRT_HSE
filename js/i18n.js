@@ -3,10 +3,11 @@
 // (dictionnaires i18n/en.json et i18n/nl.json, clé = texte français). Les données saisies (noms, constats…) ne sont jamais traduites.
 // Les intitulés Oasis déjà en anglais restent tels quels.
 let LANG = 'fr', D = null, RX = [], obs = null;
-const LOCALES = { fr: 'fr-BE', en: 'en-GB', nl: 'nl-BE', pt: 'pt-PT', pl: 'pl-PL', ro: 'ro-RO', tr: 'tr-TR' };
+const LOCALES = { fr: 'fr-BE', en: 'en-GB', nl: 'nl-BE', pt: 'pt-PT', pl: 'pl-PL', ro: 'ro-RO', tr: 'tr-TR', es: 'es-ES', it: 'it-IT', uk: 'uk-UA', bg: 'bg-BG', ar: 'ar-MA' };
 // v5.8 : langues des ouvriers du chantier — un texte pas encore traduit s'affiche en anglais (pas en français)
-const PARTIAL = new Set(['pt', 'pl', 'ro', 'tr']);
-export const LANGS = [['auto', 'Automatique'], ['fr', 'Français'], ['nl', 'Nederlands'], ['en', 'English'], ['pt', 'Português'], ['pl', 'Polski'], ['ro', 'Română'], ['tr', 'Türkçe']];
+const PARTIAL = new Set(['pt', 'pl', 'ro', 'tr', 'es', 'it', 'uk', 'bg', 'ar']);
+const RTL = new Set(['ar']); // écrit de droite à gauche
+export const LANGS = [['auto', 'Automatique'], ['fr', 'Français'], ['nl', 'Nederlands'], ['en', 'English'], ['pt', 'Português'], ['es', 'Español'], ['it', 'Italiano'], ['pl', 'Polski'], ['ro', 'Română'], ['bg', 'Български'], ['uk', 'Українська'], ['tr', 'Türkçe'], ['ar', 'العربية']];
 export const lang = () => LANG;
 export const locale = () => LOCALES[LANG];
 
@@ -24,12 +25,13 @@ export async function initI18n() {
   const p = langPref();
   LANG = p === 'auto' ? detect() : p;
   document.documentElement.lang = LANG;
+  document.documentElement.dir = RTL.has(LANG) ? 'rtl' : 'ltr';
   if (LANG === 'fr') return;
   try {
     if (PARTIAL.has(LANG)) { const [base, own] = await Promise.all(['en', LANG].map(l => fetch(`i18n/${l}.json`).then(r => r.json()))); D = Object.assign(base, own); }
     else D = await (await fetch(`i18n/${LANG}.json`)).json();
   }
-  catch { LANG = 'fr'; document.documentElement.lang = 'fr'; return; }
+  catch { LANG = 'fr'; document.documentElement.lang = 'fr'; document.documentElement.dir = 'ltr'; return; }
   // entrées à trous : « Bonjour {x} » → expression régulière
   RX = Object.entries(D).filter(([k]) => k.includes('{')).map(([k, v]) => {
     const names = [];

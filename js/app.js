@@ -14,15 +14,28 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.8.0';
+export const APP_VERSION = '5.9.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let view = $('#view');
-const todayISO = (offset = 0) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.toLocaleDateString('sv-SE'); };
-const dateFR = d => d ? new Date(d + 'T12:00:00').toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+// v5.9 : dates calculées une fois puis gardées en mémoire (appelées des milliers de fois sur un gros chantier)
+const _tISO = new Map(); let _tDay = '';
+const todayISO = (offset = 0) => {
+  const now = new Date(), k = now.getFullYear() * 400 + now.getMonth() * 32 + now.getDate();
+  if (_tDay !== k) { _tDay = k; _tISO.clear(); }
+  let v = _tISO.get(offset); if (v === undefined) { const d = new Date(now); d.setDate(d.getDate() + offset); v = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); _tISO.set(offset, v); }
+  return v;
+};
+const _dFmt = new Map(), _dMemo = new Map();
+const dateFR = d => {
+  if (!d) return '—';
+  const L = locale(), k = L + d; let v = _dMemo.get(k); if (v !== undefined) return v;
+  let f = _dFmt.get(L); if (!f) { f = new Intl.DateTimeFormat(L, { day: '2-digit', month: '2-digit', year: 'numeric' }); _dFmt.set(L, f); }
+  const dt = new Date(d + 'T12:00:00'); v = isNaN(dt) ? dt.toLocaleDateString(L) : f.format(dt); if (_dMemo.size > 5000) _dMemo.clear(); _dMemo.set(k, v); return v;
+};
 const isLate = a => a.status !== 'Closed' && a.dueDate && a.dueDate < todayISO();
 const clamp01 = v => Math.min(1, Math.max(0, v));
 const pendingSaves = new Set();
@@ -931,6 +944,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.9', 'Décembre 2026', ['Défilement plus fluide sur iPhone', 'Plan rapide même avec des milliers d’éléments', 'Cinq langues de plus pour le terrain : espagnol, italien, bulgare, ukrainien et arabe (écran de droite à gauche)']],
   ['5.8', 'Décembre 2026', ['Barre du bas flottante : la pastille glisse d’un onglet à l’autre', 'Quatre nouvelles langues pour les écrans du terrain : portugais, polonais, roumain et turc (le reste s’affiche en anglais)']],
   ['5.7', 'Décembre 2026', ['Taille du texte au choix dans Réglages : normale, grande ou très grande', 'Prête pour les gros chantiers : actions, équipements et communications s’affichent par 50, même avec des milliers de fiches', 'Équipe : recherche par nom, fonction ou entreprise, affichage par 50', 'Sur ordinateur, le bouton « Nouveau » du bandeau passe en blanc']],
   ['5.6', 'Décembre 2026', ['Listes plus lisibles sur téléphone : le bouton « Nouveau » flotte en bas à droite, les filtres tiennent sur une ligne', 'Écrans vides utiles : chaque module explique à quoi il sert et propose de commencer', 'Sous-traitants : chiffres clés en tête et outils rangés', 'Sur ordinateur : fond clair partout, bandeau du haut moins haut, menu de gauche complet', 'Réglages : un seul profil, deux colonnes sur grand écran', 'Textes un peu plus grands : plus aucun texte sous 12 points']],
@@ -5959,10 +5973,13 @@ async function vMap(q) {
     return visible().filter(i => i.pin || areaKey(i)).map(i => { const pc = pctOf(i); return { id: 'i:' + i.id, pin: i.pin || (i.area?.pts ? centroid(i.area.pts) : null), area: i.area?.pts, date: i.date, color: pctState(pc), tag: auditAbbr(i, subs),
       what: `Audit PRT${pc === null ? '' : ' · ' + Math.round(pc * 100) + ' %'}`, who: [auditLabel(i, subs), i.inspectors || personFull(i.owner, '')].filter(Boolean).join(' · '), zone: i.zone || i.area?.name || '' }; });
   };
-  const feedHTML = list => list.length ? list.sort((x, y) => mapF.view === 'actions' || GEN[mapF.view]?.due ? (x.date || '9').localeCompare(y.date || '9') : (y.date || '').localeCompare(x.date || '')).map(f => `
+  // v5.9 : liste du plan limitée aux 100 plus récents (ou plus urgents) : le reste se trouve avec les filtres
+  const FEED_MAX = 100;
+  const feedHTML = list => list.length ? list.sort((x, y) => mapF.view === 'actions' || GEN[mapF.view]?.due ? (x.date || '9').localeCompare(y.date || '9') : (y.date || '').localeCompare(x.date || '')).slice(0, FEED_MAX).map(f => `
     <button type="button" class="mf-row" data-f="${esc(f.id)}"><span class="mf-tag" style="--c:${esc(f.color)}">${f.icon ? ic(f.icon, 16) : esc(f.tag)}</span>
       <span class="grow"><b class="ellip">${esc(f.who || 'Sans entreprise')}</b><small>${esc(f.what)}${f.zone ? ' · Zone ' + esc(f.zone) : ''}</small>${f.text ? `<small class="ellip mf-text">${esc(f.text)}</small>` : ''}</span>
       <span class="mf-date ${f.late ? 'late' : ''}">${f.due ? '<small>échéance</small>' : ''}${f.date ? esc(dateFR(f.date).slice(0, 5)) : '—'}</span></button>`).join('')
+      + (list.length > FEED_MAX ? `<p class="muted small mf-cap">Les ${FEED_MAX} premiers sur ${list.length}. Affinez avec les filtres ou la période.</p>` : '')
     : `<div class="empty small">Rien à afficher${mapF.view === 'actions' ? '' : ' sur la période'}.</div>`;
   const focusItem = id => {
     const f = feed().find(x => x.id === id); if (!f) return;
@@ -7265,7 +7282,7 @@ async function vSettings() {
     <div class="section-head"><span>Préférences</span></div>
     <div class="card set-prefs">
       ${cloud.enabled ? '' : `<label class="f" style="margin-top:0">Inspecteur par défaut</label><input class="in" data-s="inspector" list="hse-list" value="${esc(st.inspector)}" autocomplete="off">`}
-      <label class="f" style="margin-top:0">Langue</label><select class="in" id="ui-lang" data-noi18n>${LANGS.map(([v, l]) => `<option value="${v}" ${langPref() === v ? 'selected' : ''}>${v === 'auto' ? ({ fr: 'Automatique (langue du téléphone)', nl: 'Automatisch (taal van de telefoon)', pt: 'Automático (língua do telemóvel)', pl: 'Automatycznie (język telefonu)', ro: 'Automat (limba telefonului)', tr: 'Otomatik (telefon dili)' }[lang()] || 'Automatic (phone language)') : l}</option>`).join('')}</select>
+      <label class="f" style="margin-top:0">Langue</label><select class="in" id="ui-lang" data-noi18n>${LANGS.map(([v, l]) => `<option value="${v}" ${langPref() === v ? 'selected' : ''}>${v === 'auto' ? ({ fr: 'Automatique (langue du téléphone)', nl: 'Automatisch (taal van de telefoon)', pt: 'Automático (língua do telemóvel)', pl: 'Automatycznie (język telefonu)', ro: 'Automat (limba telefonului)', tr: 'Otomatik (telefon dili)', es: 'Automático (idioma del móvil)', it: 'Automatico (lingua del telefono)', uk: 'Автоматично (мова телефону)', bg: 'Автоматично (езикът на телефона)', ar: 'تلقائي (لغة الهاتف)' }[lang()] || 'Automatic (phone language)') : l}</option>`).join('')}</select>
       <label class="f">Affichage</label><div class="seg" id="theme">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([v, l]) => `<button data-val="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}" aria-pressed="${(st.theme || 'auto') === v}">${l}</button>`).join('')}</div>
       <label class="f set-ts-l">Taille du texte</label><div class="seg set-ts" id="tsize">${[['1', 'Normale'], ['1.15', 'Grande'], ['1.3', 'Très grande']].map(([v, l]) => `<button data-val="${v}" class="${textSize() === v ? 'on' : ''}" aria-pressed="${textSize() === v}">${l}</button>`).join('')}</div>
       <label class="row check-line perm-row" style="margin-top:12px"><span class="grow"><b>Joindre les photos aux actions envoyées</b><small>« Envoyer à l’entreprise » : décochez si le client interdit de diffuser les photos du site</small></span>
@@ -8800,7 +8817,9 @@ function drawSync(st = cloud.status) {
 // (la page garde la hauteur « avec clavier »). On force Safari à recalculer dès que le clavier se ferme.
 (() => {
   const vv = window.visualViewport; if (!vv) return;
-  const fix = () => requestAnimationFrame(() => { const y = window.scrollY; window.scrollTo(window.scrollX, y + 1); window.scrollTo(window.scrollX, y); document.body.style.transform = 'translateZ(0)'; requestAnimationFrame(() => { document.body.style.transform = ''; }); });
+  // v5.9 : plus de transformation sur <body> (elle décrochait la barre du bas pendant le défilement) ; on ne recale que les barres fixes
+  const bars = () => [document.getElementById('tabbar'), document.getElementById('topbar')].filter(Boolean);
+  const fix = () => requestAnimationFrame(() => { const y = window.scrollY; window.scrollTo(window.scrollX, y + 1); window.scrollTo(window.scrollX, y); bars().forEach(b => b.classList.add('vv-fix')); requestAnimationFrame(() => bars().forEach(b => b.classList.remove('vv-fix'))); });
   let h = vv.height;
   vv.addEventListener('resize', () => { if (vv.height > h + 80) fix(); h = vv.height; });
   document.addEventListener('focusout', e => { if (e.target.matches?.('input, textarea, select')) setTimeout(fix, 120); });
@@ -8809,5 +8828,7 @@ function drawSync(st = cloud.status) {
   window.addEventListener('pageshow', () => setTimeout(fix, 60));
   window.addEventListener('orientationchange', () => setTimeout(fix, 300));
   // filet de sécurité : la zone visible est décalée alors qu'aucun clavier n'est ouvert → on recale
-  vv.addEventListener('scroll', () => { if (vv.offsetTop > 2 && !document.activeElement?.matches?.('input, textarea, select')) fix(); });
+  // v5.9 : seulement une fois le défilement arrêté (sinon on recalait en plein geste : saccades et rebonds)
+  let vt; const settle = () => { clearTimeout(vt); vt = setTimeout(() => { if (vv.offsetTop > 2 && !document.activeElement?.matches?.('input, textarea, select')) fix(); }, 350); };
+  vv.addEventListener('scroll', settle); window.addEventListener('scroll', () => clearTimeout(vt), { passive: true });
 })();

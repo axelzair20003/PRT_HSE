@@ -127,12 +127,14 @@ export function createPlanViewer(container, opts) {
   let shown = [], lastBucket = null;
   const clusterize = () => {
     if (!opts.cluster || W <= 1) return pins;
-    const d = 46 / s, out = [];
+    // v5.9 : recherche des voisins par cases (rapide même avec des milliers d'épingles)
+    const d = 46 / s, out = [], grid = new Map(), key = (x, y) => Math.floor(x / d) + ':' + Math.floor(y / d);
     for (const p of pins) {
-      const px = p.x * W, py = p.y * H;
-      const c = out.find(q => Math.hypot(q.cx - px, q.cy - py) < d);
+      const px = p.x * W, py = p.y * H, gx = Math.floor(px / d), gy = Math.floor(py / d);
+      let c = null;
+      for (let i = -1; i <= 1 && !c; i++) for (let j = -1; j <= 1 && !c; j++) for (const q of grid.get((gx + i) + ':' + (gy + j)) || []) if (Math.hypot(q.cx - px, q.cy - py) < d) { c = q; break; }
       if (c) { c.m.push(p); c.cx = (c.cx * (c.m.length - 1) + px) / c.m.length; c.cy = (c.cy * (c.m.length - 1) + py) / c.m.length; }
-      else out.push({ cx: px, cy: py, m: [p] });
+      else { c = { cx: px, cy: py, m: [p] }; out.push(c); const k = key(px, py); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(c); }
     }
     return out.map((c, k) => c.m.length === 1 ? c.m[0] : { id: '_c' + k, x: c.cx / W, y: c.cy / H, cluster: true, members: c.m,
       label: String(c.m.reduce((a, p) => a + (p.count || 1), 0)), color: c.m.every(p => p.kind === 'action') ? '#C62828' : new Set(c.m.map(p => p.color)).size === 1 ? c.m[0].color : '#0B2D5B' });
@@ -140,6 +142,7 @@ export function createPlanViewer(container, opts) {
   const renderPins = () => {
     layer.innerHTML = '';
     shown = clusterize();
+    const frag = document.createDocumentFragment();
     for (const p of shown) {
       const el = document.createElement('button');
       el.type = 'button';
@@ -148,8 +151,9 @@ export function createPlanViewer(container, opts) {
       el.style.setProperty('--c', p.color || '#0B2D5B');
       el.dataset.pid = p.id;
       el.innerHTML = p.icon && !p.cluster ? `<span class="pin-ic">${ic(p.icon, 17)}</span>` : `<span>${p.label ?? ''}</span>`;
-      layer.appendChild(el);
+      frag.appendChild(el);
     }
+    layer.appendChild(frag);
   };
 
   img.onload = () => { W = img.naturalWidth; H = img.naturalHeight; stage.style.width = W + 'px'; stage.style.height = H + 'px'; fit(opts.cover); renderAreas(); renderPins(); if (opts.focus) focus(opts.focus.x, opts.focus.y); };
