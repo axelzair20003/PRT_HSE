@@ -2641,3 +2641,16 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
   :root[data-side="rail"] #tabbar:not(.peek) a[data-tab="studio"] { font-size: 0; }
   #tabbar a[data-tab="studio"] { transition: font-size 0s 120ms; }
 }
+
+/* ===================== v5.13 : scénarios de chantier ===================== */
+.p-away { display: flex; align-items: center; gap: 4px; color: var(--warn-ink) !important; font-weight: 600; }
+.abs-row { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.abs-row .grow { display: grid; gap: 2px; } .abs-row small { color: var(--muted); font-size: 13px; }
+.sos-call.oncall { background: color-mix(in srgb, var(--ill-b, #E89B00) 16%, var(--surface)); }
+.cfg-hist { margin: 0; padding: 0; list-style: none; }
+.cfg-hist li { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.cfg-hist li:last-child { border-bottom: 0; }
+.cfg-hist .grow { display: grid; gap: 2px; } .cfg-hist small { color: var(--muted); font-size: 13px; }
+.close-steps { margin: 12px 0 0; padding: 0 0 0 22px; display: grid; gap: 16px; }
+.close-steps li { display: grid; gap: 6px; } .close-steps li::marker { font-weight: 700; color: var(--brand); }
+.tm-warn { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--warn-ink); }

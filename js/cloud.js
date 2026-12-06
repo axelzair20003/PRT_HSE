@@ -317,6 +317,7 @@ async function pull() {
     if (error) throw error;
     const pendingSet = new Set((await db.outboxAll()).map(o => o.store + '|' + o.recordId));
     for (const row of data) {
+      if (row.kind === 'catalog' && row.id === 'catalog-absences') { await db.setMeta('absences', row.data?.list || []); since = row.updated_at; continue; }
       if (row.kind === 'catalog' && row.id === 'catalog-roles') { await db.setMeta('roleTemplates', row.data?.list || []); since = row.updated_at; continue; }
       if (row.kind === 'catalog') { await db.setMeta('catalog', row.data); await db.setMeta('catalogSynced', row.data?.importedAt || ''); since = row.updated_at; continue; }
       if (row.kind === 'summary') {
@@ -525,6 +526,12 @@ export async function pushDisable() {
 
 /** Bibliothèque de produits (CSV Oasis) : un seul document, écrit par un admin, lu par tous */
 /** v4.49 : modèles de droits (« Sous-traitant », « Client »…) partagés entre admins */
+/** v5.13 : absences avec remplaçant (dates et remplaçant seulement, jamais le motif) — lisibles par l'équipe, écrites par les admins */
+export async function putAbsences(list) {
+  const { error } = await sb.from('docs').upsert({ id: 'catalog-absences', kind: 'catalog', owner: uid(), project: null, data: { list, updatedAt: new Date().toISOString() }, deleted: false });
+  if (error) throw error;
+  await db.setMeta('absences', list);
+}
 export async function putRoleTemplates(list) {
   const { error } = await sb.from('docs').upsert({ id: 'catalog-roles', kind: 'catalog', owner: uid(), project: null, data: { list, updatedAt: new Date().toISOString() }, deleted: false });
   if (error) throw error;

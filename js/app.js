@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.12.0';
+export const APP_VERSION = '5.13.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -494,7 +494,17 @@ async function createAction(insp, { critRef = '', observation = '', priority = '
 // Utilisé par les actions ; servira aussi aux incidents, permis et RAMS.
 const teamOn = () => cloud.enabled && !!cloud.uid();
 let DIR = {}; // annuaire des personnes actives (cache local, rechargé à chaque écran)
-async function loadDir() { DIR = teamOn() ? await cloud.directory().catch(() => ({})) : {}; return DIR; }
+// v5.13 : absences avec remplaçant, et fonction propre à un projet (ex. conducteur sur SAM2, HSE sur SAM3)
+let ABS = [];
+async function loadAbs() { ABS = (await db.getMeta('absences', [])) || []; return ABS; }
+const awayOf = (uid, day = todayISO()) => ABS.find(a => a.uid === uid && a.from <= day && day <= a.to) || null;
+async function saveAbs(list) { ABS = list; if (cloud.enabled) await cloud.putAbsences(list); else await db.setMeta('absences', list); }
+async function loadDir() {
+  DIR = teamOn() ? await cloud.directory().catch(() => ({})) : {}; await loadAbs();
+  const ov = PROJECT?.jobs || {};
+  for (const [id, x] of Object.entries(DIR)) { if (!x) continue; x.baseJob = x.job; if (ov[id]) x.job = ov[id]; x.away = awayOf(id); }
+  return DIR;
+}
 const personFull = (id, fb = '') => !id ? fb : (DIR[id]?.name || (id === cloud.uid() ? cloud.myName() : '') || fb || 'Personne inconnue');
 const personName = id => !id ? '' : id === cloud.uid() ? 'moi' : personFull(id);
 // ---------- v4.69 : « Voir comme » (admin) ----------
@@ -655,7 +665,7 @@ async function personSheet({ title, hint = '', current = null, noneLabel = '', a
   const others = above !== undefined && cloud.isAdmin() ? everyone.filter(p => p.id !== above && !isAbove(p.id, above)) : [];
   if (above !== undefined) hint += `${hint ? '<br>' : ''}<span class="small">Seules les personnes au-dessus de <b>${esc(personFull(above, 'la personne'))}</b> (fonction ou supérieur direct) sont proposées.</span>`;
   const row = p => `<button type="button" class="person-row ${p.id === current ? 'on' : ''}" data-pid="${esc(p.id)}" data-q="${esc([p.name, jobName(p.job), p.company].join(' ').toLowerCase())}">
-    <span class="p-av">${initialsOf(p.name)}</span><span class="grow"><b>${esc(p.name || '—')}${p.id === cloud.uid() ? ' <span class="muted">(moi)</span>' : ''}</b><small>${esc(jobLabel(p) || 'Fonction non renseignée')}</small></span>${p.id === current ? ic('check', 20) : ''}</button>`;
+    <span class="p-av">${initialsOf(p.name)}</span><span class="grow"><b>${esc(p.name || '—')}${p.id === cloud.uid() ? ' <span class="muted">(moi)</span>' : ''}</b><small>${esc(jobLabel(p) || 'Fonction non renseignée')}</small>${p.away ? `<small class="p-away">${ic('clock', 13)} Absent jusqu’au ${esc(dateFR(p.away.to))}${p.away.sub ? ' · remplacé par ' + esc(personFull(p.away.sub)) : ''}</small>` : ''}</span>${p.id === current ? ic('check', 20) : ''}</button>`;
   openSheet(`<h3>${esc(title)}</h3>${hint ? `<p class="muted">${hint}</p>` : ''}
     ${list.length > 6 ? `<input class="in" type="search" id="ps-q" placeholder="Nom, fonction, entreprise…" autocomplete="off" style="margin-bottom:10px">` : ''}
     <div class="person-list">${list.map(row).join('') || `<div class="empty">${above !== undefined ? 'Personne au-dessus dans l’équipe.<br><span class="muted small">Réglez les fonctions et les supérieurs dans Équipe et accès.</span>' : 'Aucune personne disponible.<br><span class="muted small">La liste se charge avec une connexion internet.</span>'}</div>`}
@@ -663,7 +673,15 @@ async function personSheet({ title, hint = '', current = null, noneLabel = '', a
     <div style="display:grid;gap:8px;margin-top:10px">${current && noneLabel ? `<button type="button" class="btn block" data-pid="">${esc(noneLabel)}</button>` : ''}<button class="btn block" data-close>Annuler</button></div>`,
   (el, close) => {
     el.querySelector('#ps-q')?.addEventListener('input', e => { const v = e.target.value.trim().toLowerCase(); el.querySelectorAll('.person-row').forEach(r => { r.hidden = !!v && !r.dataset.q.includes(v); }); });
-    el.addEventListener('click', e => { const b = e.target.closest('[data-pid]'); if (!b) return; close(); onPick(b.dataset.pid || null); });
+    el.addEventListener('click', async e => {
+      const b = e.target.closest('[data-pid]'); if (!b) return; close();
+      const id = b.dataset.pid || null, aw = id ? awayOf(id) : null;
+      if (aw && aw.sub && aw.sub !== exclude && DIR[aw.sub]) {
+        const pick = await ask(`${personFull(id)} est absent jusqu’au ${dateFR(aw.to)}`, `Son remplaçant est <b>${esc(personFull(aw.sub))}</b>.`, [{ label: `Confier à ${personFull(aw.sub)}`, value: aw.sub, cls: 'primary' }, { label: `Confier quand même à ${personFull(id)}`, value: id }]);
+        if (pick) onPick(pick); return;
+      }
+      onPick(id);
+    });
   });
 }
 /** Mes listes (accueil façon Oasis) : à faire, à approuver, assignés par moi, en retard */
@@ -968,6 +986,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.13', 'Décembre 2026', ['Absences : notez qui est absent et qui le remplace ; ses approbations et actions en attente peuvent lui être transférées en un geste.', 'Départ d’une personne : avant de bloquer son compte, l’application liste ce qu’elle avait en cours et propose de le confier à quelqu’un.', 'Une même personne peut avoir une fonction différente selon le chantier.', 'Astreinte de la semaine : nom et téléphone affichés dans l’écran Aide.', 'Historique des réglages du chantier avec retour en arrière, dossier complet du chantier en Excel, clôture guidée avec durée de conservation des données.', 'Personnel des entreprises : chantiers où chacun travaille et date de l’accueil sécurité.', 'Alerte s’il n’y a qu’un seul créateur.']],
   ['5.12', 'Décembre 2026', ['Sur ordinateur, le menu de gauche se replie en icônes et s’ouvre au survol : plus de place pour le contenu. Le bouton en haut du menu le garde ouvert']],
   ['5.11', 'Décembre 2026', ['Plus rien ne dépasse sous la barre du bas', 'Mode sombre : accueil plus net, priorités aux mêmes couleurs qu’en clair']],
   ['5.10', 'Décembre 2026', ['Équipe du projet rangée par famille : direction, sécurité, terrain, client et extérieurs', 'Nouvelles fonctions : chef d’équipe, ouvrier, grutier, opérateur d’engins, élingueur, magasinier, secouriste, conducteur de travaux, conseiller en prévention, coordinateur sécurité-santé, visiteur', 'Le terrain se compte en chiffres, personnel des entreprises sans compte compris']],
@@ -1032,7 +1051,7 @@ async function vHelp() {
   const to = await helpTo(), guides = helpGuides();
   view.innerHTML = `
     <section class="card sos"><div class="sos-h">${ic('siren', 22)}<b>En cas d’urgence</b></div>
-      <div class="sos-n"><a class="sos-call main" href="tel:112"><b>112</b><span>Secours</span></a>${em.map(x => `<a class="sos-call" href="tel:${esc(String(x.n).replace(/[^+\d]/g, ''))}"><b>${esc(x.n)}</b><span>${esc(x.l || 'Chantier')}</span></a>`).join('')}</div>
+      <div class="sos-n"><a class="sos-call main" href="tel:112"><b>112</b><span>Secours</span></a>${PROJECT?.onCallPhone ? `<a class="sos-call oncall" href="tel:${esc(String(PROJECT.onCallPhone).replace(/[^+\d]/g, ''))}"><b>${esc(PROJECT.onCallPhone)}</b><span>Astreinte${PROJECT.onCallName ? ' · ' + esc(PROJECT.onCallName) : ''}</span></a>` : ''}${em.map(x => `<a class="sos-call" href="tel:${esc(String(x.n).replace(/[^+\d]/g, ''))}"><b>${esc(x.n)}</b><span>${esc(x.l || 'Chantier')}</span></a>`).join('')}</div>
       ${PROJECT?.assembly ? `<p class="sos-p">${ic('pin', 16)} Point de rassemblement : <b>${esc(PROJECT.assembly)}</b></p>` : ''}
       ${!em.length && !PROJECT?.assembly && cloud.isAdmin() ? `<p class="sos-p muted">Ajoutez les numéros du chantier et le point de rassemblement dans <a href="#/project/${esc(PROJECT?.id || '')}">la configuration du projet</a>.</p>` : ''}</section>
     <div class="section-head"><span>Comment faire</span></div>
@@ -6475,6 +6494,7 @@ async function loadStaff() {
   }
 }
 async function saveStaff(subId, list) { STAFF[subId] = list; await db.put('staff', { id: 'staff-' + subId, subId, list, updatedAt: new Date().toISOString() }); }
+async function loadStaffProj(subId) { STAFF_PROJ = (await db.all('projects')).filter(x => !x.archived && (x.companyIds || []).includes(subId)).sort((a, b) => a.name.localeCompare(b.name)); }
 const staffAlerts = s => staffList(s.id).flatMap(w => (w.certs || []).filter(c => ['expired', 'soon'].includes(docState(c).k)).map(c => ({ w, c })));
 function staffHTML(s, canEdit) {
   const staff = [...staffList(s.id)].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
@@ -6485,6 +6505,7 @@ function staffHTML(s, canEdit) {
       || `<div class="empty-state">${ic('users', 32)}<b>Aucune personne enregistrée</b><span class="small">Notez les ouvriers et leurs formations (VCA, nacelle, BA4…) : l’app prévient avant qu’un certificat expire.</span></div>`}
     ${canEdit ? `<button type="button" class="btn block" id="st-add" style="margin:8px 0 10px">${ic('plus', 18)} Ajouter une personne</button>` : ''}</div>`;
 }
+let STAFF_PROJ = []; // chantiers où l'entreprise est cochée (pour affecter son personnel)
 function staffSheet(s, w, canEdit, onDone) {
   const isNew = !w; w = w ? { ...w, certs: (w.certs || []).map(c => ({ ...c })) } : { id: crypto.randomUUID(), name: '', job: '', badge: '', certs: [] };
   const certRow = (c, i) => { const st = docState(c); return `<div class="pp-row"><span class="ib-dot" style="--c:${st.c}">${ic(st.k === 'ok' ? 'check' : st.k === 'none' ? 'file' : 'alert', 16)}</span><span class="grow"><b>${esc(c.type)}</b><small>${esc([c.obtained ? 'obtenu le ' + dateFR(c.obtained) : '', c.expiry ? 'jusqu’au ' + dateFR(c.expiry) : 'sans date de fin', c.fromEvent ? 'formation enregistrée dans l’app' : ''].filter(Boolean).join(' · '))}</small></span><span class="stage-chip" style="--sc:${st.c};--sf:#fff">${st.fr}</span>${canEdit ? `<button type="button" class="icon-btn" data-crm="${i}" aria-label="Retirer">${ic('x', 16)}</button>` : ''}</div>`; };
@@ -6492,6 +6513,8 @@ function staffSheet(s, w, canEdit, onDone) {
     <label class="f">Nom et prénom</label><input class="in" id="sw-n" value="${esc(w.name)}" autocomplete="off" ${canEdit ? '' : 'disabled'}>
     <div class="btns" style="margin:0"><div><label class="f">Fonction</label><input class="in" id="sw-j" list="sw-jobs" value="${esc(w.job || '')}" placeholder="ex. chef d’équipe, ouvrier, grutier" autocomplete="off" ${canEdit ? '' : 'disabled'}><datalist id="sw-jobs"><option value="Chef d’équipe"><option value="Ouvrier"><option value="Grutier"><option value="Opérateur d’engins"><option value="Élingueur / signaleur"><option value="Magasinier"><option value="Secouriste"><option value="Monteur"><option value="Électricien"><option value="Soudeur"><option value="Coffreur"><option value="Ferrailleur"><option value="Échafaudeur"></datalist></div><div><label class="f">N° de badge</label><input class="in" id="sw-b" value="${esc(w.badge || '')}" autocomplete="off" ${canEdit ? '' : 'disabled'}></div></div>
     ${teamOn() && Object.keys(DIR).length ? `<label class="f">Compte dans l’app <span class="muted small">(facultatif)</span></label><select class="in" id="sw-u" ${canEdit ? '' : 'disabled'}><option value="">Pas de compte</option>${Object.entries(DIR).sort((a, b) => String(a[1]?.name || '').localeCompare(String(b[1]?.name || ''), 'fr')).map(([id, p]) => `<option value="${esc(id)}" ${id === w.uid ? 'selected' : ''}>${esc(p?.name || p?.email || id)}</option>`).join('')}</select><p class="muted small" style="margin:4px 0 0">Si la personne a un compte, elle reçoit aussi le rappel avant l’expiration de ses certificats.</p>` : ''}
+    <label class="f">Accueil sécurité fait le</label><input class="in" type="date" id="sw-ind" value="${esc(w.induction || '')}" ${canEdit ? '' : 'disabled'}>
+    ${STAFF_PROJ.length > 1 ? `<label class="f">Chantiers où cette personne travaille</label><div class="check-grid">${STAFF_PROJ.map(x => `<label class="check-item"><input type="checkbox" data-swp="${esc(x.id)}" ${!(w.projects || []).length || w.projects.includes(x.id) ? 'checked' : ''} ${canEdit ? '' : 'disabled'}><b>${esc(x.name)}</b></label>`).join('')}</div>` : ''}
     <label class="f">Formations et certificats</label><div class="iv-list" id="sw-c"></div>
     ${canEdit ? `<details class="more" id="sw-new"><summary>Ajouter un certificat</summary>
       <label class="f">Formation</label><select class="in" id="sc-t">${CERT_TYPES.map(t => `<option>${esc(t)}</option>`).join('')}</select>
@@ -6508,7 +6531,8 @@ function staffSheet(s, w, canEdit, onDone) {
     el.querySelector('#sw-c').addEventListener('click', e => { const b = e.target.closest('[data-crm]'); if (b) { w.certs.splice(+b.dataset.crm, 1); draw(); } });
     el.querySelector('#sw-ok')?.addEventListener('click', async () => {
       w.name = el.querySelector('#sw-n').value.trim(); if (!w.name) return el.querySelector('#sw-n').focus();
-      w.job = el.querySelector('#sw-j').value.trim(); w.badge = el.querySelector('#sw-b').value.trim(); const u = el.querySelector('#sw-u'); if (u) w.uid = u.value || null; w.updatedAt = new Date().toISOString();
+      w.job = el.querySelector('#sw-j').value.trim(); w.badge = el.querySelector('#sw-b').value.trim(); w.induction = el.querySelector('#sw-ind').value || null;
+      if (STAFF_PROJ.length > 1) { const on = [...el.querySelectorAll('[data-swp]')].filter(c => c.checked).map(c => c.dataset.swp); w.projects = on.length === STAFF_PROJ.length ? [] : on; } const u = el.querySelector('#sw-u'); if (u) w.uid = u.value || null; w.updatedAt = new Date().toISOString();
       await saveStaff(s.id, [...staffList(s.id).filter(x => x.id !== w.id), w]); close(); toast('Personnel enregistré'); onDone();
     });
     el.querySelector('#sw-del')?.addEventListener('click', async () => { if (!await confirmBox(`Retirer ${w.name} ?`, 'Ses certificats enregistrés seront retirés de l’app.', 'Retirer')) return; await saveStaff(s.id, staffList(s.id).filter(x => x.id !== w.id)); close(); onDone(); });
@@ -6561,6 +6585,7 @@ async function vSub(id) {
   if (s.logoId) { const u = await db.blobURL(s.logoId); if (u) $('#lg').src = u; }
   const redraw = () => { $('#sub-docs').innerHTML = subDocsHTML(s, canDocs); };
   const redrawStaff = () => { $('#sub-staff').innerHTML = staffHTML(s, true); };
+  loadStaffProj(s.id);
   $('#sub-staff')?.addEventListener('click', e => { if (e.target.closest('#st-add')) return staffSheet(s, null, true, redrawStaff); const r = e.target.closest('[data-staff]'); if (r) staffSheet(s, staffList(s.id).find(w => w.id === r.dataset.staff), true, redrawStaff); });
   $('#sub-docs').onclick = e => { if (!canDocs) return; if (e.target.closest('#sd-add')) return subDocSheet(s, null, redraw); const r = e.target.closest('[data-sdoc]'); if (r) subDocSheet(s, (s.docs || []).find(d => d.id === r.dataset.sdoc), redraw); };
 }
@@ -6746,6 +6771,13 @@ async function vStudio() {
   const att = [];
   for (const p of live) { const todo = projLamps(p, plans).filter(x => !x.ok); if (todo.length) att.push(['gear', `${p.name} : ${todo.length} réglage${todo.length > 1 ? 's' : ''} à finir`, todo.map(x => x.l).join(', '), `href="#/project/${p.id}"`]); }
   if (own && nFb) att.push(['bulb', `${nFb} retour${nFb > 1 ? 's' : ''} de l’équipe à lire`, 'Idées et problèmes signalés', 'href="#/feedback"']);
+  // v5.13 : absences en cours avec du travail en attente, données d'un chantier clôturé à supprimer
+  await loadAbs();
+  for (const a of ABS.filter(a => a.from <= todayISO() && todayISO() <= a.to)) {
+    const n = (await pendingOf(a.uid)).length; if (!n) continue;
+    att.push(['clock', `${personFull(a.uid)} absent : ${n} élément${n > 1 ? 's' : ''} en attente`, a.sub ? `À transférer à ${personFull(a.sub)}` : 'Aucun remplaçant désigné', `href="#/member/${esc(a.uid)}"`]);
+  }
+  for (const p of list.filter(p => p.archived && p.retainUntil && p.retainUntil <= todayISO())) att.push(['trash', `${p.name} : données à supprimer`, `Durée de conservation dépassée depuis le ${dateFR(p.retainUntil)}`, `href="#/project/${esc(p.id)}"`]);
   if (cloud.enabled && !cloud.mfaOn()) att.push(['shield', 'Double authentification désactivée', 'Protégez votre compte : il donne accès à tout', 'href="#/settings"']);
   const bk = await db.getMeta('lastServerBackup');
   if (teamOn() && own && (!bk || Date.now() - new Date(bk).getTime() > 8 * 864e5)) att.push(['download', 'Sauvegarde sur PC à refaire', bk ? `Dernière le ${dateFR(String(bk).slice(0, 10))}` : 'Jamais téléchargée sur cet appareil', 'data-tool="backup"']);
@@ -6807,6 +6839,13 @@ async function vStudio() {
     let profs; try { profs = (await cloud.team()).profiles; } catch { box.innerHTML = '<p class="muted small" style="margin:0">Liste disponible avec une connexion internet.</p>'; return; }
     if (!document.body.contains(box)) return;
     const adm = profs.filter(x => x.role === 'admin' && x.active).sort((a, b) => (b.owner === true) - (a.owner === true) || natural(a.name || a.email, b.name || b.email));
+    // v5.13 : un seul créateur = personne pour reprendre la main s'il est absent ou s'il quitte l'entreprise
+    if (adm.filter(x => x.owner !== false).length < 2 && !document.getElementById('att-own')) {
+      const panel = document.querySelector('.ck-aside .ck-panel'); const n = panel?.querySelector('.ck-n');
+      panel?.querySelector('.ck-ok')?.remove();
+      panel?.insertAdjacentHTML('beforeend', `<a class="ck-att" id="att-own" href="#st-lv"><span class="ck-dot">${ic('users', 16)}</span><span class="grow"><b>Un seul créateur</b><small>Nommez un deuxième créateur : sans lui, personne ne peut reprendre la main</small></span>${ic('chevron', 16)}</a>`);
+      if (n) { n.textContent = String((+n.textContent || 0) + 1); n.classList.add('warn'); }
+    }
     box.innerHTML = adm.map(x => `<div class="lv-row"><span class="p-av">${initialsOf(x.name || x.email)}</span>
         <span class="grow"><b>${esc(x.name || x.email)}${x.id === cloud.uid() ? ' <span class="muted">(moi)</span>' : ''}</b><small>${x.owner !== false ? 'Créateur' : 'Admin de chantier'}</small></span>
         ${own && x.id !== cloud.uid() ? (x.owner !== false ? `<button type="button" class="btn small-btn" data-lv="unown" data-id="${esc(x.id)}">Retirer créateur</button>`
@@ -6979,7 +7018,7 @@ const FIELD_PL = { foreman: ['chef d’équipe', 'chefs d’équipe'], worker: [
 function projFieldPeople(p) {
   const subs = new Set(p.companyIds || []), out = [];
   for (const x of projPeople(p)) if (cloud.JOB_FAM.field.includes(x.job) || x.job === 'firstaid') out.push({ name: x.name, company: x.company || '', job: x.job, account: true });
-  for (const [subId, list] of Object.entries(STAFF)) if (!subs.size || subs.has(subId)) for (const w of list) if (!w.archived && !w.uid) out.push({ name: w.name, company: SUBNAME[subId] || '', job: fieldJob(w.job), jobTxt: w.job || '', account: false });
+  for (const [subId, list] of Object.entries(STAFF)) if (!subs.size || subs.has(subId)) for (const w of list) if (!w.archived && !w.uid && (!(w.projects || []).length || w.projects.includes(p.id))) out.push({ name: w.name, company: SUBNAME[subId] || '', job: fieldJob(w.job), jobTxt: w.job || '', account: false, noInd: !w.induction });
   return out;
 }
 let SUBNAME = {};
@@ -6994,11 +7033,11 @@ function projTeamCard(p) {
   for (const x of field) (byJob[x.job] ||= []).push(x);
   const order = ['foreman', 'worker', 'crane', 'operator', 'rigger', 'store', 'firstaid', 'sub'];
   const chips = order.filter(k => byJob[k]?.length).map(k => `<button type="button" class="tm-chip" data-fj="${k}"><b>${byJob[k].length}</b> ${byJob[k].length > 1 ? FIELD_PL[k][1] : FIELD_PL[k][0]}</button>`).join('');
-  const nComp = new Set(field.map(x => x.company).filter(Boolean)).size;
+  const nComp = new Set(field.map(x => x.company).filter(Boolean)).size, noInd = field.filter(x => x.noInd).length;
   const fam = k => { const rows = famRows(k); return rows.length ? `<div class="tm-fam"><h4>${FAM_L[k]}</h4><div class="team-fn">${rows.map(cell).join('')}</div></div>` : ''; };
   return `<div class="section-head" id="sec-team"><span>Équipe du projet</span><span class="muted small">${ppl.length} compte${ppl.length > 1 ? 's' : ''}${field.length ? ` · ${field.length} sur le terrain` : ''}</span></div>
     <div class="card tm-card">${fam('dir')}${fam('safe')}
-      <div class="tm-fam"><h4>${FAM_L.field}</h4>${chips ? `<div class="tm-chips">${chips}</div><p class="muted small tm-note">${nComp ? `${nComp} entreprise${nComp > 1 ? 's' : ''} · ` : ''}touchez un chiffre pour voir les noms. Les personnes sans compte viennent du personnel déclaré par entreprise.</p>`
+      <div class="tm-fam"><h4>${FAM_L.field}</h4>${chips ? `<div class="tm-chips">${chips}</div><p class="muted small tm-note">${nComp ? `${nComp} entreprise${nComp > 1 ? 's' : ''} · ` : ''}touchez un chiffre pour voir les noms. Les personnes sans compte viennent du personnel déclaré par entreprise.</p>${noInd ? `<p class="tm-warn">${ic('alert', 16)} ${noInd} personne${noInd > 1 ? 's' : ''} sans accueil sécurité noté</p>` : ''}`
         : `<p class="muted small tm-note">Personne pour l’instant. Ajoutez le personnel de chaque entreprise dans <a href="#/subs">Sous-traitants</a> : chefs d’équipe, ouvriers, grutiers… même sans compte.</p>`}</div>
       ${fam('ext')}</div>
     <a class="btn block" href="#/team">${ic('users', 18)} Inviter et gérer les personnes</a>`;
@@ -7009,7 +7048,7 @@ document.addEventListener('click', e => {
     const list = projFieldPeople(p || PROJECT).filter(x => x.job === k).sort((a, c) => natural(a.company + a.name, c.company + c.name)), by = {};
     for (const x of list) (by[x.company || 'Sans entreprise'] ||= []).push(x);
     openSheet(`<h3>${list.length} ${list.length > 1 ? FIELD_PL[k][1] : FIELD_PL[k][0]}</h3>${Object.entries(by).map(([c, l]) => `<div class="section-head"><span>${esc(c)}</span><span class="muted small">${l.length}</span></div>
-      <div class="card tm-list">${l.map(x => `<div class="tm-row"><span class="p-av">${initialsOf(x.name)}</span><span class="grow"><b>${esc(x.name || '—')}</b>${x.jobTxt ? `<small class="muted">${esc(x.jobTxt)}</small>` : ''}</span>${x.account ? '<span class="sm-tag">Compte</span>' : ''}</div>`).join('')}</div>`).join('')}
+      <div class="card tm-list">${l.map(x => `<div class="tm-row"><span class="p-av">${initialsOf(x.name)}</span><span class="grow"><b>${esc(x.name || '—')}</b>${x.jobTxt || x.noInd ? `<small class="muted">${esc([x.jobTxt, x.noInd ? 'accueil sécurité non noté' : ''].filter(Boolean).join(' · '))}</small>` : ''}</span>${x.account ? '<span class="sm-tag">Compte</span>' : ''}</div>`).join('')}</div>`).join('')}
       <button class="btn block" data-close style="margin-top:12px">Fermer</button>`);
   });
 });
@@ -7025,7 +7064,22 @@ async function vProject(id) {
   view.className = 'v-cfg';
   const { allSubs } = await maps();
   const plans = isNew ? [] : (await db.all('plans')).filter(x => pid(x) === p.id);
-  const save = debounce(() => !isNew && db.put('projects', p), 300);
+  // v5.13 : journal des modifications de la configuration (qui, quand, quoi) avec retour en arrière
+  const LOGSKIP = new Set(['log', 'updatedAt', 'owner', 'deleted', 'id']);
+  const snapOf = o => Object.fromEntries(Object.entries(o).filter(([k]) => !LOGSKIP.has(k)).map(([k, v]) => [k, JSON.stringify(v ?? null)]));
+  let snap = snapOf(p);
+  const save = debounce(() => {
+    if (isNew) return;
+    const now = snapOf(p), keys = [...new Set([...Object.keys(now), ...Object.keys(snap)])].filter(k => now[k] !== snap[k]);
+    if (keys.length) {
+      const by = cloud.enabled ? cloud.uid() : null, at = new Date().toISOString(), log = p.log || [], last = log[log.length - 1];
+      const same = last && last.by === by && Date.now() - new Date(last.at) < 120000 && keys.every(k => (last.keys || []).includes(k));
+      if (same) last.at = at;
+      else { const before = {}; for (const k of keys) if ((snap[k] || '').length < 6000) before[k] = snap[k] ?? null; log.push({ at, by, byName: cloud.enabled ? cloud.myName() : '', keys, before }); }
+      p.log = log.slice(-60); snap = now; drawLog();
+    }
+    return db.put('projects', p);
+  }, 300);
   onCleanup(() => save.flush());
   const types = { entreprise: allSubs.filter(s => (s.type || 'entreprise') === 'entreprise'), sub: allSubs.filter(s => s.type === 'sub') };
   view.innerHTML = `
@@ -7094,6 +7148,9 @@ async function vProject(id) {
     <div class="card">${[0, 1, 2].map(k => { const x = (p.emergency || [])[k] || {}; return `<div class="btns" style="margin:${k ? 10 : 0}px 0 0"><div><label class="f" style="margin-top:0">${k ? 'Autre contact' : 'Contact du chantier'}</label><input class="in" data-em="${k}:l" value="${esc(x.l || '')}" placeholder="${['Poste de garde', 'Secouriste', 'HSE de garde'][k]}" maxlength="30" autocomplete="off"></div>
         <div><label class="f" style="margin-top:0">Numéro</label><input class="in" data-em="${k}:n" value="${esc(x.n || '')}" type="tel" inputmode="tel" placeholder="Numéro de téléphone" maxlength="20" autocomplete="off"></div></div>`; }).join('')}
       <label class="f">Point de rassemblement</label><input class="in" data-k="assembly" value="${esc(p.assembly || '')}" placeholder="ex. Parking visiteurs, entrée nord" maxlength="80" autocomplete="off">
+      <div class="btns" style="margin:0"><div><label class="f">Astreinte cette semaine</label><input class="in" data-k="onCallName" value="${esc(p.onCallName || '')}" placeholder="ex. Marc, HSE" maxlength="60" autocomplete="off"></div>
+        <div><label class="f">Téléphone d’astreinte</label><input class="in" data-k="onCallPhone" value="${esc(p.onCallPhone || '')}" type="tel" inputmode="tel" placeholder="Numéro" maxlength="20" autocomplete="off"></div></div>
+      <p class="muted small" style="margin:6px 2px 0">La personne à prévenir en premier en dehors des heures (soir, week-end). Affichée dans l’onglet Aide.</p>
     </div>
     <div class="section-head" id="sec-set"><span>Réglages du projet</span></div>
     <div class="card">
@@ -7108,7 +7165,11 @@ async function vProject(id) {
       </div>
       <label class="check-item cfg-flag"><input type="checkbox" data-pflag="aiOff" ${p.aiOff ? '' : 'checked'}><span><b>Assistant IA sur ce projet</b><small>Photo → observation, lecture des FDS et des lifting plans. Un humain valide toujours.</small></span></label>
     </div>
-    ${cloud.isOwner() ? `<button class="btn block" id="parch" style="margin-top:20px">${p.archived ? 'Réactiver le projet' : 'Archiver le projet'}</button>` : ''}
+    <div class="section-head" id="sec-log"><span>Dossier et historique</span></div>
+    <div class="menu-list set-list"><button type="button" id="p-dossier">${ic('download')}<span class="grow"><b>Dossier du chantier (Excel)</b><small>Actions, observations, incidents, permis, RAMS, levages, formations, équipements, personnel et certificats : prêt pour un contrôle</small></span>${ic('chevron')}</button></div>
+    <div class="card cfg-log" id="p-log"></div>
+    ${p.retainUntil ? `<p class="muted small" style="margin:8px 2px 0">${ic('clock', 14)} Données conservées jusqu’au ${esc(dateFR(p.retainUntil))}, puis à supprimer.</p>` : ''}
+    ${cloud.isOwner() ? `<button class="btn block" id="parch" style="margin-top:20px">${p.archived ? 'Réactiver le projet' : 'Clôturer et archiver le chantier'}</button>` : ''}
     <p class="muted small" style="text-align:center">Enregistrement automatique</p>`}`;
   // v4.92 : colonne des feux verts (à gauche sur PC, en bandeau sur téléphone) — un toucher mène au réglage à faire
   let drawRail = () => {};
@@ -7199,8 +7260,25 @@ async function vProject(id) {
       render();
     }
   });
+  $('#p-dossier')?.addEventListener('click', () => projDossier(p).catch(e => toast('Export impossible : ' + (e?.message || e), 5000)));
+  const LOGL = { name: 'Nom', code: 'Code', site: 'Site', client: 'Client', helpEmail: 'Contact HSE', companyIds: 'Entreprises', modulesOff: 'Modules', roles: 'Fonctions', removedRoles: 'Fonctions', levels: 'Hiérarchie', flows: 'Qui valide quoi',
+    emergency: 'Numéros d’urgence', assembly: 'Point de rassemblement', onCallName: 'Astreinte', onCallPhone: 'Astreinte', look: 'Apparence', labels: 'Noms des modules', liftDirectors: 'Lift directors', archived: 'Archivage', jobs: 'Fonction par projet',
+    mainCompany: 'Entreprise générale', aiOff: 'Assistant IA', retainUntil: 'Conservation des données', ramsDays: 'Durée des RAMS', logoId: 'Logo', logo2Id: 'Logo', appName: 'Nom de l’app', appLogoId: 'Logo de l’app', color: 'Couleur' };
+  const drawLog = () => {
+    const box = $('#p-log'); if (!box) return;
+    const log = [...(p.log || [])].reverse().slice(0, 12);
+    box.innerHTML = log.length ? `<ol class="cfg-hist">${log.map((h, k) => `<li><span class="grow"><b>${esc([...new Set(h.keys.map(x => LOGL[x] || x))].join(', '))}</b><small>${esc([h.byName || (h.by ? personFull(h.by) : ''), dtFR(h.at)].filter(Boolean).join(' · '))}</small></span>${k === 0 && h.before && Object.keys(h.before).length ? '<button type="button" class="btn small-btn" id="log-undo">Annuler</button>' : ''}</li>`).join('')}</ol>`
+      : '<p class="muted small" style="margin:0">Chaque modification de la configuration sera notée ici : qui, quand et quoi.</p>';
+    box.querySelector('#log-undo')?.addEventListener('click', async () => {
+      const h = p.log[p.log.length - 1]; if (!await confirmBox('Annuler la dernière modification ?', `${[...new Set(h.keys.map(x => LOGL[x] || x))].join(', ')} reviennent comme avant.`, 'Annuler la modification', 'primary')) return;
+      for (const [k, v] of Object.entries(h.before)) { const val = v === null ? undefined : JSON.parse(v); if (val === undefined) delete p[k]; else p[k] = val; if (PROJECT?.id === p.id) PROJECT[k] = p[k]; }
+      p.log.pop(); snap = snapOf(p); await db.put('projects', p); toast('Modification annulée'); render();
+    });
+  };
+  drawLog();
   if ($('#parch')) $('#parch').onclick = async () => {
     if (!p.archived && p.id === PROJECT?.id && (await allowedProjects()).length < 2) return toast('Créez d’abord un autre projet');
+    if (!p.archived) return closeProject(p, () => { save.flush(); render(); });
     p.archived = !p.archived; save.flush(); toast(p.archived ? 'Projet archivé' : 'Projet réactivé');
     if (p.archived && p.id === PROJECT?.id) { await db.setMeta('project', null); await loadProject(); }
     render();
@@ -7626,11 +7704,15 @@ function accessForm(state, projects) {
           <input type="checkbox" class="switch" id="a-all" ${!state.projects || !state.projects.length ? 'checked' : ''}></label>
         <div id="a-projs" class="chips-wrap" ${!state.projects || !state.projects.length ? 'hidden' : ''}>${projects.filter(p => !p.archived).map(p => `<button type="button" class="pchip ${(state.projects || []).includes(p.id) ? 'on' : ''}" data-proj="${p.id}">${esc(p.name)}</button>`).join('')}</div>
       </div>
+      ${state._subs?.length ? `<label class="f">Limité à une entreprise</label>
+      <select class="in" id="a-sub"><option value="">Non : voit selon sa fonction</option>${state._subs.map(x => `<option value="${esc(x.id)}" ${state.perms.ownSub === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+      <p class="muted small" style="margin:6px 2px 0">Pour un compte de sous-traitant : il ne voit que les fiches de son entreprise et celles qui le concernent.</p>` : ''}
     </div>`;
 }
 function bindAccessForm(state, onChange) {
   $('#a-role').onclick = e => { const b = e.target.closest('[data-role]'); if (!b) return; state.role = b.dataset.role; $('#a-role').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); $('#a-hse').hidden = state.role === 'admin'; onChange(); };
   bindAccessMatrix(state, onChange);
+  $('#a-sub')?.addEventListener('change', e => { if (e.target.value) state.perms.ownSub = e.target.value; else delete state.perms.ownSub; onChange(); });
   $('#a-all').onchange = e => { $('#a-projs').hidden = e.target.checked; if (e.target.checked) state.projects = null; else state.projects = PROJECT ? [PROJECT.id] : []; view.querySelectorAll('[data-proj]').forEach(b => b.classList.toggle('on', (state.projects || []).includes(b.dataset.proj))); onChange(); };
   $('#a-projs').onclick = e => { const b = e.target.closest('[data-proj]'); if (!b) return; const id = b.dataset.proj; const cur = new Set(state.projects || []); cur.has(id) ? cur.delete(id) : cur.add(id); state.projects = [...cur]; b.classList.toggle('on', cur.has(id)); onChange(); };
 }
@@ -7741,6 +7823,96 @@ async function vInvite() {
   };
 }
 
+// v5.13 : ce qui attend une personne (actions à faire ou à vérifier, validations, enquêtes) et transfert à une autre
+async function pendingOf(uid) {
+  const out = [], all = st => db.all(st).then(l => l.filter(x => !x.deleted));
+  for (const a of await all('actions')) if (a.status !== 'Closed' && (a.assignee === uid || (a.verifier === uid && a.status === 'To verify'))) out.push({ st: 'actions', d: a, k: a.assignee === uid ? 'assignee' : 'verifier', l: 'Action' });
+  for (const [st, l] of [['permits', 'Permis'], ['rams', 'RAMS'], ['lifts', 'Lifting plan']]) for (const d of await all(st)) if (d.status === 'pending' && d.approver === uid) out.push({ st, d, k: 'approver', l });
+  for (const m of await all('metrics')) if (m.status === 'submitted' && m.validator === uid) out.push({ st: 'metrics', d: m, k: 'validator', l: 'Metrics' });
+  for (const i of await all('incidents')) if (i.stage === 'investigation' && i.leader === uid) out.push({ st: 'incidents', d: i, k: 'leader', l: 'Enquête' });
+  return out;
+}
+const pendSummary = list => { const c = {}; list.forEach(x => { c[x.l] = (c[x.l] || 0) + 1; }); return Object.entries(c).map(([l, n]) => `${n} ${/^[A-Z]{3,}/.test(l) ? l : l.toLowerCase()}${n > 1 && !/s$/.test(l) ? 's' : ''}`).join(' · '); };
+async function handover(from, to) {
+  let n = 0;
+  for (const x of await pendingOf(from)) {
+    const d = await db.get(x.st, x.d.id); if (!d) continue;
+    d[x.k] = to; d.participants = [...new Set([...(d.participants || []), to])];
+    (d.history ||= []).push({ at: new Date().toISOString(), by: cloud.uid(), what: `Transféré de ${personFull(from)} à ${personFull(to)}` });
+    await db.put(x.st, d); n++;
+  }
+  cloud.syncSoon?.(0); return n;
+}
+// v5.13 : dossier complet d'un chantier en un fichier Excel (contrôle client, inspection, audit externe)
+async function projDossier(p) {
+  toast('Préparation du dossier…');
+  const XLSX = await lib('xlsx'), wb = XLSX.utils.book_new();
+  const inP = r => !r.deleted && (r.projectId || DEFAULT_PROJECT) === p.id;
+  const get = async st => (await db.all(st)).filter(inP);
+  const subsAll = Object.fromEntries((await db.all('subs')).map(x => [x.id, x]));
+  const co = r => subsAll[r.subId]?.name || r.company || '';
+  const D = iso => iso ? dateFR(String(iso).slice(0, 10)) : '';
+  const add = (name, head, rows, w) => { const sh = XLSX.utils.aoa_to_sheet([[`${p.name} — ${name}`], [`Édité le ${dateFR(todayISO())} · ${rows.length} ligne${rows.length > 1 ? 's' : ''}`], [], head, ...rows]); sh['!cols'] = head.map((_, i) => ({ wch: w?.[i] || 18 })); XLSX.utils.book_append_sheet(wb, sh, name.slice(0, 31)); };
+  const acts = await get('actions');
+  add('Actions', ['Constat', 'Entreprise', 'Zone', 'Priorité', 'Statut', 'Échéance', 'Assignée à', 'Clôturée le'], acts.map(a => [a.observation || '', co(a), a.zone || '', PRIO_FR[a.priority] || '', STATUS_FR[a.status || 'Open'] || '', D(a.dueDate), personFull(a.assignee, ''), D(a.closedAt)]), [44, 22, 10, 10, 12, 12, 22, 12]);
+  const obs = await get('observations');
+  add('Observations', ['Date', 'Type', 'Description', 'Entreprise', 'Zone', 'Mesure immédiate'], obs.map(o => [D(o.date), { good: 'Bonne pratique', act: 'Acte dangereux', condition: 'Condition dangereuse' }[o.type] || o.type || '', o.description || '', co(o), o.zone || '', o.immediate || '']), [12, 20, 44, 22, 10, 34]);
+  const incs = await get('incidents');
+  add('Incidents', ['Référence', 'Date', 'Titre', 'Gravité', 'Étape', 'Entreprise', 'Zone'], incs.map(i => [i.ref || '', D(i.date), i.title || '', SEV[i.severity]?.fr || i.severity || '', INC_STAGE_FR[i.stage] || i.stage || '', co(i), i.zone || '']), [16, 12, 40, 12, 16, 22, 10]);
+  const perms = await get('permits');
+  add('Permis', ['Référence', 'Type', 'Statut', 'Début', 'Fin', 'Entreprise', 'Zone', 'Description'], perms.map(x => [x.ref || '', PERMIT_TYPES[x.type]?.fr || x.type || '', PERM_ST_FR?.[x.status] || x.status || '', D(x.startDate), D(x.endDate), co(x), x.zone || '', x.description || '']), [18, 20, 14, 12, 12, 22, 10, 40]);
+  const rams = await get('rams');
+  add('RAMS', ['Référence', 'Nom', 'Statut', 'Début', 'Valable jusqu’au', 'Entreprise'], rams.map(r => [r.ref || '', r.name || '', r.status || '', D(r.startDate), D(r.validUntil), co(r)]), [18, 40, 14, 12, 14, 22]);
+  const lifts = await get('lifts');
+  add('Levages', ['Référence', 'Titre', 'Statut', 'Début', 'Fin', 'Grue', 'Charge (t)', 'Rayon (m)'], lifts.map(l => [l.ref || '', l.title || '', l.status || '', D(l.startDate), D(l.endDate), l.crane?.model || '', l.maxLoad ?? '', l.radius ?? '']), [12, 34, 12, 12, 12, 18, 10, 10]);
+  const evs = (await get('events')).map(evNorm);
+  add('Formations et toolbox', ['Date', 'Type', 'Sujet', 'Animé par', 'Participants', 'Zone'], evs.map(e => [D(e.date), (EVENT_TYPES[e.type] || EVENT_TYPES.comm).l, e.title || '', e.presenter || '', (e.attendees || []).length || e.headcount || '', e.zone || '']), [12, 18, 40, 20, 12, 10]);
+  const eqs = await get('equipment');
+  add('Équipements', ['Nom', 'Type', 'État', 'Prochain contrôle', 'Zone', 'Entreprise'], eqs.map(e => [e.name || '', EQ_FR[e.sub] || e.sub || '', EQ_ST[eqState(e)]?.fr || '', D(eqNext(e)), e.zone || '', co(e)]), [24, 24, 18, 16, 10, 22]);
+  const chems = await get('chemicals');
+  add('Produits dangereux', ['Produit', 'Fabricant', 'Entreprise', 'Zone'], chems.map(c => [c.name || '', c.manufacturer || '', co(c), c.zone || '']), [30, 22, 22, 10]);
+  await loadStaff();
+  const pers = [], docs = [];
+  for (const sid of p.companyIds || []) {
+    const sb = subsAll[sid]; if (!sb) continue;
+    for (const w of staffList(sid).filter(w => !Array.isArray(w.projects) || !w.projects.length || w.projects.includes(p.id))) {
+      const certs = w.certs || [];
+      if (!certs.length) pers.push([sb.name, w.name, w.job || '', D(w.induction), '', '', '', '']);
+      for (const c of certs) pers.push([sb.name, w.name, w.job || '', D(w.induction), c.type, D(c.obtained), D(c.expiry), docState(c).fr]);
+    }
+    for (const d of sb.docs || []) docs.push([sb.name, d.type || '', D(d.expiry), docState(d).fr]);
+  }
+  add('Personnel et certificats', ['Entreprise', 'Nom', 'Fonction', 'Accueil sécurité', 'Formation', 'Obtenue le', 'Valable jusqu’au', 'État'], pers, [22, 24, 18, 14, 28, 12, 14, 12]);
+  add('Documents des entreprises', ['Entreprise', 'Document', 'Expire le', 'État'], docs, [24, 34, 12, 12]);
+  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  download(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Dossier ${p.code || p.name} ${todayISO()}.xlsx`.replace(/[^\w .-]/g, ''));
+  toast('Dossier du chantier téléchargé');
+}
+// v5.13 : clôture guidée — dossier final, comptes réservés à ce chantier bloqués, durée de conservation des données
+async function closeProject(p, done) {
+  let team = []; try { team = cloud.enabled ? (await cloud.team()).profiles : []; } catch { /* hors ligne */ }
+  const only = team.filter(x => x.active && x.role !== 'admin' && Array.isArray(x.projects) && x.projects.length === 1 && x.projects[0] === p.id);
+  const y = n => { const d = new Date(); d.setFullYear(d.getFullYear() + n); return d.toISOString().slice(0, 10); };
+  openSheet(`<h3>Clôturer ${esc(p.name)}</h3><p class="muted">Trois étapes, puis le chantier passe dans les archives (il reste consultable par les créateurs).</p>
+    <ol class="close-steps">
+      <li><b>Dossier final</b><span class="muted small">Toutes les fiches du chantier dans un fichier Excel, à ranger sur SharePoint ou OneDrive.</span><button type="button" class="btn block" id="cl-dos">${ic('download', 18)} Télécharger le dossier</button></li>
+      <li><b>Comptes réservés à ce chantier</b>${only.length ? `<span class="muted small">Ces personnes n’ont accès qu’à ce chantier : leur accès sera bloqué (leurs fiches restent).</span><div class="check-grid">${only.map(x => `<label class="check-item"><input type="checkbox" data-cl="${esc(x.id)}" checked><b>${esc(x.name || x.email)}</b></label>`).join('')}</div>` : '<span class="muted small">Aucun compte n’est limité à ce seul chantier.</span>'}</li>
+      <li><b>Conservation des données</b><span class="muted small">Après cette date, les données personnelles du chantier sont à supprimer (RGPD). Choisissez selon les règles de votre entreprise.</span>
+        <select class="in" id="cl-ret"><option value="${y(5)}">5 ans (jusqu’au ${dateFR(y(5))})</option><option value="${y(10)}" selected>10 ans (jusqu’au ${dateFR(y(10))})</option><option value="${y(30)}">30 ans (jusqu’au ${dateFR(y(30))})</option></select></li>
+    </ol>
+    <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="cl-go">Clôturer et archiver</button><button class="btn block" data-close>Annuler</button></div>`,
+  (el, close) => {
+    el.querySelector('#cl-dos').onclick = () => projDossier(p).catch(e => toast('Export impossible : ' + (e?.message || e), 5000));
+    el.querySelector('#cl-go').onclick = async () => {
+      const ids = [...el.querySelectorAll('[data-cl]:checked')].map(c => c.dataset.cl); let ko = 0;
+      for (const id of ids) { try { await cloud.setActive(id, false); } catch { ko++; } }
+      p.retainUntil = el.querySelector('#cl-ret').value; p.archived = true; p.closedAt = new Date().toISOString();
+      if (p.id === PROJECT?.id) { await db.setMeta('project', null); }
+      close(); done(); if (p.id === PROJECT?.id) await loadProject();
+      toast(`Chantier clôturé${ids.length ? ` · ${ids.length - ko} accès bloqué${ids.length - ko > 1 ? 's' : ''}` : ''}${ko ? ` · ${ko} refusé(s)` : ''}`, 4500);
+    };
+  });
+}
 async function vMember(id) {
   if (!cloud.isAdmin()) return vNotFound();
   view.innerHTML = '<div class="empty">Chargement…</div>';
@@ -7762,8 +7934,14 @@ async function vMember(id) {
         <span class="grow"><b>${p.manager ? esc(personFull(p.manager)) : '<span class="muted">Aucun</span>'}</b><small>${p.manager ? esc(jobLabel(DIR[p.manager])) : 'Il pourra vérifier ce que fait cette personne'}</small></span><span class="who-edit">${p.manager ? 'Changer' : 'Choisir'}</span></button></div>
       <p class="muted small" style="margin:8px 2px 0">Peuvent vérifier ou approuver le travail de ${esc((p.name || p.email).split(' ')[0])} : son N+1 et les fonctions plus hautes. <a href="#/levels">Hiérarchie d’approbation</a></p>
     </div>
+    ${(() => { const ps = projects.filter(x => !x.archived && (p.role === 'admin' || !Array.isArray(p.projects) || !p.projects.length || p.projects.includes(x.id))); return ps.length < 2 ? '' : `<div class="section-head"><span>Fonction par projet</span></div>
+      <p class="muted small" style="margin:-4px 2px 8px">Si ${esc((p.name || p.email).split(' ')[0])} n’a pas la même fonction partout (conducteur ici, HSE là-bas).</p>
+      <div class="card">${ps.map((x, k) => `<label class="f" ${k ? '' : 'style="margin-top:0"'}>${esc(x.name)}</label><select class="in" data-pj="${esc(x.id)}"><option value="">Comme partout : ${esc(jobName(p.job, x) || 'non renseignée')}</option>${rolesOf(x).map(r => `<option value="${esc(r.id)}" ${(x.jobs || {})[id] === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>`).join('')}</div>`; })()}
+    <div class="section-head"><span>Absences et remplacement</span></div>
+    <p class="muted small" style="margin:-4px 2px 8px">Pendant une absence, ce qu’on veut confier à ${esc((p.name || p.email).split(' ')[0])} est proposé à son remplaçant. Le motif n’est jamais noté.</p>
+    <div class="card" id="m-abs"></div>
     ${p.id === cloud.uid() ? '<div class="card small">C’est votre compte : vos droits d’administrateur ne peuvent pas être modifiés ici.</div>' : p.role === 'admin' && !cloud.isOwner() ? '<div class="card small">Ce compte est administrateur : seul un créateur de l’app peut le modifier.</div>' : `
-    <div class="card">${(state._tpl = (await db.getMeta('roleTemplates')) || [], accessForm(state, projects))}</div>
+    <div class="card">${(state._tpl = (await db.getMeta('roleTemplates')) || [], state._subs = (await db.all('subs')).filter(x => !x.deleted && !x.archived && x.name).sort((a, b) => a.name.localeCompare(b.name)), accessForm(state, projects))}</div>
     <p class="muted small" style="text-align:center;margin:8px 0 4px">${ic('check', 14)} Enregistré automatiquement · effet à la prochaine ouverture de l’app</p>
     <div class="section-head"><span>Accès au compte</span></div>
     <div class="menu-list set-list">
@@ -7780,6 +7958,31 @@ async function vMember(id) {
   }, 700);
   onCleanup(() => pendingSaves.has(saveJob) && saveJob.flush());
   bindJobForm(state, saveJob);
+  view.querySelectorAll('[data-pj]').forEach(sel => sel.onchange = async () => {
+    const pr = await db.get('projects', sel.dataset.pj); if (!pr) return;
+    pr.jobs = { ...(pr.jobs || {}) }; if (sel.value) pr.jobs[id] = sel.value; else delete pr.jobs[id];
+    await db.put('projects', pr); if (PROJECT?.id === pr.id) PROJECT.jobs = pr.jobs; cloud.syncSoon?.(0);
+    toast(sel.value ? `${pr.name} : ${jobName(sel.value, pr)}` : `${pr.name} : fonction habituelle`);
+  });
+  const drawAbs = async () => {
+    const box = $('#m-abs'); if (!box) return; await loadAbs();
+    const mine = ABS.filter(a => a.uid === id && a.to >= todayISO()).sort((a, b) => a.from.localeCompare(b.from));
+    box.innerHTML = `${mine.map(a => `<div class="abs-row"><span class="ib-dot" style="--c:${a.from <= todayISO() ? '#B45309' : '#0B2D5B'}">${ic('clock', 16)}</span><span class="grow"><b>Du ${esc(dateFR(a.from))} au ${esc(dateFR(a.to))}${a.from <= todayISO() ? ' · en cours' : ''}</b><small>${a.sub ? 'Remplacé par ' + esc(personFull(a.sub)) : 'Pas de remplaçant'}</small></span><button type="button" class="icon-btn" data-abs-del="${esc(a.id)}" aria-label="Retirer cette absence">${ic('trash', 18)}</button></div>`).join('') || '<p class="muted small" style="margin:0 0 10px">Aucune absence prévue.</p>'}
+      <div class="btns" style="margin:0"><div><label class="f">Du</label><input class="in" type="date" id="ab-f" value="${todayISO()}"></div><div><label class="f">Au</label><input class="in" type="date" id="ab-t"></div></div>
+      <button type="button" class="btn block" id="ab-add" style="margin-top:10px">${ic('plus', 18)} Ajouter l’absence et choisir le remplaçant</button>`;
+    box.querySelector('#ab-add').onclick = () => {
+      const from = box.querySelector('#ab-f').value, to = box.querySelector('#ab-t').value;
+      if (!from || !to || to < from) return toast('Indiquez les deux dates (la fin après le début)');
+      personSheet({ title: `Remplaçant de ${p.name || p.email}`, hint: `Du ${dateFR(from)} au ${dateFR(to)}.`, exclude: id, noneLabel: 'Pas de remplaçant', current: '_',
+        onPick: async sub => {
+          try { await saveAbs([...ABS.filter(a => a.to >= todayISO()), { id: crypto.randomUUID(), uid: id, from, to, sub: sub || null }]); await loadDir(); drawAbs(); toast('Absence enregistrée');
+            if (sub && from <= todayISO()) { const n = (await pendingOf(id)).length; if (n && await confirmBox(`Transférer ${n} élément${n > 1 ? 's' : ''} en attente à ${personFull(sub)} ?`, 'Actions et validations qui attendent déjà cette personne.', 'Transférer', 'primary')) { const k = await handover(id, sub); toast(`${k} élément${k > 1 ? 's' : ''} transféré${k > 1 ? 's' : ''}`); } }
+          } catch (e) { toast('Enregistrement impossible : ' + (e?.message || e), 5000); }
+        } });
+    };
+    box.querySelectorAll('[data-abs-del]').forEach(b => b.onclick = async () => { await saveAbs(ABS.filter(a => a.id !== b.dataset.absDel)); await loadDir(); drawAbs(); toast('Absence retirée'); });
+  };
+  drawAbs();
   $('#m-mgr').onclick = () => personSheet({ title: `Supérieur direct de ${p.name || p.email}`, current: p.manager, exclude: id, noneLabel: 'Aucun supérieur direct',
     onPick: async mid => {
       if (mid && managersOf(mid).includes(id)) { toast('Impossible : cette personne est déjà sous ' + (p.name || p.email), 3500); return; }
@@ -7813,6 +8016,16 @@ async function vMember(id) {
     try { await cloud.deleteUser(id); toast('Compte supprimé'); location.hash = '#/team'; } catch (e) { toast('Suppression impossible : ' + e.message, 5000); }
   });
   $('#m-act').onclick = async () => {
+    if (p.active) { // v5.13 : rien ne doit rester bloqué chez une personne qui part
+      const pend = await pendingOf(id);
+      if (pend.length) {
+        const how = await ask(`${pend.length} élément${pend.length > 1 ? 's attendent' : ' attend'} ${p.name || p.email}`, pendSummary(pend), [{ label: 'Transférer à quelqu’un puis bloquer', value: 'move', cls: 'primary' }, { label: 'Bloquer sans transférer', value: 'keep' }, { label: 'Annuler', value: null }]);
+        if (!how) return;
+        if (how === 'move') return personSheet({ title: `Qui reprend le travail de ${p.name || p.email} ?`, exclude: id, onPick: async to => {
+          if (!to) return; const k = await handover(id, to); toast(`${k} élément${k > 1 ? 's' : ''} transféré${k > 1 ? 's' : ''} à ${personFull(to)}`);
+          try { await cloud.setActive(id, false); render(); } catch (e) { toast(e.message, 4000); } } });
+      }
+    }
     if (p.active && !await confirmBox('Bloquer cet accès ?', 'Elle est déconnectée tout de suite de tous ses appareils et ne pourra plus se connecter. Ses fiches restent dans l’app. Vous pourrez la réactiver à tout moment.', 'Bloquer')) return;
     try { await cloud.setActive(id, !p.active); render(); } catch (e) { toast(e.message, 4000); }
   };
