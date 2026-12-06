@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.11.0';
+export const APP_VERSION = '5.12.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -191,6 +191,25 @@ function tabLens() {
 window.addEventListener('resize', () => { lensAt = null; tabLens(); });
 // la pastille part dès le toucher, sans attendre que l'écran suivant soit prêt
 document.getElementById('tabbar')?.addEventListener('pointerdown', e => { const a = e.target.closest('#tabbar a'); if (!a || matchMedia('(min-width: 1024px)').matches) return; document.querySelectorAll('#tabbar a').forEach(x => x.classList.toggle('on', x === a)); tabLens(); });
+// v5.12 : menu de gauche replié en rail d'icônes sur ordinateur ; il s'ouvre au survol, une punaise le garde ouvert
+(() => {
+  const bar = document.getElementById('tabbar'), brand = bar?.querySelector('.side-brand'); if (!bar || !brand) return;
+  const get = () => { try { return localStorage.getItem('atlas-side') === 'open'; } catch { return false; } };
+  const pin = document.createElement('button'); pin.type = 'button'; pin.id = 'side-pin';
+  pin.innerHTML = '<svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg>';
+  const fine = () => !(navigator.maxTouchPoints > 1); // écran tactile : pas de survol, le menu reste ouvert
+  const apply = () => { const on = get() || !fine(); if (!fine()) { delete document.documentElement.dataset.side; return; } document.documentElement.dataset.side = on ? 'open' : 'rail'; pin.setAttribute('aria-pressed', String(on)); pin.setAttribute('aria-label', on ? 'Replier le menu' : 'Garder le menu ouvert'); pin.title = on ? 'Replier le menu' : 'Garder le menu ouvert'; };
+  pin.addEventListener('click', e => { e.stopPropagation(); try { localStorage.setItem('atlas-side', get() ? 'rail' : 'open'); } catch { /* stockage refusé */ } apply(); });
+  pin.addEventListener('keydown', e => e.stopPropagation());
+  brand.append(pin); apply();
+  // ouverture au survol avec un court délai (pas d'ouverture quand la souris ne fait que passer), fermeture douce
+  let t; const open = v => { clearTimeout(t); t = setTimeout(() => bar.classList.toggle('peek', v), v ? 90 : 220); };
+  bar.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') open(true); });
+  bar.addEventListener('pointerleave', () => open(false));
+  bar.addEventListener('focusin', e => { if (e.target.matches?.(':focus-visible')) { clearTimeout(t); bar.classList.add('peek'); } });
+  bar.addEventListener('focusout', () => open(false));
+  bar.addEventListener('click', e => { if (e.target.closest('a')) { clearTimeout(t); t = setTimeout(() => { if (!bar.matches(':hover')) bar.classList.remove('peek'); }, 400); } });
+})();
 const helpAction = { icon: 'help', aria: 'Barème', onClick: () => showScale() };
 function showScale() {
   openSheet(`<h3>Barème de notation</h3>
@@ -949,6 +968,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.12', 'Décembre 2026', ['Sur ordinateur, le menu de gauche se replie en icônes et s’ouvre au survol : plus de place pour le contenu. Le bouton en haut du menu le garde ouvert']],
   ['5.11', 'Décembre 2026', ['Plus rien ne dépasse sous la barre du bas', 'Mode sombre : accueil plus net, priorités aux mêmes couleurs qu’en clair']],
   ['5.10', 'Décembre 2026', ['Équipe du projet rangée par famille : direction, sécurité, terrain, client et extérieurs', 'Nouvelles fonctions : chef d’équipe, ouvrier, grutier, opérateur d’engins, élingueur, magasinier, secouriste, conducteur de travaux, conseiller en prévention, coordinateur sécurité-santé, visiteur', 'Le terrain se compte en chiffres, personnel des entreprises sans compte compris']],
   ['5.9', 'Décembre 2026', ['Défilement plus fluide sur iPhone', 'Plan rapide même avec des milliers d’éléments', 'Cinq langues de plus pour le terrain : espagnol, italien, bulgare, ukrainien et arabe (écran de droite à gauche)']],

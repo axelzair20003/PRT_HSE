@@ -2607,3 +2607,37 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
 :root[data-theme="dark"] .prio-seg button.on[data-p="Medium"] { background: #F59E0B; border-color: #F59E0B; color: #111827; }
 :root[data-theme="dark"] .prio-seg button.on[data-p="Low"] { background: #3B82F6; border-color: #3B82F6; color: #fff; }
 .es-big .btn { text-wrap: wrap; text-align: left; }
+
+/* ===================== v5.12 : menu de gauche en rail d'icônes, ouvert au survol (ordinateur) ===================== */
+#side-pin { display: none; }
+@media (min-width: 1024px) {
+  :root { --side-open: 244px; --ease-side: cubic-bezier(.32, .72, 0, 1); }
+  :root[data-side="rail"] { --side: 64px; }
+  #tabbar { transition: width 280ms var(--ease-side), box-shadow 280ms ease; overflow-x: hidden; z-index: 30; }
+  #tabbar a, #tabbar .side-g, .side-brand, .side-foot, #side-user { white-space: nowrap; overflow: hidden; flex: none; }
+  #tabbar a > *, .side-brand > div, .side-g { transition: opacity 180ms ease; }
+  /* punaise */
+  :root[data-side] #side-pin { display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin-left: auto; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; transition: background-color 120ms ease, color 120ms ease, opacity 180ms ease; }
+  #side-pin:hover { background: var(--surface-2); color: var(--ink); }
+  #side-pin[aria-pressed="true"] { color: var(--brand); }
+  :root[data-theme="dark"] #side-pin[aria-pressed="true"] { color: #CFE0FF; }
+  #side-pin:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 1px; }
+  /* replié : seules les icônes restent, à la même place qu'ouvert (rien ne bouge sous la souris) */
+  :root[data-side="rail"] #tabbar:not(.peek) { width: 64px; }
+  :root[data-side="rail"] #tabbar:not(.peek) a > :not(.ic):not(.su-av), :root[data-side="rail"] #tabbar:not(.peek) .side-brand > div, :root[data-side="rail"] #tabbar:not(.peek) #side-pin,
+  :root[data-side="rail"] #tabbar:not(.peek) .side-pname, :root[data-side="rail"] #tabbar:not(.peek) .side-proj > .ic { opacity: 0; }
+  :root[data-side="rail"] #tabbar:not(.peek) .side-g { color: transparent; position: relative; }
+  :root[data-side="rail"] #tabbar:not(.peek) .side-g::after { content: ''; position: absolute; left: 12px; right: 12px; top: 60%; border-top: 1px solid var(--line); }
+  :root[data-side="rail"] #tabbar:not(.peek) a:has(.tab-badge)::after { content: ''; position: absolute; left: 26px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--c-red); box-shadow: 0 0 0 2px var(--surface); }
+  /* ouvert au survol : passe par-dessus la page, avec une ombre nette */
+  :root[data-side="rail"] #tabbar.peek { width: var(--side-open); box-shadow: 0 0 0 1px var(--line), 12px 0 40px rgba(11,45,91,.14); }
+  :root[data-side="rail"][data-theme="dark"] #tabbar.peek { box-shadow: 0 0 0 1px var(--line), 12px 0 40px rgba(0,0,0,.5); }
+  :root[data-side="open"] #tabbar { width: var(--side); }
+  /* la page profite de la place gagnée, sans à-coup */
+  body, #topbar { transition: padding-left 280ms var(--ease-side), left 280ms var(--ease-side); }
+}
+@media (min-width: 1024px) and (prefers-reduced-motion: reduce) { #tabbar, body, #topbar, #tabbar a > *, .side-g { transition: none !important; } }
+@media (min-width: 1024px) {
+  :root[data-side="rail"] #tabbar:not(.peek) a[data-tab="studio"] { font-size: 0; }
+  #tabbar a[data-tab="studio"] { transition: font-size 0s 120ms; }
+}
