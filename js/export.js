@@ -31,6 +31,14 @@ const loadExcelJS = () => window.ExcelJS ? Promise.resolve(window.ExcelJS) : (ex
   document.head.appendChild(sc);
 }));
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** v5.15 : lecture d'un fichier Excel reçu (ExcelJS, pas l'ancienne bibliothèque de lecture) → lignes de valeurs */
+export async function readSheet(file) {
+  if (file.size > 5 * 1048576) throw new Error('Fichier trop lourd (5 Mo maximum)');
+  const E = await loadExcelJS(), wb = new E.Workbook(); await wb.xlsx.load(await file.arrayBuffer());
+  const ws = wb.worksheets[0]; if (!ws) return [];
+  const rows = []; ws.eachRow({ includeEmpty: false }, r => { if (rows.length < 3000) rows.push((r.values || []).slice(1).map(v => v && typeof v === 'object' && !(v instanceof Date) ? (v.text ?? v.result ?? (v.richText ? v.richText.map(x => x.text).join('') : '')) : v)); });
+  return rows;
+}
 
 /** Un audit = le fichier PRT d'origine, rempli (même mise en page, mêmes formules, mêmes listes déroulantes) */
 async function buildXLSXFromTemplate(insp, ctx) {

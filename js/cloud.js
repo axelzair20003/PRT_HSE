@@ -91,8 +91,12 @@ const friendly = e => {
   return new Error(m);
 };
 
+/** v5.15 : compte sans e-mail (ouvriers) = identifiant « prenom.nom.1234 », stocké avec un domaine réservé qui ne reçoit jamais de courrier */
+export const NO_MAIL = '@atlas.invalid';
+export const loginId = v => { const t = String(v || '').trim().toLowerCase(); return t && !t.includes('@') ? t + NO_MAIL : t; };
+export const shownId = v => String(v || '').endsWith(NO_MAIL) ? String(v).slice(0, -NO_MAIL.length) : String(v || '');
 export async function signIn(email, password) {
-  const { data, error } = await sb.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+  const { data, error } = await sb.auth.signInWithPassword({ email: loginId(email), password });
   if (error) throw friendly(error);
   session = data.session;
   if (mfaPending()) return { mfa: true }; // v5.3 : le code à 6 chiffres est demandé avant d'ouvrir l'app
@@ -140,7 +144,7 @@ export async function adminResetMfa(id) {
   if (error) throw friendly(error);
 }
 export async function signUp(email, password, name, code = '') {
-  const { data, error } = await sb.auth.signUp({ email: email.trim().toLowerCase(), password, options: { data: { name: name.trim(), code: code.trim().toUpperCase() } } });
+  const { data, error } = await sb.auth.signUp({ email: loginId(email), password, options: { data: { name: name.trim(), code: code.trim().toUpperCase() } } });
   if (error) throw friendly(error);
   if (!data.session) throw new Error('Compte créé, mais Supabase demande une confirmation par email : désactivez « Confirm email » (voir guide).');
   session = data.session; await loadProfile(); await afterLogin();

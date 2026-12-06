@@ -11,10 +11,10 @@ import * as cloud from './cloud.js';
 import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed } from './seed.js';
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { lib, preloadLibs } from './libs.js';
-import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
+import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.14.0';
+export const APP_VERSION = '5.15.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -986,6 +986,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.15', 'Décembre 2026', ['Accès sans e-mail : l’admin crée la personne, l’app lui donne un identifiant (ex. jan.peeters.4821) et affiche un QR code. La personne le scanne avec son téléphone et choisit seulement son mot de passe.', 'Connexion avec e-mail ou identifiant.', 'Personnel des entreprises : import d’une liste Excel (noms, fonctions, badges, accueil sécurité, dates de validité des formations), avec un modèle à remplir et un aperçu avant d’importer. Rien n’est effacé, pas de doublon.']],
   ['5.14', 'Décembre 2026', ['Admin de chantier : un créateur peut nommer un admin limité à certains chantiers. Il y gère l’équipe, les accès, les absences, les réglages et les validations, sans voir les autres chantiers.', 'Alerte quand un chantier n’a pas d’admin, ou quand son admin est absent.']],
   ['5.13', 'Décembre 2026', ['Absences : notez qui est absent et qui le remplace ; ses approbations et actions en attente peuvent lui être transférées en un geste.', 'Départ d’une personne : avant de bloquer son compte, l’application liste ce qu’elle avait en cours et propose de le confier à quelqu’un.', 'Une même personne peut avoir une fonction différente selon le chantier.', 'Astreinte de la semaine : nom et téléphone affichés dans l’écran Aide.', 'Historique des réglages du chantier avec retour en arrière, dossier complet du chantier en Excel, clôture guidée avec durée de conservation des données.', 'Personnel des entreprises : chantiers où chacun travaille et date de l’accueil sécurité.', 'Alerte s’il n’y a qu’un seul créateur.']],
   ['5.12', 'Décembre 2026', ['Sur ordinateur, le menu de gauche se replie en icônes et s’ouvre au survol : plus de place pour le contenu. Le bouton en haut du menu le garde ouvert']],
@@ -4093,7 +4094,7 @@ function evICS(ev, T) {
 }
 async function evMail(ev, T) {
   const prof = (await db.getMeta('profiles')) || {};
-  const mails = [...new Set((ev.invitees || []).map(x => x.email || prof[x.uid]?.email).filter(Boolean))];
+  const mails = [...new Set((ev.invitees || []).map(x => x.email || prof[x.uid]?.email).filter(m => m && !m.endsWith(cloud.NO_MAIL)))];
   if (!mails.length) return toast('Aucune adresse email parmi les invités : ajoutez-les avec leur email');
   const when = `${ev.date ? dateFR(ev.date) : ''}${ev.time ? ' à ' + ev.time : ''}`;
   const subject = `${T.l} : ${ev.title || ''} — ${when}`;
@@ -6504,7 +6505,69 @@ function staffHTML(s, canEdit) {
         <span class="p-av">${initialsOf(w.name)}</span><span class="grow"><b>${esc(w.name)}</b><small>${esc([w.job, w.badge ? 'badge ' + w.badge : '', (w.certs || []).map(c => c.type.split(' (')[0].split(' /')[0]).slice(0, 3).join(', ')].filter(Boolean).join(' · '))}</small></span>
         <span class="stage-chip" style="--sc:${st.c};--sf:#fff">${esc(st.fr)}</span></button>`; }).join('')
       || `<div class="empty-state">${ic('users', 32)}<b>Aucune personne enregistrée</b><span class="small">Notez les ouvriers et leurs formations (VCA, nacelle, BA4…) : l’app prévient avant qu’un certificat expire.</span></div>`}
-    ${canEdit ? `<button type="button" class="btn block" id="st-add" style="margin:8px 0 10px">${ic('plus', 18)} Ajouter une personne</button>` : ''}</div>`;
+    ${canEdit ? `<button type="button" class="btn block" id="st-add" style="margin:8px 0 10px">${ic('plus', 18)} Ajouter une personne</button>
+      <div class="st-imp"><label class="btn ghost" for="st-file">${ic('upload', 18)} Importer une liste Excel</label><input type="file" id="st-file" accept=".xlsx" hidden>
+      <button type="button" class="btn ghost" id="st-tpl">${ic('download', 18)} Modèle à remplir</button></div>` : ''}</div>`;
+}
+// ---- v5.15 : import du personnel depuis Excel (une ligne par personne, une colonne par formation) ----
+const IMP_CERTS = CERT_TYPES.filter(t => t !== 'Autre');
+const certKey = t => t.split(' (')[0].split(' /')[0].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const normTxt = t => String(t ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+function cellDate(v) {
+  if (v instanceof Date && !isNaN(v)) return new Date(v.getTime() - v.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + v * 864e5).toISOString().slice(0, 10);
+  const m = String(v ?? '').trim().match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/); if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
+  const my = String(v ?? '').trim().match(/^(\d{1,2})[/.-](\d{4})$/); if (my && +my[1] >= 1 && +my[1] <= 12) return new Date(Date.UTC(+my[2], +my[1], 0)).toISOString().slice(0, 10); // mois/année → fin du mois
+  const i = String(v ?? '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/); return i ? `${i[1]}-${i[2]}-${i[3]}` : null;
+}
+async function staffTemplate(s) {
+  const XLSX = await lib('xlsx'), wb = XLSX.utils.book_new();
+  const head = ['Nom et prénom', 'Fonction', 'N° de badge', 'Accueil sécurité (date)', ...IMP_CERTS.map(t => `${t} : valable jusqu’au`)];
+  const ws = XLSX.utils.aoa_to_sheet([head, ['Exemple Jean', 'Chef d’équipe', '1234', '02/12/2026', '15/03/2028']]);
+  ws['!cols'] = head.map((h, i) => ({ wch: i ? Math.max(14, Math.min(28, h.length)) : 24 }));
+  XLSX.utils.book_append_sheet(wb, ws, 'Personnel');
+  const blob = new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  download(blob, `Personnel ${s.name} - modèle.xlsx`.replace(/[^\p{L}\p{N} ._-]/gu, ''));
+}
+function parseStaffRows(rows) {
+  const hi = rows.findIndex(r => r.some(c => /^nom/.test(normTxt(c)))); if (hi < 0) return { err: 'Colonne « Nom » introuvable : utilisez le modèle à remplir.' };
+  const H = rows[hi].map(normTxt), col = re => H.findIndex(h => re.test(h));
+  const cN = col(/^nom/), cJ = col(/fonction|metier|poste/), cB = col(/badge/), cI = col(/accueil|induction/);
+  const certCols = IMP_CERTS.map(t => [t, H.findIndex(h => h.startsWith(certKey(t)))]).filter(([, i]) => i >= 0);
+  const out = [], bad = [];
+  rows.slice(hi + 1).forEach((r, k) => {
+    const name = String(r[cN] ?? '').trim().replace(/\s+/g, ' ').slice(0, 80); if (!name || /^exemple/i.test(name)) return;
+    const certs = certCols.map(([type, i]) => { const raw = r[i]; if (raw == null || raw === '') return null; const d = cellDate(raw); if (!d) { bad.push(`ligne ${hi + k + 2} : date « ${String(raw).slice(0, 20)} » illisible`); return null; } return { type, expiry: d }; }).filter(Boolean);
+    out.push({ name, job: cJ >= 0 ? String(r[cJ] ?? '').trim().slice(0, 60) : '', badge: cB >= 0 ? String(r[cB] ?? '').trim().slice(0, 30) : '', induction: cI >= 0 ? cellDate(r[cI]) : null, certs });
+  });
+  return { list: out, bad, nCert: certCols.length };
+}
+async function importStaff(s, file, onDone) {
+  let res; try { res = parseStaffRows(await readSheet(file)); } catch (e) { return toast('Lecture impossible : ' + (e.message || e), 5000); }
+  if (res.err) return toast(res.err, 5000);
+  const cur = [...staffList(s.id)], key = w => w.badge ? 'b:' + normTxt(w.badge) : 'n:' + normTxt(w.name);
+  const byKey = new Map(cur.map(w => [key(w), w])), byName = new Map(cur.map(w => [normTxt(w.name), w]));
+  let nNew = 0, nUpd = 0;
+  const plan = res.list.map(x => { const w = byKey.get(key(x)) || byName.get(normTxt(x.name)); w ? nUpd++ : nNew++; return [x, w]; });
+  if (!plan.length) return toast('Aucune personne trouvée dans le fichier', 4000);
+  openSheet(`<h3>Importer le personnel</h3><p class="muted small" style="margin-top:-6px">${esc(s.name)}</p>
+    <div class="card imp-sum"><p><b>${nNew}</b> nouvelle${nNew > 1 ? 's' : ''} personne${nNew > 1 ? 's' : ''}</p><p><b>${nUpd}</b> déjà enregistrée${nUpd > 1 ? 's' : ''}, mise${nUpd > 1 ? 's' : ''} à jour</p>
+      <p class="muted small">${res.nCert} colonne${res.nCert > 1 ? 's' : ''} de formation reconnue${res.nCert > 1 ? 's' : ''}. Rien n'est effacé : les formations du fichier s'ajoutent ou remplacent la même formation.</p></div>
+    ${res.bad.length ? `<p class="tm-warn">${ic('alert', 16)} ${res.bad.length} date${res.bad.length > 1 ? 's' : ''} illisible${res.bad.length > 1 ? 's' : ''} ignorée${res.bad.length > 1 ? 's' : ''}</p><p class="muted small">${res.bad.slice(0, 5).map(esc).join('<br>')}</p>` : ''}
+    <div class="card menu-list imp-prev">${plan.slice(0, 8).map(([x, w]) => `<div class="pp-row"><span class="p-av">${initialsOf(x.name)}</span><span class="grow"><b>${esc(x.name)}</b><small>${esc([w ? 'mise à jour' : 'nouvelle', x.job, x.certs.length ? x.certs.length + ' formation' + (x.certs.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · '))}</small></span></div>`).join('')}
+      ${plan.length > 8 ? `<p class="muted small" style="margin:8px 12px">et ${plan.length - 8} autre${plan.length - 8 > 1 ? 's' : ''}</p>` : ''}</div>
+    <button type="button" class="btn primary block" id="imp-go">Importer ${plan.length} personne${plan.length > 1 ? 's' : ''}</button>`, (el, close) => {
+    el.querySelector('#imp-go').onclick = async () => {
+      const list = [...cur];
+      for (const [x, w0] of plan) {
+        const w = w0 ? { ...w0, certs: [...(w0.certs || [])] } : { id: crypto.randomUUID(), name: x.name, job: '', badge: '', certs: [] };
+        if (x.job) w.job = x.job; if (x.badge) w.badge = x.badge; if (x.induction) w.induction = x.induction;
+        for (const c of x.certs) { const i = w.certs.findIndex(y => y.type === c.type); if (i >= 0) w.certs[i] = { ...w.certs[i], expiry: c.expiry }; else w.certs.push(c); }
+        const i = list.findIndex(y => y.id === w.id); if (i >= 0) list[i] = w; else list.push(w);
+      }
+      await saveStaff(s.id, list); close(); toast(`${plan.length} personne${plan.length > 1 ? 's' : ''} importée${plan.length > 1 ? 's' : ''}`); onDone();
+    };
+  });
 }
 let STAFF_PROJ = []; // chantiers où l'entreprise est cochée (pour affecter son personnel)
 function staffSheet(s, w, canEdit, onDone) {
@@ -6587,7 +6650,8 @@ async function vSub(id) {
   const redraw = () => { $('#sub-docs').innerHTML = subDocsHTML(s, canDocs); };
   const redrawStaff = () => { $('#sub-staff').innerHTML = staffHTML(s, true); };
   loadStaffProj(s.id);
-  $('#sub-staff')?.addEventListener('click', e => { if (e.target.closest('#st-add')) return staffSheet(s, null, true, redrawStaff); const r = e.target.closest('[data-staff]'); if (r) staffSheet(s, staffList(s.id).find(w => w.id === r.dataset.staff), true, redrawStaff); });
+  $('#sub-staff')?.addEventListener('change', e => { if (e.target.id === 'st-file' && e.target.files[0]) { importStaff(s, e.target.files[0], redrawStaff); e.target.value = ''; } });
+  $('#sub-staff')?.addEventListener('click', e => { if (e.target.closest('#st-tpl')) return staffTemplate(s); if (e.target.closest('#st-add')) return staffSheet(s, null, true, redrawStaff); const r = e.target.closest('[data-staff]'); if (r) staffSheet(s, staffList(s.id).find(w => w.id === r.dataset.staff), true, redrawStaff); });
   $('#sub-docs').onclick = e => { if (!canDocs) return; if (e.target.closest('#sd-add')) return subDocSheet(s, null, redraw); const r = e.target.closest('[data-sdoc]'); if (r) subDocSheet(s, (s.docs || []).find(d => d.id === r.dataset.sdoc), redraw); };
 }
 /** Score de chaque audit en barres verticales colorées (plus lisible qu'une courbe) */
@@ -7388,7 +7452,7 @@ function settingsLayout() {
   if (!secs.length) return;
   const rank = t => { const k = ORDER.findIndex(o => o[0] === t); return k < 0 ? 50 : k; };
   secs.sort((a, b) => rank(a.title) - rank(b.title));
-  const nm = cloud.enabled ? cloud.myName() : '', mail = cloud.enabled ? (cloud.profile?.email || '') : '';
+  const nm = cloud.enabled ? cloud.myName() : '', mail = cloud.enabled ? cloud.shownId(cloud.profile?.email || '') : '';
   const role = !cloud.enabled ? 'Données sur cet appareil' : cloud.isOwner() ? 'Créateur de l’app' : cloud.isAdmin() ? 'Administrateur' : (jobName(cloud.profile?.job) || 'Compte');
   const wrap = document.createElement('div'); wrap.className = 'set-wrap';
   const rail = document.createElement('nav'); rail.className = 'set-rail'; rail.setAttribute('aria-label', 'Rubriques des réglages');
@@ -7591,7 +7655,20 @@ const inviteLink = (email, name, code) => `${location.origin}${location.pathname
 async function shareInvite(email, name, code) {
   // le code d'invitation protège le compte : sans lui, personne d'autre ne peut créer le compte à cette adresse
   if (!code) code = (await cloud.inviteCode(email).catch(() => null)) || '';
-  const link = inviteLink(email, name, code);
+  const link = inviteLink(email, name, code), noMail = email.endsWith(cloud.NO_MAIL), idTxt = cloud.shownId(email);
+  if (noMail) {
+    const qr = await qrCanvas(link, 640).catch(() => null);
+    openSheet(`<h3>Accès de ${esc(name || idTxt)}</h3>
+      <p class="muted">Faites scanner ce QR code avec l’appareil photo de son téléphone. Son compte se crée avec les bonnes informations : il choisit seulement son mot de passe.</p>
+      <div class="inv-qr" id="inv-qr"></div>
+      <div class="card inv-id"><p><span class="muted small">Identifiant</span><b>${esc(idTxt)}</b></p>${code ? `<p><span class="muted small">Code d’invitation</span><b>${esc(code)}</b></p>` : ''}</div>
+      <p class="muted small">À noter pour la personne : elle se connectera ensuite avec cet identifiant. Le QR code ne sert qu’une fois.</p>
+      <div style="display:grid;gap:10px;margin-top:12px">${navigator.share ? `<button class="btn block" data-s>${ic('share')} Envoyer le lien à la place</button>` : ''}<button class="btn primary block" data-close>Terminé</button></div>`, (el, close) => {
+      if (qr) { qr.setAttribute('role', 'img'); qr.setAttribute('aria-label', 'QR code d’accès'); el.querySelector('#inv-qr').append(qr); }
+      el.querySelector('[data-s]')?.addEventListener('click', async () => { try { await navigator.share({ title: 'Accès ' + BRAND.name, text: `Ton accès à ${BRAND.name} : ${link}\nIdentifiant : ${idTxt}` }); close(); } catch { /* annulé */ } });
+    });
+    return;
+  }
   const text = `Bonjour${name ? ' ' + name.split(' ')[0] : ''}, voici ton accès à l’application ${BRAND.name} : ${link}\n1. Ouvre le lien dans Safari\n2. « Créer mon compte » avec ${email}${code ? ` (code d’invitation : ${code})` : ''}\n3. Partager → « Sur l’écran d’accueil »\n4. Ouvre l’app depuis l’écran d’accueil → « Se connecter » (même email et mot de passe)\nCe lien est personnel : ne le transfère pas.`;
   openSheet(`<h3>Invitation prête</h3>
     <p class="muted">Envoyez ce lien à <b>${esc(name || email)}</b> uniquement : il contient son code d’invitation personnel${code ? ` (<b>${esc(code)}</b>)` : ''}.</p>
@@ -7771,7 +7848,7 @@ async function vTeam() {
       const last = mine.sort((a, b) => b.date.localeCompare(a.date))[0];
       return `<a class="card link member-card ${p.active ? '' : 'off'}" href="#/member/${p.id}">
         <span class="avatar ${p.role === 'admin' ? 'admin' : ''}">${initials(p.name || p.email)}</span>
-        <span class="grow"><b>${esc(p.name || p.email)}</b>${p.role === 'admin' ? ` <span class="chip role">${p.owner ? 'Créateur' : 'Admin'}</span>` : ''}${p.active ? '' : ' <span class="chip role danger-chip">Bloqué</span>'}
+        <span class="grow"><b>${esc(p.name || cloud.shownId(p.email))}</b>${p.role === 'admin' ? ` <span class="chip role">${p.owner ? 'Créateur' : 'Admin'}</span>` : ''}${p.active ? '' : ' <span class="chip role danger-chip">Bloqué</span>'}
           ${p.job || p.company ? `<span class="small ellip member-job">${esc(jobLabel(p))}</span>` : ''}
           <span class="muted small ellip">${esc(permSummary(p))}</span>
           <span class="member-meta">${mine.length} audit${mine.length > 1 ? 's' : ''}${last ? ' · dernier ' + dateFR(last.date) : ''} · ${esc(projSummary(p.projects, projects))}</span></span>
@@ -7780,7 +7857,7 @@ async function vTeam() {
     <button type="button" class="btn block lt-more" id="tm-more" hidden>Afficher 50 de plus</button>
     ${pending.length ? `<div class="section-head"><span>Invitations en attente</span><span class="muted small">${pending.length}</span></div>
       ${pending.map(i => `<div class="card member-card"><span class="avatar pending">${ic('clock', 18)}</span>
-        <span class="grow"><b>${esc(i.name || i.email)}</b><span class="muted small ellip">${esc(i.email)}</span><span class="member-meta">${esc(permSummary(i))} · ${esc(projSummary(i.projects, projects))}</span></span>
+        <span class="grow"><b>${esc(i.name || i.email)}</b><span class="muted small ellip">${esc(cloud.shownId(i.email))}</span><span class="member-meta">${esc(permSummary(i))} · ${esc(projSummary(i.projects, projects))}</span></span>
         <span class="col-btns"><button class="btn small-btn" data-resend="${esc(i.email)}" data-name="${esc(i.name || '')}" data-code="${esc(i.code || '')}">${ic('share', 18)}</button>
         <button class="btn small-btn danger" data-del="${esc(i.email)}" aria-label="Annuler">${ic('x', 18)}</button></span></div>`).join('')}` : ''}`;
   { const norm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -7833,7 +7910,8 @@ async function vInvite() {
   view.innerHTML = `
     <div class="card">
       <label class="f" style="margin-top:0">Nom et prénom</label><input class="in" id="t-name" autocomplete="off" placeholder="ex. Jan Peeters">
-      <label class="f">Email</label><input class="in" id="t-mail" type="email" inputmode="email" autocomplete="off" placeholder="prenom.nom@…">
+      <label class="f">Email <span class="muted small">(facultatif)</span></label><input class="in" id="t-mail" type="email" inputmode="email" autocomplete="off" placeholder="prenom.nom@…">
+      <p class="muted small" style="margin:6px 2px 0">Sans e-mail, l’app crée un identifiant (ex. jan.peeters.4821) et un QR code à montrer à la personne.</p>
     </div>
     <div class="card">${jobForm(state, await companyNames())}
       <label class="f">Supérieur direct (N+1)</label>
@@ -7846,8 +7924,12 @@ async function vInvite() {
     $('#i-mgr').onclick = () => personSheet({ title: 'Supérieur direct (N+1)', current: state.manager, noneLabel: 'Aucun supérieur direct', onPick: id => { state.manager = id; drawMgr(); } }); };
   drawMgr();
   $('#t-go').onclick = async () => {
-    const mail = $('#t-mail').value.trim(), name = $('#t-name').value.trim();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return toast('Adresse email invalide');
+    let mail = $('#t-mail').value.trim(); const name = $('#t-name').value.trim();
+    if (!mail) { // v5.15 : pas d'e-mail → identifiant
+      if (name.length < 3) return toast('Indiquez le nom et prénom');
+      const slug = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '').slice(0, 30) || 'ouvrier';
+      mail = `${slug}.${String(crypto.getRandomValues(new Uint16Array(1))[0] % 9000 + 1000)}${cloud.NO_MAIL}`;
+    } else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return toast('Adresse email invalide');
     try {
       await cloud.invite(mail, name, state.role, state.role === 'admin' ? null : state.perms, state.role === 'admin' ? null : state.projects, state.job, state.company, state.manager);
       history.replaceState(null, '', '#/team'); render();
@@ -7952,7 +8034,7 @@ async function vMember(id) {
   let t; try { t = await cloud.team(); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   const p = t.profiles.find(x => x.id === id); if (!p) return vNotFound();
   const [projects, insps] = await Promise.all([db.all('projects'), db.all('inspections')]);
-  setTop({ title: p.name || p.email, sub: p.email, back: '#/team' });
+  setTop({ title: p.name || cloud.shownId(p.email), sub: cloud.shownId(p.email), back: '#/team' });
   const mine = insps.filter(i => i.owner === id);
   const state = { role: p.role, perms: { audit: true, details: true, export: true, actions: true, ...(p.perms || {}) }, projects: p.projects, job: p.job || '', company: p.company || '' };
   view.innerHTML = `
@@ -9078,7 +9160,7 @@ function showLogin() {
         <form id="lf" autocomplete="on">
           ${mode === 'up' ? `<div id="l-inv"${invited ? '' : ' hidden'}><label class="f" for="l-name">Nom et prénom</label><input class="in" id="l-name" autocomplete="name">
           <label class="f" for="l-code">Code d’invitation <span class="muted small">(dans le message reçu)</span></label><input class="in" id="l-code" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>` : ''}
-          <label class="f">Email professionnel</label><input class="in" id="l-mail" type="email" inputmode="email" autocomplete="username" required>
+          <label class="f">Email ou identifiant</label><input class="in" id="l-mail" type="text" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="username" required>
           <label class="f">${mode === 'up' ? 'Choisissez un mot de passe' : 'Mot de passe'}</label><input class="in" id="l-pass" type="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}" minlength="${mode === 'up' ? 10 : 6}" required>${mode === 'up' ? '<small class="muted">' + PW_RULE + '</small>' : ''}
           <p class="login-err" id="l-err"></p>
           <button class="btn primary big" id="l-go">${label()}</button>
@@ -9103,7 +9185,7 @@ function showLogin() {
   };
   setTop({ title: '' });
   draw();
-  if (join) { $('#l-mail').value = join.get('e') || ''; if ($('#l-name')) $('#l-name').value = join.get('n') || ''; if ($('#l-code')) $('#l-code').value = join.get('c') || ''; $('#l-pass').focus(); }
+  if (join) { $('#l-mail').value = cloud.shownId(join.get('e') || ''); if (String(join.get('e') || '').endsWith(cloud.NO_MAIL)) $('#l-mail').readOnly = true; if ($('#l-name')) $('#l-name').value = join.get('n') || ''; if ($('#l-code')) $('#l-code').value = join.get('c') || ''; $('#l-pass').focus(); }
 }
 
 // ---------- indicateur de synchronisation ----------
