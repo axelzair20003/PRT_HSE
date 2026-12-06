@@ -2470,7 +2470,6 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
 @media (max-width: 1023px) {
   #view .mod-new { display: none !important; }
   .eq-top:not(:has(> :not(.mod-new))) { display: none; }
-  body:has(#thumb-new.on) main#view::after { content: ''; display: block; height: 72px; }
   body:has(#view .es-big) #thumb-new { display: none; }
   .seg.obs-filter { flex-wrap: nowrap; overflow-x: auto; margin: 0 -12px 12px; padding: 2px 12px; scroll-padding: 12px; }
   .seg.obs-filter button { min-height: 44px; }
@@ -2553,7 +2552,6 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
   #tab-lens.move { animation: lens-pop 380ms cubic-bezier(.32,.72,0,1); }
   @keyframes lens-pop { 0% { scale: 1; } 40% { scale: 1.14 1.08; box-shadow: 0 6px 18px rgba(11,45,91,.18), inset 0 0 0 1px rgba(255,255,255,.7); } 100% { scale: 1; } }
   /* le contenu et les boutons flottants restent au-dessus de la barre */
-  main#view { padding-bottom: calc(var(--safe-b) + 96px); }
   #thumb-new { bottom: calc(var(--safe-b) + 86px); }
   .done-bar { bottom: calc(var(--safe-b) + 78px); }
 }
@@ -2568,4 +2566,10 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
   #tab-lens { will-change: auto; }
   #tab-lens.move { will-change: transform; }
   html { overscroll-behavior-y: none; }
+}
+@media (max-width: 1023px) {
+  /* une seule réserve sous le contenu : la barre du bas (68 px + 8 px d'écart) et un peu d'air ; plus si le bouton « Nouveau » flotte */
+  main::after { height: calc(var(--safe-b) + 92px); }
+  body:has(#thumb-new.on) main::after { height: calc(var(--safe-b) + 150px); }
+  main.map-page::after { display: none; }
 }
