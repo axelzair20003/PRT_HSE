@@ -3,8 +3,10 @@
 // (dictionnaires i18n/en.json et i18n/nl.json, clé = texte français). Les données saisies (noms, constats…) ne sont jamais traduites.
 // Les intitulés Oasis déjà en anglais restent tels quels.
 let LANG = 'fr', D = null, RX = [], obs = null;
-const LOCALES = { fr: 'fr-BE', en: 'en-GB', nl: 'nl-BE' };
-export const LANGS = [['auto', 'Automatique'], ['fr', 'Français'], ['en', 'English'], ['nl', 'Nederlands']];
+const LOCALES = { fr: 'fr-BE', en: 'en-GB', nl: 'nl-BE', pt: 'pt-PT', pl: 'pl-PL', ro: 'ro-RO', tr: 'tr-TR' };
+// v5.8 : langues des ouvriers du chantier — un texte pas encore traduit s'affiche en anglais (pas en français)
+const PARTIAL = new Set(['pt', 'pl', 'ro', 'tr']);
+export const LANGS = [['auto', 'Automatique'], ['fr', 'Français'], ['nl', 'Nederlands'], ['en', 'English'], ['pt', 'Português'], ['pl', 'Polski'], ['ro', 'Română'], ['tr', 'Türkçe']];
 export const lang = () => LANG;
 export const locale = () => LOCALES[LANG];
 
@@ -13,7 +15,7 @@ export function setLangPref(v) { try { localStorage.setItem('lang', v); } catch 
 function detect() {
   for (const l of navigator.languages || [navigator.language || 'fr']) {
     const c = String(l).slice(0, 2).toLowerCase();
-    if (c === 'fr' || c === 'nl' || c === 'en') return c;
+    if (LOCALES[c]) return c;
   }
   return 'en'; // autre langue du téléphone : l'anglais est le plus partagé sur chantier
 }
@@ -23,7 +25,10 @@ export async function initI18n() {
   LANG = p === 'auto' ? detect() : p;
   document.documentElement.lang = LANG;
   if (LANG === 'fr') return;
-  try { D = await (await fetch(`i18n/${LANG}.json`)).json(); }
+  try {
+    if (PARTIAL.has(LANG)) { const [base, own] = await Promise.all(['en', LANG].map(l => fetch(`i18n/${l}.json`).then(r => r.json()))); D = Object.assign(base, own); }
+    else D = await (await fetch(`i18n/${LANG}.json`)).json();
+  }
   catch { LANG = 'fr'; document.documentElement.lang = 'fr'; return; }
   // entrées à trous : « Bonjour {x} » → expression régulière
   RX = Object.entries(D).filter(([k]) => k.includes('{')).map(([k, v]) => {

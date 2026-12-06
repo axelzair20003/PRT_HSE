@@ -2532,3 +2532,29 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
 .tm-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; min-height: 48px; background: var(--surface); border: 1px solid var(--line-2, var(--line)); border-radius: 12px; color: var(--muted); }
 .tm-search .in { flex: 1; min-width: 0; border: 0; background: none; box-shadow: none; min-height: 44px; padding: 0; font-size: 16px; }
 .tm-search .in:focus { outline: none; } .tm-search:focus-within { border-color: var(--brand-2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-2) 18%, transparent); }
+
+/* ===================== v5.8 : barre du bas flottante, pastille qui glisse (inspirée de Volvo) ===================== */
+#tab-lens { display: none; }
+@media (max-width: 1023px) {
+  #tabbar, :root[data-theme="dark"] #tabbar { left: 12px; right: 12px; bottom: calc(var(--safe-b) + 8px); padding: 6px; border: 0; border-radius: 36px; min-height: 0;
+    background: color-mix(in srgb, var(--surface) 92%, transparent); -webkit-backdrop-filter: saturate(1.8) blur(20px); backdrop-filter: saturate(1.8) blur(20px);
+    box-shadow: 0 0 0 1px rgba(11,45,91,.07), 0 8px 28px rgba(11,45,91,.16); isolation: isolate; }
+  :root[data-theme="dark"] #tabbar { box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 8px 28px rgba(0,0,0,.5); }
+  #tabbar a { min-height: 56px; border-radius: 28px; position: relative; z-index: 1; gap: 2px; transition: color 200ms ease; -webkit-tap-highlight-color: transparent; }
+  #tabbar a:active .ic { transform: scale(.9); }
+  #tabbar a .ic { transition: transform 160ms cubic-bezier(.23,1,.32,1); }
+  #tabbar a.on, :root[data-theme="dark"] #tabbar a.on { color: var(--brand); font-weight: 600; }
+  :root[data-theme="dark"] #tabbar a.on { color: #fff; }
+  #tab-lens { display: block; position: absolute; z-index: 0; left: 0; top: 6px; height: 56px; border-radius: 28px; pointer-events: none; opacity: 0;
+    background: color-mix(in srgb, var(--brand) 10%, var(--surface)); box-shadow: inset 0 0 0 1px rgba(11,45,91,.06);
+    transition: transform 380ms cubic-bezier(.32,.72,0,1), opacity 200ms ease; will-change: transform; }
+  :root[data-theme="dark"] #tab-lens { background: rgba(255,255,255,.14); }
+  #tab-lens.on { opacity: 1; }
+  #tab-lens.move { animation: lens-pop 380ms cubic-bezier(.32,.72,0,1); }
+  @keyframes lens-pop { 0% { scale: 1; } 40% { scale: 1.14 1.08; box-shadow: 0 6px 18px rgba(11,45,91,.18), inset 0 0 0 1px rgba(255,255,255,.7); } 100% { scale: 1; } }
+  /* le contenu et les boutons flottants restent au-dessus de la barre */
+  main#view { padding-bottom: calc(var(--safe-b) + 96px); }
+  #thumb-new { bottom: calc(var(--safe-b) + 86px); }
+  .done-bar { bottom: calc(var(--safe-b) + 78px); }
+}
+@media (max-width: 1023px) and (prefers-reduced-motion: reduce) { #tab-lens { transition: opacity 150ms ease; } #tab-lens.move { animation: none; } }

@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.7.0';
+export const APP_VERSION = '5.8.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -161,6 +161,23 @@ const EMPTY = {
 };
 function emptyBig(k) { const [i, t, d, cta] = EMPTY[k]; return `<div class="empty-state card es-big"><span class="es-ic">${ic(i, 30)}</span><b>${t}</b><span>${d}</span><button type="button" class="btn primary" data-enew>${ic('plus', 18)} ${cta}</button></div>`; }
 document.addEventListener('click', e => { if (e.target.closest('[data-enew]')) document.querySelector('#view .mod-new')?.click(); });
+// v5.8 : barre du bas flottante, la pastille de l'onglet actif glisse d'un onglet à l'autre (téléphone)
+let lensAt = null;
+function tabLens() {
+  const bar = document.getElementById('tabbar'); if (!bar || matchMedia('(min-width: 1024px)').matches) return;
+  let pill = document.getElementById('tab-lens');
+  if (!pill) { pill = document.createElement('i'); pill.id = 'tab-lens'; pill.setAttribute('aria-hidden', 'true'); bar.prepend(pill); }
+  const a = bar.querySelector('a.on:not([hidden])');
+  if (!a || !a.offsetWidth) { pill.classList.remove('on'); lensAt = null; return; }
+  const x = a.offsetLeft, w = a.offsetWidth;
+  pill.style.width = w + 'px';
+  if (lensAt === null) { pill.style.transition = 'none'; pill.style.transform = `translateX(${x}px)`; void pill.offsetWidth; pill.style.transition = ''; }
+  else if (lensAt !== x) { pill.classList.remove('move'); void pill.offsetWidth; pill.classList.add('move'); pill.style.transform = `translateX(${x}px)`; }
+  pill.classList.add('on'); lensAt = x;
+}
+window.addEventListener('resize', () => { lensAt = null; tabLens(); });
+// la pastille part dès le toucher, sans attendre que l'écran suivant soit prêt
+document.getElementById('tabbar')?.addEventListener('pointerdown', e => { const a = e.target.closest('#tabbar a'); if (!a || matchMedia('(min-width: 1024px)').matches) return; document.querySelectorAll('#tabbar a').forEach(x => x.classList.toggle('on', x === a)); tabLens(); });
 const helpAction = { icon: 'help', aria: 'Barème', onClick: () => showScale() };
 function showScale() {
   openSheet(`<h3>Barème de notation</h3>
@@ -914,6 +931,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.8', 'Décembre 2026', ['Barre du bas flottante : la pastille glisse d’un onglet à l’autre', 'Quatre nouvelles langues pour les écrans du terrain : portugais, polonais, roumain et turc (le reste s’affiche en anglais)']],
   ['5.7', 'Décembre 2026', ['Taille du texte au choix dans Réglages : normale, grande ou très grande', 'Prête pour les gros chantiers : actions, équipements et communications s’affichent par 50, même avec des milliers de fiches', 'Équipe : recherche par nom, fonction ou entreprise, affichage par 50', 'Sur ordinateur, le bouton « Nouveau » du bandeau passe en blanc']],
   ['5.6', 'Décembre 2026', ['Listes plus lisibles sur téléphone : le bouton « Nouveau » flotte en bas à droite, les filtres tiennent sur une ligne', 'Écrans vides utiles : chaque module explique à quoi il sert et propose de commencer', 'Sous-traitants : chiffres clés en tête et outils rangés', 'Sur ordinateur : fond clair partout, bandeau du haut moins haut, menu de gauche complet', 'Réglages : un seul profil, deux colonnes sur grand écran', 'Textes un peu plus grands : plus aucun texte sous 12 points']],
   ['5.5', 'Décembre 2026', ['Espace créateur repensé : chiffres clés, ce qui demande une action, état de l’app', 'Réglages rangés par rubrique, avec votre profil en tête', 'Menu de gauche plus lisible sur ordinateur']],
@@ -7247,7 +7265,7 @@ async function vSettings() {
     <div class="section-head"><span>Préférences</span></div>
     <div class="card set-prefs">
       ${cloud.enabled ? '' : `<label class="f" style="margin-top:0">Inspecteur par défaut</label><input class="in" data-s="inspector" list="hse-list" value="${esc(st.inspector)}" autocomplete="off">`}
-      <label class="f" style="margin-top:0">Langue</label><select class="in" id="ui-lang" data-noi18n>${LANGS.map(([v, l]) => `<option value="${v}" ${langPref() === v ? 'selected' : ''}>${v === 'auto' ? { fr: 'Automatique (langue du téléphone)', en: 'Automatic (phone language)', nl: 'Automatisch (taal van de telefoon)' }[lang()] : l}</option>`).join('')}</select>
+      <label class="f" style="margin-top:0">Langue</label><select class="in" id="ui-lang" data-noi18n>${LANGS.map(([v, l]) => `<option value="${v}" ${langPref() === v ? 'selected' : ''}>${v === 'auto' ? ({ fr: 'Automatique (langue du téléphone)', nl: 'Automatisch (taal van de telefoon)', pt: 'Automático (língua do telemóvel)', pl: 'Automatycznie (język telefonu)', ro: 'Automat (limba telefonului)', tr: 'Otomatik (telefon dili)' }[lang()] || 'Automatic (phone language)') : l}</option>`).join('')}</select>
       <label class="f">Affichage</label><div class="seg" id="theme">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([v, l]) => `<button data-val="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}" aria-pressed="${(st.theme || 'auto') === v}">${l}</button>`).join('')}</div>
       <label class="f set-ts-l">Taille du texte</label><div class="seg set-ts" id="tsize">${[['1', 'Normale'], ['1.15', 'Grande'], ['1.3', 'Très grande']].map(([v, l]) => `<button data-val="${v}" class="${textSize() === v ? 'on' : ''}" aria-pressed="${textSize() === v}">${l}</button>`).join('')}</div>
       <label class="row check-line perm-row" style="margin-top:12px"><span class="grow"><b>Joindre les photos aux actions envoyées</b><small>« Envoyer à l’entreprise » : décochez si le client interdit de diffuser les photos du site</small></span>
@@ -8366,6 +8384,7 @@ async function render() {
     const m = path.match(re);
     if (!m) continue;
     document.querySelectorAll('#tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
+    tabLens();
     document.body.classList.toggle('is-fiche', /^\/(obs|action|incident|permit|rams|event|equip|chem|metric|lift|eqreq|start)\/[^/]+$|^\/(settings|privacy|start|projects|companies|team)$/.test(path));
     lateBadge();
     try {
