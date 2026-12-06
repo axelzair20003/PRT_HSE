@@ -2245,3 +2245,6 @@ a.mf-row, a.mf-row:hover { text-decoration: none; color: var(--ink); }
 :root[data-theme="dark"] .tb-date.late { color: #FF8A80; }
 /* v4.99 : le message ne recouvre pas le bouton collé en bas */
 @media (max-width: 1023px) { body:has(.done-bar) #toast { bottom: calc(146px + env(safe-area-inset-bottom)); } }
+/* v5.1 : filtres du plan et lien d'aide à la taille d'un doigt */
+.map-chips button { min-height: 44px; }
+.sos-p a { display: inline-block; padding: 11px 0; }

@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.0.0';
+export const APP_VERSION = '5.1.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -27,9 +27,11 @@ const isLate = a => a.status !== 'Closed' && a.dueDate && a.dueDate < todayISO()
 const clamp01 = v => Math.min(1, Math.max(0, v));
 const pendingSaves = new Set();
 const debounce = (fn, ms = 400) => {
-  let t;
-  const d = (...a) => { clearTimeout(t); pendingSaves.add(d); t = setTimeout(() => { pendingSaves.delete(d); fn(...a); }, ms); };
-  d.flush = (...a) => { clearTimeout(t); pendingSaves.delete(d); return fn(...a); };
+  // v5.1 : même en tapant sans s'arrêter, on enregistre au moins toutes les 1,5 s (rien de plus à perdre si l'app est coupée)
+  let t, first = 0;
+  const run = (...a) => { first = 0; pendingSaves.delete(d); return fn(...a); };
+  const d = (...a) => { clearTimeout(t); pendingSaves.add(d); const now = Date.now(); first ||= now; if (now - first >= 1500) { run(...a); return; } t = setTimeout(() => run(...a), ms); };
+  d.flush = (...a) => { clearTimeout(t); return run(...a); };
   return d;
 };
 const PALETTE = ['#E65100', '#6D4C41', '#C62828', '#00897B', '#AD1457', '#1565C0', '#6A1B9A', '#2E7D32', '#F9A825', '#455A64', '#00ACC1', '#7CB342'];
@@ -58,6 +60,14 @@ function ghost(store, doc) {
   return () => { base = sigOf(doc); };
 }
 const onCleanup = f => cleanups.push(f);
+// v5.1 : l'écran reste allumé pendant un audit (téléphone tenu à la main, yeux sur le chantier). Sans effet si le téléphone ne le permet pas.
+function keepAwake() {
+  if (!navigator.wakeLock) return;
+  let lock = null;
+  const ask = () => { if (!document.hidden) navigator.wakeLock.request('screen').then(l => { lock = l; }).catch(() => {}); };
+  ask(); document.addEventListener('visibilitychange', ask);
+  onCleanup(() => { document.removeEventListener('visibilitychange', ask); try { lock?.release(); } catch { /* déjà relâché */ } lock = null; });
+}
 
 function toast(msg, ms = 2200) {
   const t = $('#toast'); t.textContent = msg; t.classList.toggle('ok', /^(Observation enregistrée|Action enregistrée|Produit enregistré|Permis approuvé|RAMS approuvée|Lifting plan validé|Approuvée? ·|Validé ·|Projet créé|Accès appliqués)/.test(msg)); t.classList.add('show');
@@ -879,6 +889,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.1', 'Décembre 2026', ['L’écran reste allumé pendant un audit', 'Texte enregistré au moins toutes les 1,5 seconde, même en tapant sans pause', 'Filtres du plan plus faciles à toucher']],
   ['5.0', 'Décembre 2026', ['Android : petite vibration quand une fiche est enregistrée, et raccourcis en appuyant longtemps sur l’icône', 'Réglages : rubrique « Informations légales » (confidentialité, mentions légales, conditions, licences)', 'Confidentialité : le suivi des pannes et l’assistant IA y sont maintenant décrits', 'Produit dangereux : bouton « Enregistrer » sous le pouce, plus de fiche vide après une tuile touchée par erreur']],
   ['4.99', 'Décembre 2026', ['Incident : le bouton « Déclarer » reste sous le pouce', 'Anglais et néerlandais : accueil, aide et messages récents traduits']],
   ['4.98', 'Décembre 2026', ['Une fiche ouverte par erreur ne laisse plus de brouillon vide', 'Action corrective : bouton « Enregistrer » sous le pouce', 'Textes plus lisibles en plein soleil (barre du bas, étiquettes)', 'L’onglet du bas s’appelle « Accueil »']],
@@ -1758,6 +1769,7 @@ function lockedView(insp, sub, acts) {
 async function vInsp(id) {
   const insp = await db.get('inspections', id);
   if (!insp || insp.deleted) return vNotFound();
+  keepAwake();
   db.setMeta('lastInsp', { id, at: Date.now() }).catch(() => {});
   const { subs, plans } = await maps();
   const sub = { name: auditLabel(insp, subs), color: auditColor(insp, subs) };
@@ -1845,6 +1857,7 @@ async function vTheme(id, ref) {
   const insp = await db.get('inspections', id);
   if (!insp) return vNotFound();
   if (isLocked(insp)) { location.replace('#/insp/' + id); return; }
+  keepAwake();
   db.setMeta('lastInsp', { id, ref, at: Date.now() }).catch(() => {});
   const th = THEMES.find(t => t.ref === ref);
   const idx = THEMES.indexOf(th);
