@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.4.0';
+export const APP_VERSION = '5.5.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -894,6 +894,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.5', 'Décembre 2026', ['Espace créateur repensé : chiffres clés, ce qui demande une action, état de l’app', 'Réglages rangés par rubrique, avec votre profil en tête', 'Menu de gauche plus lisible sur ordinateur']],
   ['5.4', 'Décembre 2026', ['Double authentification : code à 6 chiffres, obligatoire sur ordinateur', 'Verrou Face ID à l’ouverture de l’app sur téléphone (Réglages)', 'Mot de passe oublié : un créateur peut aussi dépanner un administrateur', 'Retirer la double authentification d’une personne qui a perdu son téléphone']],
   ['5.2', 'Décembre 2026', ['Permis et levage : le bouton d’envoi reste sous le pouce', 'Longues listes affichées par 50, avec un bouton pour voir la suite', 'Le nom de l’entreprise générale se règle dans la configuration du projet']],
   ['5.1', 'Décembre 2026', ['L’écran reste allumé pendant un audit', 'Texte enregistré au moins toutes les 1,5 seconde, même en tapant sans pause', 'Filtres du plan plus faciles à toucher']],
@@ -6648,23 +6649,67 @@ async function vStudio() {
         <div class="st-acts"><a class="btn primary" href="#/project/${p.id}">Configurer</a>${p.archived || p.id === PROJECT?.id ? '' : `<button type="button" class="btn" data-open="${esc(p.id)}">Ouvrir ce projet</button>`}</div>
       </div></article>`;
   };
-  const tool = (attr, icon, t, d) => `<${attr.startsWith('href') ? 'a' : 'button type="button"'} class="st-tool" ${attr}><span class="set-ic">${ic(icon, 20)}</span><span class="grow"><b>${t}</b><small>${d}</small></span>${ic('chevron', 18)}</${attr.startsWith('href') ? 'a' : 'button'}>`;
+  // v5.5 : cockpit du créateur — chiffres clés, ce qui demande une action, chantiers, outils rangés par sujet, état de l'app
+  const tool = (attr, icon, t, d) => `<${attr.startsWith('href') ? 'a' : 'button type="button"'} class="ck-tool" ${attr}><span class="set-ic">${ic(icon, 20)}</span><span class="grow"><b>${t}</b><small>${d}</small></span>${ic('chevron', 18)}</${attr.startsWith('href') ? 'a' : 'button'}>`;
+  const live = list.filter(p => !p.archived), weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
+  let nWeek = 0; for (const st of ['observations', 'actions', 'incidents', 'permits', 'inspections', 'rams', 'lifts']) nWeek += (await db.all(st)).filter(x => !x.deleted && (x.createdAt || '') >= weekAgo).length;
+  const att = [];
+  for (const p of live) { const todo = projLamps(p, plans).filter(x => !x.ok); if (todo.length) att.push(['gear', `${p.name} : ${todo.length} réglage${todo.length > 1 ? 's' : ''} à finir`, todo.map(x => x.l).join(', '), `href="#/project/${p.id}"`]); }
+  if (own && nFb) att.push(['bulb', `${nFb} retour${nFb > 1 ? 's' : ''} de l’équipe à lire`, 'Idées et problèmes signalés', 'href="#/feedback"']);
+  if (cloud.enabled && !cloud.mfaOn()) att.push(['shield', 'Double authentification désactivée', 'Protégez votre compte : il donne accès à tout', 'href="#/settings"']);
+  const bk = await db.getMeta('lastServerBackup');
+  if (teamOn() && own && (!bk || Date.now() - new Date(bk).getTime() > 8 * 864e5)) att.push(['download', 'Sauvegarde sur PC à refaire', bk ? `Dernière le ${dateFR(String(bk).slice(0, 10))}` : 'Jamais téléchargée sur cet appareil', 'data-tool="backup"']);
+  const first = (cloud.enabled ? cloud.myName() : '').split(/[\s@]/)[0];
+  const kpi = (n, l, href) => `<a class="ck-kpi" href="${href}"><b>${n}</b><span>${l}</span></a>`;
+  const kv = (k, v, cls = '') => `<div class="ck-kv"><span>${k}</span><b class="${cls}">${v}</b></div>`;
+  const pcard = p => {
+    const L = projLamps(p, plans), done = L.filter(x => x.ok).length, pl = plans.find(x => pid(x) === p.id && x.blobId), nMod = PROJECT_MODS.length - (p.modulesOff || []).length, nP = teamOn() ? projPeople(p).length : null, nC = (p.companyIds || []).length;
+    return `<article class="ck-card ${p.archived ? 'archived' : ''}" style="--c:${esc(p.color || '#0B2D5B')}">
+      <a class="ck-plan" href="#/project/${p.id}" aria-label="Configurer ${esc(p.name)}">${pl ? `<img alt="" data-img="${pl.blobId}">` : `<span>${ic('map', 24)}<small>Pas encore de plan</small></span>`}
+        ${p.archived ? '<em class="ck-chip off">Archivé</em>' : p.id === PROJECT?.id ? '<em class="ck-chip">Projet ouvert</em>' : ''}</a>
+      <div class="ck-body">
+        <div class="ck-top"><span class="ck-mono">${esc(p.code && p.code.length <= 4 ? p.code.toUpperCase() : initialsOf(p.name || p.code || ''))}</span>
+          <span class="grow"><b>${esc(p.name)}</b><small>${esc([p.site, p.client].filter(Boolean).join(' · ') || 'Site à préciser')}</small></span></div>
+        <div class="ck-prog"><div class="st-bar" role="img" aria-label="${done} réglages faits sur ${L.length}">${L.map((x, k) => `<i class="${x.ok ? 'ok' : ''}" style="--i:${k}" title="${esc(x.l)}"></i>`).join('')}</div>
+          <span class="${done === L.length ? 'ok' : ''}">${done === L.length ? `${ic('check', 14)} Prêt pour l’équipe` : `${done} / ${L.length} réglages`}</span></div>
+        <div class="ck-facts">${nP === null ? '' : `<span>${ic('users', 15)} ${nP}</span>`}<span>${ic('building', 15)} ${nC}</span><span>${ic('grid', 15)} ${nMod} / ${PROJECT_MODS.length}</span></div>
+        <div class="ck-acts"><a class="btn primary" href="#/project/${p.id}">Configurer</a>${p.archived || p.id === PROJECT?.id ? '' : `<button type="button" class="btn" data-open="${esc(p.id)}">Ouvrir</button>`}</div>
+      </div></article>`;
+  };
   view.innerHTML = `
-    <div class="st-lead"><p>${own ? 'Ici, vous préparez chaque chantier avant de l’ouvrir à l’équipe : son plan, ses entreprises, ses modules, et qui valide quoi.' : 'Vous réglez ici vos chantiers : plan, entreprises, équipe et modules. Créer ou archiver un projet est réservé aux créateurs de l’app.'}</p>
-      ${own ? `<a class="btn primary" href="#/project/new">${ic('plus', 18)} Nouveau projet</a>` : ''}</div>
-    <div class="st-grid">${list.map(card).join('') || '<div class="card empty-state"><b>Aucun projet pour le moment</b><span class="muted">Créez le premier chantier pour commencer.</span></div>'}</div>
-    <div class="section-head"><span>Outils</span></div>
-    <div class="st-tools">
-      ${tool('href="#/team"', 'users', 'Personnes et droits', teamOn() ? `${nPeople} compte${nPeople > 1 ? 's' : ''} · inviter, attribuer une fonction et des projets` : 'Disponible en mode équipe')}
-      ${tool('href="#/companies"', 'building', 'Annuaire des entreprises', `${nComp} entreprise${nComp > 1 ? 's' : ''} · à cocher ensuite projet par projet`)}
-      ${own ? tool('href="#/feedback"', 'bulb', 'Retours et idées', nFb ? `${nFb} à traiter · ce que l’équipe propose ou signale` : 'Ce que l’équipe propose ou signale') : ''}
-      ${tool('data-tool="rules"', 'permit', 'Qui valide quoi', 'Permis, RAMS et lifting plans : les règles appliquées')}
-      ${teamOn() ? tool('data-tool="viewas"', 'eye', 'Voir comme…', 'Vérifier ce que voit un conducteur, un client, un HSE') : ''}
-      ${teamOn() && own ? tool('data-tool="backup"', 'download', 'Sauvegarde complète', 'Télécharger toutes les données et les photos du serveur') : ''}
-      ${tool('href="#/settings"', 'gear', 'Réglages de l’app', 'Nom, logo, langue, notifications')}
+    <section class="ck-hero">
+      <div class="ck-hello"><h2>${first ? `Bonjour ${esc(first)}` : 'Bonjour'}</h2><p>${own ? 'Vous préparez chaque chantier avant de l’ouvrir à l’équipe : plan, entreprises, modules, et qui valide quoi.' : 'Vous réglez ici vos chantiers. Créer ou archiver un projet est réservé aux créateurs de l’app.'}</p></div>
+      <div class="ck-kpis">${kpi(live.length, live.length > 1 ? 'chantiers actifs' : 'chantier actif', '#/studio')}${teamOn() ? kpi(nPeople, nPeople > 1 ? 'personnes' : 'personne', '#/team') : kpi(nComp, nComp > 1 ? 'entreprises' : 'entreprise', '#/companies')}${kpi(nWeek, 'fiches créées en 7 jours', '#/suivi')}${own ? kpi(nFb, nFb > 1 ? 'retours à lire' : 'retour à lire', '#/feedback') : ''}</div>
+    </section>
+    <div class="ck-cols">
+      <div class="ck-main">
+        <div class="ck-head"><h3>Chantiers</h3>${own ? `<a class="btn primary" href="#/project/new">${ic('plus', 18)} Nouveau projet</a>` : ''}</div>
+        <div class="ck-grid">${list.map(pcard).join('') || '<div class="card empty-state"><b>Aucun projet pour le moment</b><span class="muted">Créez le premier chantier pour commencer.</span></div>'}</div>
+      </div>
+      <aside class="ck-aside">
+        <div class="ck-panel"><h3>À régler <span class="ck-n ${att.length ? 'warn' : ''}">${att.length}</span></h3>
+          ${att.length ? att.map(([i, t, d, at]) => `<${at.startsWith('href') ? 'a' : 'button type="button"'} class="ck-att" ${at}><span class="ck-dot">${ic(i, 16)}</span><span class="grow"><b>${esc(t)}</b><small>${esc(d)}</small></span>${ic('chevron', 16)}</${at.startsWith('href') ? 'a' : 'button'}>`).join('')
+            : `<p class="ck-ok">${ic('check', 18)} Tout est en ordre.</p>`}</div>
+        <div class="ck-panel"><h3>État de l’app</h3>
+          ${kv('Version', APP_VERSION)}${kv('Données', cloud.enabled ? 'Serveur de l’équipe' : 'Sur cet appareil')}${kv('Connexion', navigator.onLine ? 'En ligne' : 'Hors ligne', navigator.onLine ? 'ok' : 'warn')}
+          ${cloud.enabled ? kv('Double authentification', cloud.mfaOn() ? 'Activée' : 'Désactivée', cloud.mfaOn() ? 'ok' : 'warn') : ''}${cloud.enabled ? kv('Sauvegarde serveur', 'Chaque dimanche') : ''}${kv('Assistant IA', PROJECT?.aiOff ? 'Coupé sur ce projet' : 'Actif')}</div>
+      </aside>
     </div>
-    ${teamOn() ? `<div class="section-head"><span>Créateurs et admins</span></div>
-    <p class="muted small" style="margin:-4px 2px 10px">Un créateur gère toute l’app : projets, admins, sauvegardes. Un admin de chantier gère l’équipe et les réglages des chantiers, sans pouvoir créer ni archiver un projet.</p>
+    <div class="ck-head"><h3>Outils</h3></div>
+    <div class="ck-tools">
+      <div class="ck-tg"><h4>Équipe</h4>
+        ${tool('href="#/team"', 'users', 'Personnes et droits', teamOn() ? `${nPeople} compte${nPeople > 1 ? 's' : ''} · inviter, fonctions, projets` : 'Disponible en mode équipe')}
+        ${teamOn() ? tool('data-tool="viewas"', 'eye', 'Voir comme…', 'L’écran d’un conducteur, d’un client, d’un HSE') : ''}
+        ${own ? tool('href="#/feedback"', 'bulb', 'Retours et idées', nFb ? `${nFb} à traiter` : 'Ce que l’équipe propose ou signale') : ''}</div>
+      <div class="ck-tg"><h4>Chantier</h4>
+        ${tool('href="#/companies"', 'building', 'Annuaire des entreprises', `${nComp} entreprise${nComp > 1 ? 's' : ''} · à cocher projet par projet`)}
+        ${tool('data-tool="rules"', 'permit', 'Qui valide quoi', 'Permis, RAMS et lifting plans')}</div>
+      <div class="ck-tg"><h4>Application</h4>
+        ${teamOn() && own ? tool('data-tool="backup"', 'download', 'Sauvegarde complète', 'Toutes les données et les photos') : ''}
+        ${tool('href="#/settings"', 'gear', 'Réglages de l’app', 'Nom, logo, langue, sécurité')}</div>
+    </div>
+    ${teamOn() ? `<div class="ck-head"><h3>Créateurs et admins</h3></div>
+    <p class="muted small" style="margin:-6px 2px 10px;max-width:70ch">Un créateur gère toute l’app : projets, admins, sauvegardes. Un admin de chantier gère l’équipe et les réglages des chantiers, sans pouvoir créer ni archiver un projet.</p>
     <div class="card st-lv" id="st-lv"><p class="muted small" style="margin:0">Chargement…</p></div>` : ''}`;
   // v4.92 : qui est créateur, qui est admin de chantier (seul un créateur peut nommer ou retirer)
   const drawLevels = async () => {
@@ -7111,6 +7156,40 @@ async function pushCard() {
 }
 const PW_RULE = '10 caractères minimum, avec majuscule, minuscule et chiffre.';
 const strongPw = p => p.length >= 10 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p);
+/** v5.5 : met en forme les Réglages — carte profil, rubriques dans un ordre logique, sommaire à gauche sur PC */
+function settingsLayout() {
+  const ORDER = [['Mon compte', 'compte', 'me'], ['Préférences', 'pref', 'gear'], ['Notifications', 'notif', 'megaphone'], ['Apparence de l’app', 'look', 'edit'], ['Administration', 'admin', 'shield'],
+    ['Audits PRT', 'prt', 'clipboard'], ['Données et sauvegarde', 'data', 'download'], ['Aide', 'help', 'lifebuoy'], ['Informations légales', 'legal', 'book'], ['Zone sensible', 'danger', 'trash']];
+  const kids = [...view.children], secs = []; let cur = null; const before = [], after = [];
+  for (const el of kids) {
+    if (el.classList.contains('section-head')) { cur = { title: el.querySelector('span')?.textContent.trim() || '', els: [el] }; secs.push(cur); }
+    else if (el.classList.contains('set-foot')) { after.push(el); cur = null; }
+    else if (cur) cur.els.push(el); else (secs.length ? after : before).push(el);
+  }
+  if (!secs.length) return;
+  const rank = t => { const k = ORDER.findIndex(o => o[0] === t); return k < 0 ? 50 : k; };
+  secs.sort((a, b) => rank(a.title) - rank(b.title));
+  const nm = cloud.enabled ? cloud.myName() : '', mail = cloud.enabled ? (cloud.profile?.email || '') : '';
+  const role = !cloud.enabled ? 'Données sur cet appareil' : cloud.isOwner() ? 'Créateur de l’app' : cloud.isAdmin() ? 'Administrateur' : (jobName(cloud.profile?.job) || 'Compte');
+  const wrap = document.createElement('div'); wrap.className = 'set-wrap';
+  const rail = document.createElement('nav'); rail.className = 'set-rail'; rail.setAttribute('aria-label', 'Rubriques des réglages');
+  const body = document.createElement('div'); body.className = 'set-body';
+  body.innerHTML = `<div class="set-me"><span class="sm-av">${nm ? esc(initialsOf(nm)) : ic('me', 26)}</span>
+      <span class="sm-t"><b>${esc(nm || 'Mon compte')}</b><small>${esc([role, mail && mail !== nm ? mail : ''].filter(Boolean).join(' · '))}</small></span>
+      <span class="sm-tags">${PROJECT ? `<span class="sm-tag">${esc(PROJECT.name)}</span>` : ''}<span class="sm-tag soft">Version ${APP_VERSION}</span></span></div>`;
+  before.forEach(el => body.append(el));
+  for (const sec of secs) {
+    const o = ORDER.find(x => x[0] === sec.title), k = o?.[1] || 'x' + rank(sec.title);
+    const box = document.createElement('section'); box.className = 'set-sec' + (k === 'danger' ? ' is-danger' : ''); box.id = 'set-' + k;
+    sec.els.forEach(el => box.append(el)); body.append(box);
+    const b = document.createElement('button'); b.type = 'button'; b.dataset.go = 'set-' + k; b.innerHTML = `${ic(o?.[2] || 'gear', 18)}<span>${esc(sec.title)}</span>`; rail.append(b);
+  }
+  after.forEach(el => body.append(el));
+  wrap.append(rail, body); view.append(wrap); view.classList.add('v-settings');
+  rail.firstElementChild?.classList.add('on');
+  rail.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; rail.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    document.getElementById(b.dataset.go)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); });
+}
 async function vSettings() {
   setTimeout(pushCard, 200);
   setTop({ title: 'Réglages', back: '#/' });
@@ -7238,6 +7317,7 @@ async function vSettings() {
   $('#bk-srv')?.addEventListener('click', serverBackupNow);
   if ($('#rs')) $('#rs').onchange = e => restoreFile(e.target.files[0]);
   $('#guide')?.addEventListener('click', guideSheet);
+  settingsLayout();
 }
 /** Restaure une sauvegarde ou un kit de démarrage (.json) */
 async function restoreFile(f, kit = false) {
@@ -8210,6 +8290,12 @@ function drawSideFoot() {
     <span class="side-pname"><small class="side-lbl">Projet actif</small><b>${esc(PROJECT.name)}</b><small>${esc(PROJECT.site || 'Changer de projet')}</small></span>${ic('chevron', 18)}</button>
     <span class="side-ver">${esc(BRAND.name)} · version ${APP_VERSION}</span>` : '';
   f.querySelector('.side-proj')?.addEventListener('click', () => projectSheet());
+  // v5.5 : en bas du menu (PC), la personne connectée et l'accès aux réglages
+  let u = document.getElementById('side-user');
+  if (!u) { u = document.createElement('a'); u.id = 'side-user'; u.href = '#/settings'; u.className = 'pc-only'; document.getElementById('tabbar')?.append(u); }
+  const nm = cloud.enabled ? cloud.myName() : '', role = !cloud.enabled ? 'Cet appareil' : cloud.isOwner() ? 'Créateur' : cloud.isAdmin() ? 'Administrateur' : (jobName(cloud.profile?.job) || 'Compte');
+  u.innerHTML = `<span class="su-av">${nm ? esc(initialsOf(nm)) : ic('me', 20)}</span><span class="su-t"><b>${esc(nm || 'Mon compte')}</b><small>${esc(role)}</small></span>${ic('gear', 18)}`;
+  u.setAttribute('aria-label', 'Mon compte et réglages');
 }
 let lastPath = null, staleRedraw = false;
 async function render() {
