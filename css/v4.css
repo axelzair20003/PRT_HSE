@@ -2717,3 +2717,22 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
 .sa-list { max-height: 44dvh; overflow: auto; overscroll-behavior: contain; }
 .sa-row { cursor: pointer; } .sa-row input { width: 22px; height: 22px; flex: none; accent-color: var(--brand); }
 .set-upd { display: flex; margin: 4px auto 24px; min-height: 44px; font-size: 14px; }
+
+/* ===================== v5.17 : code à 4 chiffres ===================== */
+.pin-sh { text-align: center; }
+.pin-dots { display: flex; justify-content: center; gap: 18px; margin: 18px 0 6px; }
+.pin-dots i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--brand); transition: background-color .12s ease-out; }
+.pin-dots i.on { background: var(--brand); }
+.pin-dots.shake { animation: pin-shake .35s cubic-bezier(.36, .07, .19, .97); }
+@keyframes pin-shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+@media (prefers-reduced-motion: reduce) { .pin-dots.shake { animation: none; } }
+.pin-err { min-height: 20px; margin: 0 0 6px; }
+.pin-keys { display: grid; grid-template-columns: repeat(3, 76px); justify-content: center; gap: 14px 22px; margin: 6px 0 12px; }
+.pin-keys button { width: 76px; height: 76px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 28px; font-weight: 500; font-variant-numeric: tabular-nums; touch-action: manipulation; transition: transform .1s ease-out, background-color .1s; }
+.pin-keys button:active { transform: scale(.94); background: var(--surface-2, #EEF1F5); }
+#app-lock .pin-dots i { border-color: #fff; } #app-lock .pin-dots i.on { background: #fff; }
+#app-lock .pin-keys button { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.22); color: #fff; }
+#app-lock .pin-keys button:active { background: rgba(255,255,255,.22); }
+#app-lock .al-keys { margin-bottom: 8px; }
+#app-lock .al-keys .al-go { display: grid; place-items: center; width: 76px; font-size: 0; }
+@media (max-height: 700px) { .pin-keys { grid-template-columns: repeat(3, 64px); gap: 10px 20px; } .pin-keys button { width: 64px; height: 64px; font-size: 24px; } }

@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.16.0';
+export const APP_VERSION = '5.17.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -986,6 +986,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.17', 'Décembre 2026', ['Code à 4 chiffres pour rouvrir l’app sur téléphone, en plus de Face ID (le code sert aussi si Face ID ne reconnaît pas). Gardé seulement sur le téléphone ; 5 erreurs = reconnexion avec le mot de passe.', 'Comptes sans e-mail : mot de passe plus simple (8 caractères avec un chiffre et une lettre).', 'Après la connexion sur téléphone, l’app propose une fois de choisir un code.']],
   ['5.16', 'Décembre 2026', ['Accès en lot : depuis le personnel d’une entreprise, l’admin crée les accès de plusieurs personnes d’un coup et imprime une planche A4 de cartes QR (nom, identifiant, mode d’emploi en français, anglais et néerlandais) à remettre à l’accueil sécurité.', 'Une personne qui a créé son compte n’est plus comptée deux fois dans l’équipe du chantier.', 'Bouton « Vérifier les mises à jour » dans Réglages.', 'Nouveau sous-titre sur l’écran de connexion.']],
   ['5.15', 'Décembre 2026', ['Accès sans e-mail : l’admin crée la personne, l’app lui donne un identifiant (ex. jan.peeters.4821) et affiche un QR code. La personne le scanne avec son téléphone et choisit seulement son mot de passe.', 'Connexion avec e-mail ou identifiant.', 'Personnel des entreprises : import d’une liste Excel (noms, fonctions, badges, accueil sécurité, dates de validité des formations), avec un modèle à remplir et un aperçu avant d’importer. Rien n’est effacé, pas de doublon.']],
   ['5.14', 'Décembre 2026', ['Admin de chantier : un créateur peut nommer un admin limité à certains chantiers. Il y gère l’équipe, les accès, les absences, les réglages et les validations, sans voir les autres chantiers.', 'Alerte quand un chantier n’a pas d’admin, ou quand son admin est absent.']],
@@ -7497,7 +7498,10 @@ async function pushCard() {
   });
 }
 const PW_RULE = '10 caractères minimum, avec majuscule, minuscule et chiffre.';
-const strongPw = p => p.length >= 10 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p);
+const strongPw = (p, simple = false) => simple ? p.length >= 8 && /\d/.test(p) && /\D/.test(p) && !/^(.)\1+$/.test(p) : p.length >= 10 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p);
+/** v5.17 : compte sans e-mail (ouvrier) → mot de passe plus simple, compensé par le code à 4 chiffres et la limite d'essais */
+const PW_SIMPLE = '8 caractères minimum, avec au moins un chiffre et une lettre.';
+const isSimpleAcc = (mail = cloud.profile?.email) => String(mail || '').endsWith(cloud.NO_MAIL) && cloud.profile?.role !== 'admin';
 /** v5.5 : met en forme les Réglages — carte profil, rubriques dans un ordre logique, sommaire à gauche sur PC */
 function settingsLayout() {
   // v5.14 : trois groupes fixes. Pour moi (colonne 1), Pour le chantier (colonne 2, admins), puis légal et zone sensible en bas
@@ -7622,7 +7626,8 @@ async function vSettings() {
     <div class="menu-list set-list">
       <button type="button" id="pw">${ic('lock')}<span class="grow"><b>Changer mon mot de passe</b></span>${ic('chevron')}</button>
       <button type="button" id="mfa">${ic('shield')}<span class="grow"><b>Double authentification</b><small>${cloud.mfaOn() ? 'Activée · code demandé à chaque nouvelle connexion' : isDesktop() ? 'Obligatoire sur ordinateur' : 'Désactivée · recommandée'}</small></span>${cloud.mfaOn() ? '<span class="set-on">Activée</span>' : ic('chevron')}</button>
-      <button type="button" id="lockset" hidden>${ic('lock')}<span class="grow"><b>Verrouiller avec Face ID</b><small>${lockCfg() ? 'Activé · demandé à l’ouverture et après 5 min' : 'Face ID ou empreinte à chaque ouverture de l’app'}</small></span><span class="set-on">${lockCfg() ? 'Activé' : ''}</span></button>
+      <button type="button" id="lockset" hidden>${ic('lock')}<span class="grow"><b>Verrouiller avec Face ID</b><small>${lockCfg()?.id ? 'Activé · demandé à l’ouverture et après 5 min' : 'Face ID ou empreinte à chaque ouverture de l’app'}</small></span><span class="set-on">${lockCfg()?.id ? 'Activé' : ''}</span></button>
+      ${isDesktop() ? '' : `<button type="button" id="pinset">${ic('lock')}<span class="grow"><b>Code à 4 chiffres</b><small>${lockCfg()?.pin ? 'Activé · ouvre l’app, aussi si Face ID ne marche pas' : 'Pour rouvrir l’app sans retaper le mot de passe'}</small></span>${lockCfg()?.pin ? '<span class="set-on">Activé</span>' : ic('chevron')}</button>`}
       <button type="button" id="logout" class="is-danger">${ic('logout')}<span class="grow"><b>Se déconnecter</b></span></button>
     </div>` : ''}
     <div class="section-head"><span>Zone sensible</span></div>
@@ -7644,9 +7649,16 @@ async function vSettings() {
   });
   if (!isDesktop()) lockAvailable().then(ok => { const b = $('#lockset'); if (!b || !ok) return; b.hidden = false;
     b.onclick = async () => {
-      if (lockCfg()) { if (await confirmBox('Retirer le verrou Face ID ?', 'L’app s’ouvrira sans Face ID sur ce téléphone.', 'Retirer')) { localStorage.removeItem(LOCK_KEY); toast('Verrou retiré'); render(); } return; }
+      if (lockCfg()?.id) { if (await confirmBox('Retirer le verrou Face ID ?', lockCfg()?.pin ? 'L’app s’ouvrira avec le code à 4 chiffres.' : 'L’app s’ouvrira sans Face ID sur ce téléphone.', 'Retirer')) { lockSave({ ...lockCfg(), id: null }); toast('Face ID retiré'); render(); } return; }
       try { await lockEnable(); toast('Verrou Face ID activé'); render(); } catch { toast('Face ID n’a pas pu être activé sur ce téléphone', 5000); }
     }; });
+  $('#pinset')?.addEventListener('click', async () => {
+    if (lockCfg()?.pin) {
+      const k = await ask('Code à 4 chiffres', '', [{ label: 'Changer le code', value: 'change' }, { label: 'Retirer le code', value: 'off', cls: 'danger' }, { label: 'Annuler', value: null }]); if (!k) return;
+      if (k === 'off') { lockSave({ ...lockCfg(), pin: null }); toast('Code retiré'); return render(); }
+    }
+    if (await pinSetup()) { toast('Code à 4 chiffres activé'); render(); }
+  });
   $('#logout')?.addEventListener('click', async () => {
     if (!await confirmBox('Se déconnecter ?', 'Les données de ce téléphone seront effacées après envoi au serveur.', 'Se déconnecter')) return;
     try { await cloud.signOut(); location.hash = '#/'; location.reload(); } catch (e) { toast(e.message, 5000); }
@@ -7754,7 +7766,7 @@ function passwordSheet() {
     el.querySelector('#pwf').onsubmit = async e => {
       e.preventDefault();
       const a = el.querySelector('#pw1').value, b = el.querySelector('#pw2').value, err = el.querySelector('#pwe');
-      if (!strongPw(a)) { err.textContent = PW_RULE; return; }
+      if (!strongPw(a, isSimpleAcc())) { err.textContent = isSimpleAcc() ? PW_SIMPLE : PW_RULE; return; }
       if (a !== b) { err.textContent = 'Les deux mots de passe sont différents.'; return; }
       if (!navigator.onLine) { err.textContent = 'Connexion internet nécessaire.'; return; }
       try { await cloud.changePassword(a); close(); toast('Mot de passe changé'); } catch (x) { err.textContent = x.message; }
@@ -9104,7 +9116,14 @@ async function afterAuth() {
   if (!cloud.enabled) { await maybeLock(); return startApp(); }
   if (cloud.mfaPending()) return showMfaGate();
   if (isDesktop() && !cloud.mfaOn()) return showMfaSetup({ forced: true });
-  await maybeLock(); return startApp();
+  await maybeLock(); await startApp(); offerPin();
+}
+/** v5.17 : sur téléphone, proposer une fois de choisir un code à 4 chiffres (ou Face ID reste possible dans Réglages) */
+function offerPin() {
+  if (isDesktop() || lockCfg()?.pin) return; try { if (localStorage.getItem('atlas-pin-asked')) return; localStorage.setItem('atlas-pin-asked', '1'); } catch { return; }
+  setTimeout(async () => { if (document.querySelector('.sheet')) return;
+    if (await ask('Rouvrir l’app plus vite ?', 'Choisissez un code à 4 chiffres : vous n’aurez plus à retaper votre mot de passe sur ce téléphone. Face ID peut aussi s’activer dans Réglages.', [{ label: 'Choisir un code', value: true, cls: 'primary' }, { label: 'Plus tard', value: false }])) { if (await pinSetup()) toast('Code à 4 chiffres activé'); }
+  }, 1500);
 }
 const authShell = (title, sub, body) => `<div class="login auth2"><div class="login-logo"><img src="icons/icon-192.png" alt=""></div><h1>${title}</h1><p class="muted">${sub}</p>${body}</div>`;
 function showMfaGate() {
@@ -9153,7 +9172,7 @@ async function showMfaSetup({ forced = false, done = null } = {}) {
     // serveur pas prêt (réglage Supabase) : on n'enferme personne dehors, on prévient et on laisse entrer
     window.Sentry?.captureMessage?.('2FA indisponible : ' + e.message);
     view.innerHTML = authShell('Sécuriser ce compte', 'La double authentification n’est pas disponible pour le moment.', `<p class="login-err">${esc(e.message)}</p><button class="btn primary big" id="ms-skip">Continuer</button><button type="button" class="btn ghost small" id="ms-retry" style="margin-top:12px">Réessayer</button>`);
-    $('#ms-skip').onclick = async () => { await maybeLock(); startApp(); };
+    $('#ms-skip').onclick = async () => { await maybeLock(); await startApp(); offerPin(); };
     $('#ms-retry').onclick = () => showMfaSetup({ forced: true });
     return;
   }
@@ -9177,16 +9196,47 @@ const lockCfg = () => { try { return JSON.parse(localStorage.getItem(LOCK_KEY) |
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 async function lockAvailable() { try { return !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch { return false; } }
+/** v5.17 : code à 4 chiffres. Gardé uniquement sur ce téléphone (empreinte PBKDF2 salée, jamais le code lui-même) ; 5 erreurs = déconnexion */
+const lockSave = c => { const v = c && (c.id || c.pin) ? JSON.stringify(c) : null; if (v) localStorage.setItem(LOCK_KEY, v); else localStorage.removeItem(LOCK_KEY); };
+async function pinHash(pin, salt) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+  return b64u(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: unb64u(salt), iterations: 210000, hash: 'SHA-256' }, key, 256));
+}
+const PIN_WEAK = ['0000', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999', '1234', '4321', '0123', '1212', '2580'];
+function pinPad(title, sub) {
+  return new Promise(resolve => {
+    let v = '';
+    openSheet(`<div class="pin-sh"><h3>${esc(title)}</h3><p class="muted">${esc(sub)}</p>
+      <div class="pin-dots" aria-live="polite" aria-label="0 chiffre sur 4">${'<i></i>'.repeat(4)}</div><p class="al-err pin-err" role="alert"></p>
+      <div class="pin-keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, '⌫'].map(k => k === '' ? '<span></span>' : `<button type="button" data-k="${k}" aria-label="${k === '⌫' ? 'Effacer' : k}">${k}</button>`).join('')}</div></div>`, (el, close) => {
+      const dots = el.querySelector('.pin-dots'); let done = false;
+      const draw = () => { dots.querySelectorAll('i').forEach((d, i) => d.classList.toggle('on', i < v.length)); dots.setAttribute('aria-label', `${v.length} chiffre${v.length > 1 ? 's' : ''} sur 4`); };
+      el.querySelector('.pin-keys').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k;
+        if (k === '⌫') v = v.slice(0, -1); else if (v.length < 4) v += k; draw();
+        if (v.length === 4) { done = true; setTimeout(() => { close(); resolve(v); }, 120); } };
+      const mo = new MutationObserver(() => { if (!el.isConnected) { mo.disconnect(); if (!done) resolve(null); } }); mo.observe($('#sheet-root'), { childList: true });
+    });
+  });
+}
+async function pinSetup() {
+  const a = await pinPad('Choisissez un code', '4 chiffres, pour rouvrir l’app sur ce téléphone.'); if (!a) return false;
+  if (PIN_WEAK.includes(a)) { toast('Code trop facile à deviner : choisissez-en un autre', 4000); return false; }
+  const b = await pinPad('Confirmez le code', 'Tapez le même code une deuxième fois.'); if (!b) return false;
+  if (a !== b) { toast('Les deux codes sont différents', 3500); return false; }
+  const salt = b64u(crypto.getRandomValues(new Uint8Array(16)));
+  lockSave({ ...(lockCfg() || {}), pin: { s: salt, h: await pinHash(a, salt) }, fails: 0 });
+  return true;
+}
 async function lockEnable() {
   const user = crypto.getRandomValues(new Uint8Array(16));
   const cred = await navigator.credentials.create({ publicKey: {
     rp: { name: 'Atlas HSE' }, user: { id: user, name: cloud.myName?.() || 'Atlas', displayName: cloud.myName?.() || 'Atlas' },
     challenge: crypto.getRandomValues(new Uint8Array(32)), pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
     authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000, attestation: 'none' } });
-  localStorage.setItem(LOCK_KEY, JSON.stringify({ id: b64u(cred.rawId) }));
+  lockSave({ ...(lockCfg() || {}), id: b64u(cred.rawId) });
 }
 async function lockCheck() {
-  const c = lockCfg(); if (!c) return true;
+  const c = lockCfg(); if (!c?.id) throw new Error('pas de Face ID');
   await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: unb64u(c.id) }], userVerification: 'required', timeout: 60000 } });
   return true;
 }
@@ -9194,15 +9244,31 @@ let lockedAt = 0;
 function showLock() {
   return new Promise(resolve => {
     if (document.getElementById('app-lock')) return;
+    const cfg = lockCfg() || {};
     const el = document.createElement('div'); el.id = 'app-lock'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Atlas verrouillé');
     el.innerHTML = `<div class="al-in"><div class="login-logo"><img src="icons/icon-192.png" alt=""></div><h1>${esc(BRAND.name)}</h1><p>Application verrouillée</p>
-      <button type="button" class="btn big al-go">${ic('lock', 20)} Déverrouiller</button><p class="al-err" role="alert"></p>
+      ${cfg.pin ? `<div class="pin-dots al-dots" aria-live="polite" aria-label="Code à 4 chiffres">${'<i></i>'.repeat(4)}</div>
+      <div class="pin-keys al-keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, cfg.id ? 'id' : '', 0, '⌫'].map(k => k === '' ? '<span></span>' : k === 'id' ? `<button type="button" class="al-go" aria-label="Face ID">${ic('lock', 22)}</button>` : `<button type="button" data-k="${k}" aria-label="${k === '⌫' ? 'Effacer' : k}">${k}</button>`).join('')}</div>`
+      : `<button type="button" class="btn big al-go">${ic('lock', 20)} Déverrouiller</button>`}<p class="al-err" role="alert"></p>
       <button type="button" class="btn ghost small al-pw">Utiliser mon mot de passe</button></div>`;
     document.body.append(el); document.body.classList.add('is-locked');
-    const go = async () => { try { await lockCheck(); el.remove(); document.body.classList.remove('is-locked'); resolve(); } catch { el.querySelector('.al-err').textContent = 'Non reconnu. Réessayez, ou utilisez votre mot de passe.'; } };
-    el.querySelector('.al-go').onclick = go;
+    const open = () => { el.remove(); document.body.classList.remove('is-locked'); resolve(); };
+    const go = async () => { if (!cfg.id) return; try { await lockCheck(); open(); } catch { el.querySelector('.al-err').textContent = cfg.pin ? 'Non reconnu. Tapez votre code.' : 'Non reconnu. Réessayez, ou utilisez votre mot de passe.'; } };
+    el.querySelector('.al-go')?.addEventListener('click', go);
+    let v = '';
+    el.querySelector('.al-keys')?.addEventListener('click', async e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k;
+      if (k === '⌫') v = v.slice(0, -1); else if (v.length < 4) v += k;
+      el.querySelectorAll('.al-dots i').forEach((d, i) => d.classList.toggle('on', i < v.length));
+      if (v.length < 4) return;
+      const ok = await pinHash(v, cfg.pin.s) === cfg.pin.h; v = '';
+      if (ok) { lockSave({ ...lockCfg(), fails: 0 }); return open(); }
+      const fails = (lockCfg()?.fails || 0) + 1; lockSave({ ...lockCfg(), fails });
+      el.querySelectorAll('.al-dots i').forEach(d => d.classList.remove('on')); el.querySelector('.al-dots').classList.add('shake'); setTimeout(() => el.querySelector('.al-dots')?.classList.remove('shake'), 400);
+      if (fails >= 5) { el.querySelector('.al-err').textContent = 'Trop d’essais : reconnectez-vous avec votre mot de passe.'; setTimeout(() => el.querySelector('.al-pw').click(), 1200); }
+      else el.querySelector('.al-err').textContent = `Code incorrect. Encore ${5 - fails} essai${5 - fails > 1 ? 's' : ''}.`;
+    });
     el.querySelector('.al-pw').onclick = async () => { localStorage.removeItem(LOCK_KEY); try { await cloud.signOut(); } catch { /* données pas encore envoyées : on garde la session */ el.remove(); document.body.classList.remove('is-locked'); toast('Données pas encore envoyées : verrou retiré, reconnectez-vous plus tard', 5000); return resolve(); } el.remove(); document.body.classList.remove('is-locked'); showLogin(); };
-    setTimeout(go, 250); // iPhone : Face ID se lance tout seul ; sinon le bouton reste là
+    if (cfg.id) setTimeout(go, 250); // iPhone : Face ID se lance tout seul ; le code reste disponible
   });
 }
 async function maybeLock() { if (lockCfg()) await showLock(); }
@@ -9217,7 +9283,8 @@ function showLogin() {
   document.body.classList.add('login-mode');
   const join = location.hash.startsWith('#/join') ? new URLSearchParams(location.hash.split('?')[1] || '') : null;
   let mode = join ? 'up' : 'in';
-  let invited = !!join?.get('c');   // le code ne s'affiche que pour les invités (lien reçu) ; les admins créent juste un mot de passe
+  let invited = !!join?.get('c');
+  const noMailJoin = String(join?.get('e') || '').endsWith(cloud.NO_MAIL); // v5.17 : mot de passe simplifié pour les comptes sans e-mail   // le code ne s'affiche que pour les invités (lien reçu) ; les admins créent juste un mot de passe
   const label = () => mode === 'up' ? 'Créer mon compte' : 'Se connecter';
   const draw = () => {
     view.innerHTML = `
@@ -9230,7 +9297,7 @@ function showLogin() {
           ${mode === 'up' ? `<div id="l-inv"${invited ? '' : ' hidden'}><label class="f" for="l-name">Nom et prénom</label><input class="in" id="l-name" autocomplete="name">
           <label class="f" for="l-code">Code d’invitation <span class="muted small">(dans le message reçu)</span></label><input class="in" id="l-code" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>` : ''}
           <label class="f">Email ou identifiant</label><input class="in" id="l-mail" type="text" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="username" required>
-          <label class="f">${mode === 'up' ? 'Choisissez un mot de passe' : 'Mot de passe'}</label><input class="in" id="l-pass" type="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}" minlength="${mode === 'up' ? 10 : 6}" required>${mode === 'up' ? '<small class="muted">' + PW_RULE + '</small>' : ''}
+          <label class="f">${mode === 'up' ? 'Choisissez un mot de passe' : 'Mot de passe'}</label><input class="in" id="l-pass" type="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}" minlength="${mode === 'up' ? (noMailJoin ? 8 : 10) : 6}" required>${mode === 'up' ? '<small class="muted">' + (noMailJoin ? PW_SIMPLE : PW_RULE) + '</small>' : ''}
           <p class="login-err" id="l-err"></p>
           <button class="btn primary big" id="l-go">${label()}</button>
         </form>
@@ -9245,7 +9312,8 @@ function showLogin() {
       e.preventDefault();
       const btn = $('#l-go'); btn.disabled = true; btn.textContent = 'Connexion…'; $('#l-err').textContent = '';
       try {
-        if (mode === 'up' && !strongPw($('#l-pass').value)) throw new Error(PW_RULE);
+        const simple = mode === 'up' && String(join?.get('e') || '').endsWith(cloud.NO_MAIL);
+        if (mode === 'up' && !strongPw($('#l-pass').value, simple)) throw new Error(simple ? PW_SIMPLE : PW_RULE);
         if (mode === 'up') await cloud.signUp($('#l-mail').value, $('#l-pass').value, $('#l-name').value, $('#l-code').value);
         else if ((await cloud.signIn($('#l-mail').value, $('#l-pass').value)).mfa) { history.replaceState(null, '', '#/'); return showMfaGate(); }
         history.replaceState(null, '', '#/'); await afterAuth();
