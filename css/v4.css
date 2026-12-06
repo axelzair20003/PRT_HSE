@@ -2736,3 +2736,17 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
 #app-lock .al-keys { margin-bottom: 8px; }
 #app-lock .al-keys .al-go { display: grid; place-items: center; width: 76px; font-size: 0; }
 @media (max-height: 700px) { .pin-keys { grid-template-columns: repeat(3, 64px); gap: 10px 20px; } .pin-keys button { width: 64px; height: 64px; font-size: 24px; } }
+
+/* ===================== v5.18 : accueil téléphone, 4 gestes en grand ===================== */
+.quick-list { display: grid; gap: 0; margin: 0 0 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.quick-row, .quick-all { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 68px; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); text-align: left; font: inherit; touch-action: manipulation; transition: background-color .12s ease-out; }
+.quick-row:active, .quick-all:active { background: var(--surface-2, #EEF1F5); }
+.quick-row .grow { display: grid; gap: 2px; min-width: 0; } .quick-row b { font-size: 17px; font-weight: 600; } .quick-row small { font-size: 14px; color: var(--muted); }
+.quick-ic { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 12px; color: var(--mc); background: color-mix(in srgb, var(--mc) 12%, transparent); }
+.quick-row > .ic:last-child, .quick-all .ic { color: var(--muted); }
+.quick-all { min-height: 56px; border-bottom: 0; font-size: 16px; font-weight: 600; }
+.quick-all .quick-chev { display: grid; transition: transform .18s ease-out; } .quick-all[aria-expanded="true"] .quick-chev { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .quick-all .quick-chev { transition: none; } }
+:root[data-theme="dark"] .quick-ic { background: color-mix(in srgb, var(--mc) 22%, transparent); color: color-mix(in srgb, var(--mc) 60%, #fff); }
+.obs-by { margin: 0 2px 4px; }
+.obs-photo .obs-cam { min-height: 64px; font-size: 17px; }

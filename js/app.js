@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.17.0';
+export const APP_VERSION = '5.18.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -862,9 +862,24 @@ function applyNavAccess() {
   });
 }
 const modReady = m => !!(m.href || m.run) && (!m.perm || cloud.can(m.perm)) && !modOff(m.k);
+/** v5.18 : modules ouverts le plus souvent sur ce téléphone (pour proposer les bons gestes en premier) */
+const modUse = () => { try { return JSON.parse(localStorage.getItem('atlas-mod-use') || '{}'); } catch { return {}; } };
+const modUsed = k => { try { const u = modUse(); u[k] = Math.min(999, (u[k] || 0) + 1); localStorage.setItem('atlas-mod-use', JSON.stringify(u)); } catch { /* */ } };
 function registerGrid() {
+  // v5.18 : sur téléphone, les 4 gestes les plus courants en grand, le reste replié derrière « Tous les modules »
+  const mods = MODULES.filter(m => !modOff(m.k) && ((!cloud.enabled && !cloud.viewAs()) || modReady(m)));
+  const phone = !matchMedia('(min-width: 1024px)').matches;
+  // v5.18 : les 4 gestes en grand seulement pour les comptes de terrain ; HSE, admins et spécialistes gardent la grille complète
+  const job = cloud.viewAs()?.job || cloud.profile?.job || '';
+  const field = cloud.enabled && !(cloud.isAdmin() && !cloud.viewAs()) && ([...cloud.JOB_FAM.field, 'visitor', 'other'].includes(job) || !!cloud.profile?.perms?.ownSub) && !['store', 'crane'].includes(job);
+  const use = modUse(), QUICK = ['observation', 'incident', 'permit', 'action', 'equipment', 'communication', 'lifts', 'inspection'];
+  const ranked = [...mods].sort((a, b) => (use[b.k] || 0) - (use[a.k] || 0) || ((QUICK.indexOf(a.k) + 1 || 99) - (QUICK.indexOf(b.k) + 1 || 99)));
+  const quick = phone && field ? ranked.slice(0, 4) : [];
+  let open = !quick.length; try { open = open || localStorage.getItem('atlas-home-mods') === '1'; } catch { /* */ }
   return `<div class="section-head"><span>Que voulez-vous enregistrer ?</span></div>
-    <div class="reg-grid">${MODULES.filter(m => !modOff(m.k) && ((!cloud.enabled && !cloud.viewAs()) || modReady(m))).map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
+    ${quick.length ? `<div class="quick-list">${quick.map(m => `<button type="button" class="quick-row" data-mod="${m.k}" style="--mc:${m.c}"><span class="quick-ic">${ic(MOD_IC[m.k] || 'file', 24)}</span><span class="grow"><b>${esc(modName(m.k, m.label))}</b>${m.hint ? `<small>${esc(m.hint)}</small>` : ''}</span>${ic('chevron', 18)}</button>`).join('')}
+      <button type="button" class="quick-all" id="quick-all" aria-expanded="${open}" aria-controls="reg-grid">${ic('grid', 20)}<span class="grow">Tous les modules</span><span class="quick-chev">${ic('chevron', 18)}</span></button></div>` : ''}
+    <div class="reg-grid" id="reg-grid" ${open ? '' : 'hidden'}>${MODULES.filter(m => !modOff(m.k) && ((!cloud.enabled && !cloud.viewAs()) || modReady(m))).map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
       <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-ic2">${ic(MOD_IC[m.k] || 'file', 22)}</span><span class="reg-txt"><span class="reg-l">${esc(modName(m.k, m.label))}</span>${m.hint ? `<span class="reg-h">${esc(m.hint)}</span>` : ''}</span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}
       ${(!cloud.enabled || cloud.isAdmin() || cloud.canEdit('audit')) && !modOff('metrics') && cloud.can('metrics') ? `<a class="reg-tile reg-extra" href="#/metrics"><span class="reg-ic2">${ic('chart', 22)}</span><span class="reg-txt"><span class="reg-l">Metrics HSE</span><span class="reg-h">Heures du mois</span></span></a>` : ''}
       ${modOff('kb') || !cloud.can('kb') ? '' : `<a class="reg-tile reg-extra" href="#/kb"><span class="reg-ic2">${ic('file', 22)}</span><span class="reg-txt"><span class="reg-l">Knowledge base</span><span class="reg-h">Consignes à lire</span></span></a>`}</div>
@@ -887,9 +902,11 @@ function guideSheet() {
 function bindRegisterGrid() {
   try { if (!localStorage.getItem('guideSeen') && (!cloud.enabled || cloud.session)) setTimeout(guideSheet, 700); } catch { /* ignore */ }
   $('#h-signal')?.addEventListener('click', () => createObservation({}));
+  $('#quick-all')?.addEventListener('click', e => { const b = e.currentTarget, g = $('#reg-grid'), on = g.hidden; g.hidden = !on; b.setAttribute('aria-expanded', String(on)); try { localStorage.setItem('atlas-home-mods', on ? '1' : '0'); } catch { /* */ } if (on) g.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' }); });
   view.querySelectorAll('[data-mod]').forEach(b => b.onclick = () => {
     const m = MODULES.find(x => x.k === b.dataset.mod);
     if (!modReady(m)) { toast(`« ${m.label} » arrive bientôt dans l’app`); return; }
+    modUsed(m.k);
     const phone = matchMedia('(max-width: 1023px)').matches;
     const NEW = { observation: () => newObservationSheet(), inspection: () => { location.hash = cloud.can('audit') ? '#/start' : '#/audits'; }, incident: () => newIncident(), action: () => newActionSheet(),
       communication: () => newEvent(), permit: () => newPermit(), rams: () => newRams(), equipment: () => newEquip(), hazard: () => newRegItem('chemical') };
@@ -986,6 +1003,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.18', 'Décembre 2026', ['Accueil sur téléphone pour les comptes de terrain (ouvrier, chef d’équipe, visiteur, sous-traitant) : les 4 gestes qu’ils utilisent le plus en grand, le reste derrière « Tous les modules ». Le HSE, les admins et les spécialistes gardent la grille complète.', 'Observation en trois gestes : 1 photo, 2 type, 3 lieu ; la description et l’entreprise deviennent facultatives. Le bouton final devient « Envoyer ».', 'Bandeau de levage : « Zone » n’est plus écrit deux fois.']],
   ['5.17', 'Décembre 2026', ['Code à 4 chiffres pour rouvrir l’app sur téléphone, en plus de Face ID (le code sert aussi si Face ID ne reconnaît pas). Gardé seulement sur le téléphone ; 5 erreurs = reconnexion avec le mot de passe.', 'Comptes sans e-mail : mot de passe plus simple (8 caractères avec un chiffre et une lettre).', 'Après la connexion sur téléphone, l’app propose une fois de choisir un code.']],
   ['5.16', 'Décembre 2026', ['Accès en lot : depuis le personnel d’une entreprise, l’admin crée les accès de plusieurs personnes d’un coup et imprime une planche A4 de cartes QR (nom, identifiant, mode d’emploi en français, anglais et néerlandais) à remettre à l’accueil sécurité.', 'Une personne qui a créé son compte n’est plus comptée deux fois dans l’équipe du chantier.', 'Bouton « Vérifier les mises à jour » dans Réglages.', 'Nouveau sous-titre sur l’écran de connexion.']],
   ['5.15', 'Décembre 2026', ['Accès sans e-mail : l’admin crée la personne, l’app lui donne un identifiant (ex. jan.peeters.4821) et affiche un QR code. La personne le scanne avec son téléphone et choisit seulement son mot de passe.', 'Connexion avec e-mail ou identifiant.', 'Personnel des entreprises : import d’une liste Excel (noms, fonctions, badges, accueil sécurité, dates de validité des formations), avec un modèle à remplir et un aperçu avant d’importer. Rien n’est effacé, pas de doublon.']],
@@ -1255,7 +1273,7 @@ async function vHome() {
     if (!now.length && !next.length) return;
     const list = now.length ? now : next, zones = [...new Set(list.map(l => l.zone).filter(Boolean))].slice(0, 3), mine = list.some(l => l.owner === cloud.uid() || (l.participants || []).includes(cloud.uid()) || (PROJECT?.liftDirectors || []).includes(cloud.uid()));
     el.classList.toggle('soon', !now.length);
-    el.innerHTML = `<span class="lb-ic">${ic('crane', 20)}</span><span class="grow"><b>${list.length > 1 ? `${list.length} levages ` : 'Levage '}${now.length ? 'aujourd’hui' : 'demain'}</b><small>${esc([zones.length ? 'Zone ' + zones.join(', ') : '', mine ? 'vous êtes concerné' : 'restez hors de la zone de levage'].filter(Boolean).join(' · '))}</small></span>${ic('chevron', 18)}`;
+    el.innerHTML = `<span class="lb-ic">${ic('crane', 20)}</span><span class="grow"><b>${list.length > 1 ? `${list.length} levages ` : 'Levage '}${now.length ? 'aujourd’hui' : 'demain'}</b><small>${esc([zones.length ? 'Zone ' + zones.map(z => String(z).replace(/^zone\s+/i, '')).join(', ') : '', mine ? 'vous êtes concerné' : 'restez hors de la zone de levage'].filter(Boolean).join(' · '))}</small></span>${ic('chevron', 18)}`;
     el.hidden = false;
   }).catch(() => {});
   // v4.94 : à l'ouverture de l'app seulement, les tuiles arrivent l'une après l'autre
@@ -2988,18 +3006,26 @@ async function vObs(id) {
   const planId = o.planId && plans[o.planId] ? o.planId : planList[0]?.id || null;
   const tScore = () => theme ? themeScore(theme, o.scores || {}) : null;
   view.innerHTML = `
-    <div class="card obs-head ${o.type ? 'typed' : ''}" style="--oc:${OBS_TYPES[o.type]?.c || 'transparent'}">
-      <div class="muted small">${dateFR(o.date)}${o.owner || o.inspectors ? ' · ' + esc(personFull(o.owner, o.inspectors || '')) : ''}</div>
-      <label class="f" style="margin-top:8px">Type d’observation</label>
-      <div class="obs-types">${Object.entries(OBS_TYPES).map(([k, t]) => `<button type="button" data-type="${k}" class="${o.type === k ? 'on' : ''}" style="--oc:${t.c}">${ic(t.icon, 18)}<span>${t.l}</span></button>`).join('')}</div>
-      ${!o.type ? '<p class="obs-need">Choisissez le type</p>' : ''}
-    </div>
-    <div class="section-head"><span>Constat</span></div>
-    <div class="card">
+    <p class="muted small obs-by">${dateFR(o.date)}${o.owner || o.inspectors ? ' · ' + esc(personFull(o.owner, o.inspectors || '')) : ''}</p>
+    <!-- v5.18 : observation en trois gestes : photo, type, lieu ; le reste est facultatif -->
+    <div class="section-head"><span>${edit ? '1 · ' : ''}Photo</span></div>
+    <div class="card obs-photo">
       <label class="btn block obs-cam">${ic('camera', 22)} ${(o.photos || []).length ? 'Ajouter une photo' : 'Prendre une photo'}<input type="file" accept="image/*" class="hidden-input" id="o-photo" multiple></label>
       <div class="thumbs" id="o-thumbs"></div>
       ${edit ? `<button type="button" class="btn block ai-btn" id="o-ai" ${(o.photos || []).length ? '' : 'hidden'}>${ic('bulb', 18)} Analyser la photo avec l’IA</button>` : ''}
-      <label class="f">Qu’avez-vous vu ?</label><textarea class="in" data-k="description" placeholder="ex. garde-corps manquant au niveau +2">${esc(o.description)}</textarea>
+    </div>
+    <div class="section-head"><span>${edit ? '2 · ' : ''}Qu’avez-vous vu ?</span></div>
+    <div class="card obs-head ${o.type ? 'typed' : ''}" style="--oc:${OBS_TYPES[o.type]?.c || 'transparent'}">
+      <div class="obs-types">${Object.entries(OBS_TYPES).map(([k, t]) => `<button type="button" data-type="${k}" class="${o.type === k ? 'on' : ''}" style="--oc:${t.c}">${ic(t.icon, 18)}<span>${t.l}</span></button>`).join('')}</div>
+      ${!o.type ? '<p class="obs-need">Choisissez le type</p>' : ''}
+    </div>
+    <div class="section-head"><span>${edit ? '3 · ' : ''}Où ?</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
+    <div class="card">
+      ${placeHTML('o', o, plans[planId], { edit })}
+    </div>
+    <div class="section-head"><span>Un mot de plus <span class="muted small">(facultatif)</span></span></div>
+    <div class="card">
+      <label class="f" style="margin-top:0">Description</label><textarea class="in" data-k="description" placeholder="ex. garde-corps manquant au niveau +2">${esc(o.description)}</textarea>
       <label class="f">Entreprise concernée <span class="muted small">(si vous la connaissez)</span></label>
       <select class="in" data-k="subId"><option value="">Aucune · observation générale</option>${subList.filter(s => !s.archived || s.id === o.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === o.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       <details class="more" ${o.immediate ? 'open' : ''}><summary>Plus de détails <span class="muted small">(facultatif)</span></summary>
@@ -3012,17 +3038,13 @@ async function vObs(id) {
       <div id="o-crits" ${o.rate ? '' : 'hidden'}>${theme.criteria.map(c => { const v = o.scores?.[c.ref]?.v; return `<div class="o-crit" data-ref="${c.ref}"><div class="o-cname"><b>${c.ref} ${esc(c.name)}</b>${CRIT_FR[c.ref] ? `<small>${esc(CRIT_FR[c.ref])}</small>` : ''}</div>
         <div class="scores">${[0, 1, 2, 3, 4, 5, NA].map(x => `<button type="button" data-v="${x}" class="${x === NA ? 'na' : ''} ${v === x ? 'on' : ''}">${x === NA ? 'N/A' : x}</button>`).join('')}</div></div>`; }).join('')}</div>
     </div>` : ''}
-    <div class="section-head"><span>Lieu</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
-    <div class="card">
-      ${placeHTML('o', o, plans[planId], { edit })}
-    </div>
     <div class="section-head"><span>Suivi</span><span class="muted small">${acts.length || ''}</span></div>
     ${acts.map(a => actionCard(a, subs)).join('')}
     ${edit && o.type !== 'good' ? `<button class="btn block" id="o-act">${ic('plus')} Créer une action corrective</button>` : ''}
     ${o.type === 'good' && !acts.length ? '<div class="card muted small">Bonne pratique : rien à suivre. Pensez à la partager avec l’entreprise.</div>' : ''}
     ${edit ? `<button class="btn danger block" id="o-del" style="margin-top:20px">${ic('trash')} Supprimer l’observation</button>` : ''}
     <p class="muted small" style="text-align:center">Enregistrement automatique</p>
-    ${edit ? `<div class="done-bar"><button class="btn primary block" id="o-done">${ic('check', 20)} Terminé</button></div>` : ''}`;
+    ${edit ? `<div class="done-bar"><button class="btn primary block" id="o-done">${ic('send', 20)} ${cloud.enabled ? 'Envoyer' : 'Enregistrer'}</button></div>` : ''}`;
   if (!edit) {
     view.insertAdjacentHTML('afterbegin', `<div class="card muted small ro-note">${ic('eye', 16)} Observation d’une autre personne — consultation seule.</div>`);
     view.querySelectorAll('input, textarea, select, .obs-types button, .scores button').forEach(el => { el.disabled = true; });
@@ -3092,7 +3114,7 @@ async function vObs(id) {
   // v4.97 : bouton « Terminé » à portée de pouce (l'enregistrement reste automatique)
   $('#o-done')?.addEventListener('click', async () => {
     if (!o.type) { toast('Choisissez d’abord le type d’observation'); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    await save.flush(); toast('Observation enregistrée'); location.hash = '#/observations';
+    await save.flush(); toast(cloud.enabled ? 'Observation envoyée au HSE' : 'Observation enregistrée'); location.hash = '#/observations';
   });
   $('#o-del')?.addEventListener('click', async () => {
     if (!await confirmBox('Supprimer cette observation ?', acts.length ? 'Les actions créées depuis cette observation sont conservées.' : '', 'Supprimer')) return;
