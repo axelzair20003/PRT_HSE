@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.19.0';
+export const APP_VERSION = '5.20.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1008,6 +1008,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.20', 'Décembre 2026', ['Tableau des actions sur PC : les colonnes vides ne s’affichent plus.', 'Accueil : toutes les tuiles ont la même hauteur.', 'Plan sur téléphone : un fondu au bord montre que les filtres défilent.']],
   ['5.19', 'Décembre 2026', ['Nouveau style : cartes plus nettes posées sur le fond, et le bandeau bleu marine qui passe sous une feuille arrondie sur téléphone.', 'Retard beaucoup plus visible (pastille rouge pleine avec horloge, carte cerclée) ; la priorité se lit par un chevron et un mot, pas seulement par la couleur.', 'Un seul style d’onglets dans toute l’app ; un seul bouton principal sur la fiche action.', 'Accueil sur PC : les chiffres du jour et les éléments à traiter d’abord, les raccourcis de création ensuite, plus discrets.', 'Plan sur PC : chaque ligne de la liste commence par ce qui a été constaté.', 'Nettoyage : plus de « — » ni de « Action libre » sur les cartes.']],
   ['5.18', 'Décembre 2026', ['Accueil sur téléphone pour les comptes de terrain (ouvrier, chef d’équipe, visiteur, sous-traitant) : les 4 gestes qu’ils utilisent le plus en grand, le reste derrière « Tous les modules ». Le HSE, les admins et les spécialistes gardent la grille complète.', 'Observation en trois gestes : 1 photo, 2 type, 3 lieu ; la description et l’entreprise deviennent facultatives. Le bouton final devient « Envoyer ».', 'Bandeau de levage : « Zone » n’est plus écrit deux fois.']],
   ['5.17', 'Décembre 2026', ['Code à 4 chiffres pour rouvrir l’app sur téléphone, en plus de Face ID (le code sert aussi si Face ID ne reconnaît pas). Gardé seulement sur le téléphone ; 5 erreurs = reconnexion avec le mot de passe.', 'Comptes sans e-mail : mot de passe plus simple (8 caractères avec un chiffre et une lettre).', 'Après la connexion sur téléphone, l’app propose une fois de choisir un code.']],
@@ -2497,18 +2498,19 @@ async function vActions(q) {
       const list = pool.filter(vf)
         .sort((x, y) => { const g = S[f.sort.k] || S.due, a = g(x), b = g(y); return (a < b ? -1 : a > b ? 1 : 0) * f.sort.d || sorter(x, y); });
       f.sel = new Set([...f.sel].filter(id => list.some(a => a.id === id)));
+      const anyRef = list.some(a => actionRef(a)), anySubC = list.some(a => subs[a.subId]); // v5.20 : pas de colonne entièrement vide
       const team = teamOn(), th = (k, l) => `<th data-sort="${k}" class="${f.sort.k === k ? 'on' : ''}">${l}${f.sort.k === k ? (f.sort.d > 0 ? ' ↑' : ' ↓') : ''}</th>`;
       const canW = a => editable && canWork(a) && a.status !== 'Closed', canV = a => (roleOn(a).owner || roleOn(a).admin) && canWork(a) && !['Closed', 'To verify'].includes(a.status);
       $('#abody').innerHTML = `
         <div class="seg obs-filter">${tabs.map(([k, l]) => `<button data-view="${k}" class="${f.view === k ? 'on' : ''}">${l}<b>${pool.filter(k === 'all' ? () => true : views[k]).length}</b></button>`).join('')}</div>
         <div class="dg-bulk" ${f.sel.size ? '' : 'hidden'}><b>${f.sel.size} sélectionnée${f.sel.size > 1 ? 's' : ''}</b>${team ? '<button type="button" class="btn" data-bulk="assignee">Assigner à…</button>' : ''}<button type="button" class="btn" data-bulk="due">Échéance…</button><button type="button" class="btn" data-bulk="prio">Priorité…</button><button type="button" class="link" data-bulk="none">Désélectionner</button></div>
         <div class="card dg-wrap"><table class="dg"><thead><tr><th class="dg-c"><input type="checkbox" data-all ${list.length && list.every(a => f.sel.has(a.id)) ? 'checked' : ''} aria-label="Tout sélectionner"></th>
-          ${th('ref', 'N°')}${th('obs', 'Constat')}${th('sub', 'Entreprise')}${th('zone', 'Zone')}${th('prio', 'Priorité')}${th('due', 'Échéance')}${team ? th('who', 'Assignée à') + th('ver', 'Vérificateur') : ''}${th('st', 'Statut')}</tr></thead>
+          ${anyRef ? th('ref', 'N°') : ''}${th('obs', 'Constat')}${anySubC ? th('sub', 'Entreprise') : ''}${th('zone', 'Zone')}${th('prio', 'Priorité')}${th('due', 'Échéance')}${team ? th('who', 'Assignée à') + th('ver', 'Vérificateur') : ''}${th('st', 'Statut')}</tr></thead>
         <tbody>${list.slice(0, f.max || 150).map(a => `<tr class="${f.sel.has(a.id) ? 'sel' : ''} ${isLate(a) ? 'late' : ''}" data-row="${a.id}">
           <td class="dg-c"><input type="checkbox" data-pick-row="${a.id}" ${f.sel.has(a.id) ? 'checked' : ''} aria-label="Sélectionner"></td>
-          <td class="mono-s"><a href="#/action/${a.id}">${esc(actionRef(a) || '—')}</a></td>
+          ${anyRef ? `<td class="mono-s"><a href="#/action/${a.id}">${esc(actionRef(a) || '')}</a></td>` : ''}
           <td class="dg-txt"><a href="#/action/${a.id}">${esc(a.observation || 'À compléter')}</a></td>
-          <td>${subs[a.subId] ? subChip(subs[a.subId]) : '<span class="muted">—</span>'}</td><td>${esc(a.zone || '—')}</td>
+          ${anySubC ? `<td>${subs[a.subId] ? subChip(subs[a.subId]) : ''}</td>` : ''}<td>${esc(a.zone || '')}</td>
           <td>${canW(a) ? `<select class="dg-in p-${a.priority}" data-e="priority" data-id="${a.id}">${PRIOS.map(p => `<option value="${p}" ${a.priority === p ? 'selected' : ''}>${PRIO_FR[p]}</option>`).join('')}</select>` : `<span class="prio-txt p-${a.priority}">${PRIO_FR[a.priority] || '—'}</span>`}</td>
           <td>${canW(a) ? `<input type="date" class="dg-in ${isLate(a) ? 'late' : ''}" data-e="dueDate" data-id="${a.id}" value="${esc(a.dueDate || '')}">` : `<span class="${isLate(a) ? 'late' : ''}">${a.dueDate ? dateFR(a.dueDate) : '—'}</span>`}</td>
           ${team ? `<td>${canW(a) && a.status !== 'To verify' ? `<button type="button" class="dg-who" data-who-g="assignee" data-id="${a.id}">${a.assignee ? esc(personName(a.assignee)) : '<span class="muted">Choisir</span>'}</button>` : esc(personName(a.assignee) || '—')}</td>

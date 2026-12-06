@@ -2802,3 +2802,9 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
   main.v-home > .reg-grid .reg-tile .reg-txt { align-items: flex-start; }
   main.v-home > .lift-banner { order: -1; }
 }
+
+/* ===================== v5.20 : finitions de la refonte ===================== */
+@media (max-width: 1023px) {
+  .reg-grid { grid-auto-rows: 1fr; } .reg-grid .reg-tile { height: 100%; }
+  .map-chips { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); padding-right: 40px; }
+}
