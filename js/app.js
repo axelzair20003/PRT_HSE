@@ -895,7 +895,7 @@ async function helpMail(kind) {
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
   ['5.4', 'Décembre 2026', ['Double authentification : code à 6 chiffres, obligatoire sur ordinateur', 'Verrou Face ID à l’ouverture de l’app sur téléphone (Réglages)', 'Mot de passe oublié : un créateur peut aussi dépanner un administrateur', 'Retirer la double authentification d’une personne qui a perdu son téléphone']],
-  ['5.2', 'Décembre 2026', 'Permis et levage : le bouton d’envoi reste sous le pouce', 'Longues listes affichées par 50, avec un bouton pour voir la suite', 'Le nom de l’entreprise générale se règle dans la configuration du projet']],
+  ['5.2', 'Décembre 2026', ['Permis et levage : le bouton d’envoi reste sous le pouce', 'Longues listes affichées par 50, avec un bouton pour voir la suite', 'Le nom de l’entreprise générale se règle dans la configuration du projet']],
   ['5.1', 'Décembre 2026', ['L’écran reste allumé pendant un audit', 'Texte enregistré au moins toutes les 1,5 seconde, même en tapant sans pause', 'Filtres du plan plus faciles à toucher']],
   ['5.0', 'Décembre 2026', ['Android : petite vibration quand une fiche est enregistrée, et raccourcis en appuyant longtemps sur l’icône', 'Réglages : rubrique « Informations légales » (confidentialité, mentions légales, conditions, licences)', 'Confidentialité : le suivi des pannes et l’assistant IA y sont maintenant décrits', 'Produit dangereux : bouton « Enregistrer » sous le pouce, plus de fiche vide après une tuile touchée par erreur']],
   ['4.99', 'Décembre 2026', ['Incident : le bouton « Déclarer » reste sous le pouce', 'Anglais et néerlandais : accueil, aide et messages récents traduits']],
