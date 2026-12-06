@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.6.1';
+export const APP_VERSION = '5.7.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -280,6 +280,10 @@ function bindNotices() {
   view.querySelector('[data-bksrv]')?.addEventListener('click', async e => { await serverBackupNow(); if (await db.getMeta('lastServerBackup')) e.target.closest('.notice')?.remove(); });
   view.querySelector('[data-inst]')?.addEventListener('click', async () => { if (!installEvt) return; installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r?.outcome === 'accepted') view.querySelector('[data-notice=install]')?.remove(); });
 }
+// v5.7 : taille du texte réglable par chacun sur son appareil (lisible à tout âge, avec ou sans lunettes) — tout l'écran grandit, boutons compris
+const textSize = () => { try { const v = localStorage.getItem('atlas-text'); return ['1.15', '1.3'].includes(v) ? v : '1'; } catch { return '1'; } };
+function applyTextSize() { const v = textSize(); document.documentElement.style.zoom = v === '1' ? '' : v; document.documentElement.dataset.text = v; }
+applyTextSize();
 async function getSettings() { return await db.getMeta('settings', { inspector: '', site: SEED_SITE, theme: 'auto' }); }
 async function saveSettings(s) { await db.setMeta('settings', s); }
 function applyTheme(t) {
@@ -910,6 +914,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.7', 'Décembre 2026', ['Taille du texte au choix dans Réglages : normale, grande ou très grande', 'Prête pour les gros chantiers : actions, équipements et communications s’affichent par 50, même avec des milliers de fiches', 'Équipe : recherche par nom, fonction ou entreprise, affichage par 50', 'Sur ordinateur, le bouton « Nouveau » du bandeau passe en blanc']],
   ['5.6', 'Décembre 2026', ['Listes plus lisibles sur téléphone : le bouton « Nouveau » flotte en bas à droite, les filtres tiennent sur une ligne', 'Écrans vides utiles : chaque module explique à quoi il sert et propose de commencer', 'Sous-traitants : chiffres clés en tête et outils rangés', 'Sur ordinateur : fond clair partout, bandeau du haut moins haut, menu de gauche complet', 'Réglages : un seul profil, deux colonnes sur grand écran', 'Textes un peu plus grands : plus aucun texte sous 12 points']],
   ['5.5', 'Décembre 2026', ['Espace créateur repensé : chiffres clés, ce qui demande une action, état de l’app', 'Réglages rangés par rubrique, avec votre profil en tête', 'Menu de gauche plus lisible sur ordinateur']],
   ['5.4', 'Décembre 2026', ['Double authentification : code à 6 chiffres, obligatoire sur ordinateur', 'Verrou Face ID à l’ouverture de l’app sur téléphone (Réglages)', 'Mot de passe oublié : un créateur peut aussi dépanner un administrateur', 'Retirer la double authentification d’une personne qui a perdu son téléphone']],
@@ -2409,7 +2414,7 @@ async function vActions(q) {
       $('#abody').innerHTML = `
         <div class="seg obs-filter">${[['todo', 'À faire'], ['late', 'En retard'], ['done', 'Clôturées']].map(([k, l]) => `<button data-view="${k}" class="${f.view === k ? 'on' : ''}">${l}<b>${pool.filter(views[k]).length}</b></button>`).join('')}</div>
         ${mine ? `<div class="card small row">${mine === 'approve' ? 'Actions à approuver par moi' : 'Actions assignées par moi'}<span class="grow"></span><a href="#/actions">Tout afficher</a></div>` : ''}
-        ${list.map(a => actionCard(a, subs)).join('') || (!pool.length ? emptyBig('act')
+        ${ltCut('act', list, '#abody').map(a => actionCard(a, subs)).join('') || (!pool.length ? emptyBig('act')
           : `<div class="empty">${{ todo: 'Rien à faire, tout est traité', late: 'Aucune action en retard', done: 'Aucune action clôturée pour l’instant.' }[f.view]}</div>`)}`;
     }
   };
@@ -4139,7 +4144,7 @@ async function vEvents() {
   const draw = () => {
     const list = lt('ev', all.filter(e => !evF.type || e.type === evF.type), e => e.date, e => [e.title, e.presenter, e.zone].join(' '));
     $('#ebody').innerHTML = `<div class="seg obs-filter"><button type="button" class="${!evF.type ? 'on' : ''}" data-ef="">Toutes<b>${all.length}</b></button>${Object.entries(EVENT_TYPES).filter(([k]) => all.some(e => e.type === k)).map(([k, t]) => `<button type="button" class="${evF.type === k ? 'on' : ''}" data-ef="${k}">${esc(t.l)}<b>${all.filter(e => e.type === k).length}</b></button>`).join('')}</div>
-      ${list.map(e => { const t = EVENT_TYPES[e.type] || EVENT_TYPES.comm, np = (e.attendees || []).length || e.headcount || 0; return `<a class="card link inc-card" href="#/event/${e.id}" style="box-shadow:inset 4px 0 0 ${t.c}, var(--sh-1)">
+      ${ltCut('ev', list, '#ebody').map(e => { const t = EVENT_TYPES[e.type] || EVENT_TYPES.comm, np = (e.attendees || []).length || e.headcount || 0; return `<a class="card link inc-card" href="#/event/${e.id}" style="box-shadow:inset 4px 0 0 ${t.c}, var(--sh-1)">
         <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${t.c};--sf:#fff">${esc(t.l)}</span>${e.certifying === true ? '<span class="stage-chip" style="--sc:#0B7285;--sf:#fff">Certifiante</span>' : ''}<span class="grow"></span><span class="muted small">${dateFR(e.date)}</span></div>
         <div class="act-title">${esc(e.title || 'À compléter')}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([np ? np + ' participant' + (np > 1 ? 's' : '') : '', e.presenter ? 'par ' + e.presenter : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '))}</span>${(e.subIds || []).slice(0, 2).map(id => subs[id] ? subChip(subs[id]) : '').join('')}</div></a>`; }).join('') || (all.length ? '<div class="empty">Aucune communication pour ce filtre.</div>' : emptyBig('ev'))}`;
@@ -5189,13 +5194,13 @@ async function vEquipList() {
     eqF.shown = list;
     view.querySelectorAll('[data-qst]').forEach(a => a.classList.toggle('sel', a.dataset.qst === eqF.st && !!eqF.st));
     const pk = e => eqF.sel ? ` data-pick="${e.id}"` : '', on = e => eqF.sel?.has(e.id) ? ' picked' : '';
-    $('#qbody').innerHTML = `<div class="inc-cards">${list.map(e => { const S = EQ_ST[eqState(e)]; return `<a class="card link inc-card${on(e)}"${pk(e)} href="#/equip/${e.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
+    $('#qbody').innerHTML = `<div class="inc-cards">${ltCut('equip', list, '#qbody').map(e => { const S = EQ_ST[eqState(e)]; return `<a class="card link inc-card${on(e)}"${pk(e)} href="#/equip/${e.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
         <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${eqNext(e) ? 'avant le ' + dateFR(eqNext(e)) : ''}</span></div>
         <div class="act-title">${esc(e.name || EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr)}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr, e.serial ? 'N° ' + e.serial : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '))}</span>${subs[e.subId] ? subChip(subs[e.subId]) : ''}</div>
         ${eqStocked(e) && e.stock !== 'scrap' ? `<div class="row eq-card-f"><span class="small eq-stock-line s-${esc(e.stock)} grow">${esc(eqStockFR(e))}</span>${act(e)}</div>` : ''}</a>`; }).join('') || '<div class="empty">Aucun équipement pour ce filtre.</div>'}</div>
       ${list.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Équipement</th><th>Statut</th><th>N° de série</th><th>Prochain contrôle</th><th>Magasin</th><th>Entreprise</th><th></th></tr></thead><tbody>
-        ${list.map(e => { const S = EQ_ST[eqState(e)]; return `<tr data-href="#/equip/${e.id}"${pk(e)} class="${on(e)}"><td>${eqF.sel ? `<span class="eq-pickbox">${eqF.sel.has(e.id) ? ic('check', 14) : ''}</span>` : ''}<a href="#/equip/${e.id}"><b>${esc(eqName(e))}</b></a><div class="muted small">${esc([EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr, e.zone ? 'zone ' + e.zone : '', eqRef(e)].filter(Boolean).join(' · '))}</div></td><td><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span></td><td>${esc(e.serial || '')}</td>
+        ${ltCut('equip', list, '#qbody').map(e => { const S = EQ_ST[eqState(e)]; return `<tr data-href="#/equip/${e.id}"${pk(e)} class="${on(e)}"><td>${eqF.sel ? `<span class="eq-pickbox">${eqF.sel.has(e.id) ? ic('check', 14) : ''}</span>` : ''}<a href="#/equip/${e.id}"><b>${esc(eqName(e))}</b></a><div class="muted small">${esc([EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr, e.zone ? 'zone ' + e.zone : '', eqRef(e)].filter(Boolean).join(' · '))}</div></td><td><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span></td><td>${esc(e.serial || '')}</td>
           <td>${eqNext(e) ? dateFR(eqNext(e)) : '—'}</td><td>${esc(eqStocked(e) ? eqStockFR(e) : '—')}</td><td>${esc(subs[e.subId]?.name || mainCo())}</td><td class="eq-act">${act(e)}</td></tr>`; }).join('')}</tbody></table></div>` : ''}${!mgr && cloud.canEdit('registers') ? `<div class="card eq-ask"><b>Vous ne trouvez pas ce qu’il vous faut ?</b><span class="muted small">Le magasinier vous répond et vous attribue le matériel.</span><button type="button" class="btn primary block" id="q-ask2">${ic('send', 18)} Faire une demande de matériel</button></div>` : ''}`;
     view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = x => { if (eqF.sel || x.target.closest('a, button')) return; location.hash = r.dataset.href; });
     eqSelBar(list);
@@ -5674,7 +5679,7 @@ async function homeInbox(acts, subs, prof) {
   const head = b => `<div class="ib-h"><span class="ib-dot" style="--c:${b.c}">${ic(b.icon, 16)}</span><b>${esc(b.t)}</b><span class="ib-n">${n(b)}</span></div>`;
   const row = r => `<a class="ib-row ${r.late ? 'late' : ''}" href="${r.href}"><span class="grow"><b class="ellip">${esc(r.title)}</b><small class="ellip">${esc([r.ref, r.sub].filter(Boolean).join(' · '))}</small></span>${r.date ? `<span class="ib-date">${dateFR(r.date)}</span>` : ''}${r.badge ? `<span class="stage-chip" style="--sc:${r.badge.c};--sf:${r.badge.fg || '#fff'}">${esc(r.badge.t)}</span>` : ''}</a>`;
   const block = b => `<section class="ib-block ${n(b) ? '' : 'ib-empty'}">${head(b)}
-    ${b.acts ? (b.acts.length ? `<div class="ib-phone">${b.acts.slice(0, 4).map(a => actionCard(a, subs)).join('')}${b.acts.length > 4 ? `<a class="ib-more" href="#/actions">Voir les ${b.acts.length}</a>` : ''}</div><div class="ib-pc">${itemsTable(b.acts, subs, prof)}</div>` : '<p class="ib-none">Aucun élément</p>')
+    ${b.acts ? (b.acts.length ? `<div class="ib-phone">${b.acts.slice(0, 4).map(a => actionCard(a, subs)).join('')}${b.acts.length > 4 ? `<a class="ib-more" href="#/actions">Voir les ${b.acts.length}</a>` : ''}</div><div class="ib-pc">${itemsTable(b.acts.slice(0, 12), subs, prof)}${b.acts.length > 12 ? `<a class="ib-more" href="#/actions">Voir les ${b.acts.length}</a>` : ''}</div>` : '<p class="ib-none">Aucun élément</p>')
       : (b.rows.length ? `<div class="ib-rows">${b.rows.slice(0, 6).map(row).join('')}</div>` : '<p class="ib-none">Aucun élément</p>')}</section>`;
   return `<div id="my-items"><h2 class="items-title">Mes éléments à faire, vérifier ou suivre</h2>
     ${any ? `<div class="ib-grid">${B.map(block).join('')}</div>` : '<p class="empty ib-allclear">Rien à faire pour l’instant</p>'}</div>`;
@@ -6267,10 +6272,12 @@ async function vSubs() {
   await loadStaff();
   setTop({ title: 'Sous-traitants', sub: PROJECT?.name || '' });
   const [{ subList: subs }, insps, acts] = await Promise.all([maps(), pAll('inspections'), pAll('actions')]);
+  // v5.7 : actions ouvertes rangées par entreprise une seule fois (rapide même avec des milliers d'actions)
+  const openBy = new Map(); acts.forEach(a => { if (a.subId && a.status !== 'Closed') { if (!openBy.has(a.subId)) openBy.set(a.subId, []); openBy.get(a.subId).push(a); } });
   const rows = subs.filter(s => showArchived || !s.archived).map(s => {
     const mine = insps.filter(i => hasSub(i, s.id)).map(i => ({ i, pct: overallScore(i.scores, i.bonus, i.penalty).pct })).filter(x => x.pct !== null).sort((a, b) => b.i.date.localeCompare(a.i.date));
     const last = mine[0]?.i, prev = mine[1];
-    return { s, n: mine.length, last, trend: prev ? Math.round((mine[0].pct - prev.pct) * 100) : null, pct: mine[0]?.pct ?? null, open: acts.filter(a => a.subId === s.id && a.status !== 'Closed').length, late: acts.filter(a => a.subId === s.id && isLate(a)).length };
+    return { s, n: mine.length, last, trend: prev ? Math.round((mine[0].pct - prev.pct) * 100) : null, pct: mine[0]?.pct ?? null, open: (openBy.get(s.id) || []).length, late: (openBy.get(s.id) || []).filter(isLate).length };
   }).sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1) || a.s.name.localeCompare(b.s.name));
   let rank = 0;
   // v5.6 : trois chiffres en tête, même bouton « Ajouter » que les autres écrans, outils rangés en bas
@@ -7242,6 +7249,7 @@ async function vSettings() {
       ${cloud.enabled ? '' : `<label class="f" style="margin-top:0">Inspecteur par défaut</label><input class="in" data-s="inspector" list="hse-list" value="${esc(st.inspector)}" autocomplete="off">`}
       <label class="f" style="margin-top:0">Langue</label><select class="in" id="ui-lang" data-noi18n>${LANGS.map(([v, l]) => `<option value="${v}" ${langPref() === v ? 'selected' : ''}>${v === 'auto' ? { fr: 'Automatique (langue du téléphone)', en: 'Automatic (phone language)', nl: 'Automatisch (taal van de telefoon)' }[lang()] : l}</option>`).join('')}</select>
       <label class="f">Affichage</label><div class="seg" id="theme">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([v, l]) => `<button data-val="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}" aria-pressed="${(st.theme || 'auto') === v}">${l}</button>`).join('')}</div>
+      <label class="f set-ts-l">Taille du texte</label><div class="seg set-ts" id="tsize">${[['1', 'Normale'], ['1.15', 'Grande'], ['1.3', 'Très grande']].map(([v, l]) => `<button data-val="${v}" class="${textSize() === v ? 'on' : ''}" aria-pressed="${textSize() === v}">${l}</button>`).join('')}</div>
       <label class="row check-line perm-row" style="margin-top:12px"><span class="grow"><b>Joindre les photos aux actions envoyées</b><small>« Envoyer à l’entreprise » : décochez si le client interdit de diffuser les photos du site</small></span>
         <input type="checkbox" class="switch" id="share-ph" ${st.sharePhotos === false ? '' : 'checked'}></label>
     </div>
@@ -7322,6 +7330,7 @@ async function vSettings() {
   view.addEventListener('input', e => { const k = e.target.dataset.s; if (k) { st[k] = e.target.value; save(); } });
   $('#share-ph').onchange = e => { st.sharePhotos = e.target.checked; save.flush(); toast(e.target.checked ? 'Les photos seront jointes' : 'Seul le texte sera envoyé'); };
   $('#ui-lang').onchange = e => { setLangPref(e.target.value); location.reload(); };
+  $('#tsize').onclick = e => { const b = e.target.closest('[data-val]'); if (!b) return; try { localStorage.setItem('atlas-text', b.dataset.val); } catch { /* stockage refusé */ } applyTextSize(); render(); };
   $('#theme').onclick = e => { const b = e.target.closest('[data-val]'); if (!b) return; st.theme = b.dataset.val; save.flush(); applyTheme(st.theme); render(); };
   $('#scale').onclick = showScale;
   $('#reset').onclick = async () => {
@@ -7531,12 +7540,15 @@ async function vTeam() {
   const [insps, projects] = await Promise.all([db.all('inspections'), db.all('projects')]);
   const pending = t.invites.filter(i => !t.profiles.some(p => p.email === i.email));
   const initials = n => esc((n || '?').split(/[\s.@]+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase());
+  // v5.7 : équipe nombreuse — audits rangés par personne une seule fois, liste par 50 avec recherche
+  const byOwner = new Map(); insps.forEach(i => { if (!byOwner.has(i.owner)) byOwner.set(i.owner, []); byOwner.get(i.owner).push(i); });
   view.innerHTML = `
     <a class="btn primary big" href="#/invite">${ic('plus')} Inviter une personne</a>
     <a class="card link levels-link" href="#/levels"><span class="help-ic" style="--mc:#4C2FA8">${ic('shield', 22)}</span><span class="grow"><b>Hiérarchie d’approbation</b><small class="muted">Qui est au-dessus de qui pour vérifier et approuver</small></span>${ic('chevron', 18)}</a>
     <div class="section-head"><span>Membres</span><span class="muted small">${t.profiles.length}</span></div>
-    ${t.profiles.map(p => {
-      const mine = insps.filter(i => i.owner === p.id);
+    ${t.profiles.length > 12 ? `<div class="a-search tm-search">${ic('search', 18)}<input class="in" id="tm-q" type="search" placeholder="Rechercher un nom, une fonction, une entreprise…" aria-label="Rechercher un membre" autocomplete="off" enterkeyhint="search"></div>` : ''}
+    <div id="tm-list">${t.profiles.map(p => {
+      const mine = byOwner.get(p.id) || [];
       const last = mine.sort((a, b) => b.date.localeCompare(a.date))[0];
       return `<a class="card link member-card ${p.active ? '' : 'off'}" href="#/member/${p.id}">
         <span class="avatar ${p.role === 'admin' ? 'admin' : ''}">${initials(p.name || p.email)}</span>
@@ -7545,12 +7557,19 @@ async function vTeam() {
           <span class="muted small ellip">${esc(permSummary(p))}</span>
           <span class="member-meta">${mine.length} audit${mine.length > 1 ? 's' : ''}${last ? ' · dernier ' + dateFR(last.date) : ''} · ${esc(projSummary(p.projects, projects))}</span></span>
         ${ic('chevron')}</a>`;
-    }).join('')}
+    }).join('')}</div>
+    <button type="button" class="btn block lt-more" id="tm-more" hidden>Afficher 50 de plus</button>
     ${pending.length ? `<div class="section-head"><span>Invitations en attente</span><span class="muted small">${pending.length}</span></div>
       ${pending.map(i => `<div class="card member-card"><span class="avatar pending">${ic('clock', 18)}</span>
         <span class="grow"><b>${esc(i.name || i.email)}</b><span class="muted small ellip">${esc(i.email)}</span><span class="member-meta">${esc(permSummary(i))} · ${esc(projSummary(i.projects, projects))}</span></span>
         <span class="col-btns"><button class="btn small-btn" data-resend="${esc(i.email)}" data-name="${esc(i.name || '')}" data-code="${esc(i.code || '')}">${ic('share', 18)}</button>
         <button class="btn small-btn danger" data-del="${esc(i.email)}" aria-label="Annuler">${ic('x', 18)}</button></span></div>`).join('')}` : ''}`;
+  { const norm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const cards = [...view.querySelectorAll('#tm-list .member-card')], keys = cards.map(c => norm(c.textContent)); let max = 50;
+    const drawM = () => { const q = norm($('#tm-q')?.value).split(/\s+/).filter(Boolean); let n = 0, rest = 0; cards.forEach((c, k) => { const ok = q.every(w => keys[k].includes(w)); c.hidden = !(ok && n < max); if (ok) { n++; if (n > max) rest++; } }); const b = $('#tm-more'); if (b) b.hidden = !rest; };
+    let qt; $('#tm-q')?.addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(() => { max = 50; drawM(); }, 150); });
+    $('#tm-more').onclick = () => { max += 50; drawM(); };
+    drawM(); }
   view.addEventListener('click', async e => {
     const r = e.target.closest('[data-resend]'); if (r) return shareInvite(r.dataset.resend, r.dataset.name, r.dataset.code);
     const d = e.target.closest('[data-del]');

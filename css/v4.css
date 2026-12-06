@@ -2516,3 +2516,19 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
   body.is-fiche:has(main.v-settings) #topbar { padding-inline: max(32px, calc((100% - 1320px) / 2 + 32px)); }
 }
 .set-push:has(.push-head) > .set-ic { display: none; }
+
+/* --- v5.7 : bouton du bandeau (PC) en blanc sur bleu, plus sobre que le jaune --- */
+@media (min-width: 1024px) {
+  #band-new.on { background: #fff; color: #0B2D5B; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  #band-new.on:hover { background: #EEF3FA; }
+  #band-new.on:active { transform: scale(.98); }
+  #band-new.on:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+}
+.set-ts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.set-ts button { min-height: 44px; }
+@media (min-width: 1024px) { .set-prefs > .set-ts-l, .set-prefs > .set-ts { grid-column: 1 / -1; } .set-prefs > .set-ts-l { margin-top: 14px; } .set-prefs > .set-ts { max-width: 420px; } }
+.tm-search { margin: 0 0 12px; }
+#tm-list .member-card[hidden] { display: none !important; }
+.tm-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; min-height: 48px; background: var(--surface); border: 1px solid var(--line-2, var(--line)); border-radius: 12px; color: var(--muted); }
+.tm-search .in { flex: 1; min-width: 0; border: 0; background: none; box-shadow: none; min-height: 44px; padding: 0; font-size: 16px; }
+.tm-search .in:focus { outline: none; } .tm-search:focus-within { border-color: var(--brand-2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-2) 18%, transparent); }
