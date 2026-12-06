@@ -2714,3 +2714,6 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
 .inv-qr { display: grid; place-items: center; margin: 12px 0; }
 .inv-qr canvas { width: min(280px, 72vw); height: auto; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
 .inv-id { padding: 12px 16px; display: grid; gap: 8px; } .inv-id p { margin: 0; display: grid; gap: 2px; } .inv-id b { font-size: 18px; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
+.sa-list { max-height: 44dvh; overflow: auto; overscroll-behavior: contain; }
+.sa-row { cursor: pointer; } .sa-row input { width: 22px; height: 22px; flex: none; accent-color: var(--brand); }
+.set-upd { display: flex; margin: 4px auto 24px; min-height: 44px; font-size: 14px; }

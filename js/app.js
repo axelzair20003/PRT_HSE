@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.15.0';
+export const APP_VERSION = '5.16.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -986,6 +986,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.16', 'Décembre 2026', ['Accès en lot : depuis le personnel d’une entreprise, l’admin crée les accès de plusieurs personnes d’un coup et imprime une planche A4 de cartes QR (nom, identifiant, mode d’emploi en français, anglais et néerlandais) à remettre à l’accueil sécurité.', 'Une personne qui a créé son compte n’est plus comptée deux fois dans l’équipe du chantier.', 'Bouton « Vérifier les mises à jour » dans Réglages.', 'Nouveau sous-titre sur l’écran de connexion.']],
   ['5.15', 'Décembre 2026', ['Accès sans e-mail : l’admin crée la personne, l’app lui donne un identifiant (ex. jan.peeters.4821) et affiche un QR code. La personne le scanne avec son téléphone et choisit seulement son mot de passe.', 'Connexion avec e-mail ou identifiant.', 'Personnel des entreprises : import d’une liste Excel (noms, fonctions, badges, accueil sécurité, dates de validité des formations), avec un modèle à remplir et un aperçu avant d’importer. Rien n’est effacé, pas de doublon.']],
   ['5.14', 'Décembre 2026', ['Admin de chantier : un créateur peut nommer un admin limité à certains chantiers. Il y gère l’équipe, les accès, les absences, les réglages et les validations, sans voir les autres chantiers.', 'Alerte quand un chantier n’a pas d’admin, ou quand son admin est absent.']],
   ['5.13', 'Décembre 2026', ['Absences : notez qui est absent et qui le remplace ; ses approbations et actions en attente peuvent lui être transférées en un geste.', 'Départ d’une personne : avant de bloquer son compte, l’application liste ce qu’elle avait en cours et propose de le confier à quelqu’un.', 'Une même personne peut avoir une fonction différente selon le chantier.', 'Astreinte de la semaine : nom et téléphone affichés dans l’écran Aide.', 'Historique des réglages du chantier avec retour en arrière, dossier complet du chantier en Excel, clôture guidée avec durée de conservation des données.', 'Personnel des entreprises : chantiers où chacun travaille et date de l’accueil sécurité.', 'Alerte s’il n’y a qu’un seul créateur.']],
@@ -6485,6 +6486,7 @@ const CERT_TYPES = ['VCA / SCC (base)', 'VCA VOL (cadre)', 'BA4 / BA5 (électric
 const staffWorst = w => { const st = (w.certs || []).map(docState); return st.find(x => x.k === 'expired') || st.find(x => x.k === 'soon') || (st.length ? { k: 'ok', fr: `${st.length} certificat${st.length > 1 ? 's' : ''}`, c: '#2E7D32' } : { k: 'none', fr: 'Aucun certificat', c: '#78909C' }); };
 // v4.57 : le personnel est rangé à part (document « staff-<entreprise> »), visible des seuls admins
 let STAFF = {};
+let checkForUpdate = async () => 'ok'; // v5.16 : remplacé à l'enregistrement du service worker
 const staffList = id => STAFF[id] || [];
 async function loadStaff() {
   if (cloud.enabled && !cloud.isAdmin()) { STAFF = {}; return; }
@@ -6507,7 +6509,8 @@ function staffHTML(s, canEdit) {
       || `<div class="empty-state">${ic('users', 32)}<b>Aucune personne enregistrée</b><span class="small">Notez les ouvriers et leurs formations (VCA, nacelle, BA4…) : l’app prévient avant qu’un certificat expire.</span></div>`}
     ${canEdit ? `<button type="button" class="btn block" id="st-add" style="margin:8px 0 10px">${ic('plus', 18)} Ajouter une personne</button>
       <div class="st-imp"><label class="btn ghost" for="st-file">${ic('upload', 18)} Importer une liste Excel</label><input type="file" id="st-file" accept=".xlsx" hidden>
-      <button type="button" class="btn ghost" id="st-tpl">${ic('download', 18)} Modèle à remplir</button></div>` : ''}</div>`;
+      <button type="button" class="btn ghost" id="st-tpl">${ic('download', 18)} Modèle à remplir</button></div>
+      ${cloud.enabled && staff.length ? `<button type="button" class="btn block" id="st-qr" style="margin:0 0 10px">${ic('qr', 18)} Créer les accès et imprimer les QR codes</button>` : ''}` : ''}</div>`;
 }
 // ---- v5.15 : import du personnel depuis Excel (une ligne par personne, une colonne par formation) ----
 const IMP_CERTS = CERT_TYPES.filter(t => t !== 'Autre');
@@ -6541,6 +6544,63 @@ function parseStaffRows(rows) {
     out.push({ name, job: cJ >= 0 ? String(r[cJ] ?? '').trim().slice(0, 60) : '', badge: cB >= 0 ? String(r[cB] ?? '').trim().slice(0, 30) : '', induction: cI >= 0 ? cellDate(r[cI]) : null, certs });
   });
   return { list: out, bad, nCert: certCols.length };
+}
+// ---- v5.15 : accès en lot pour le personnel d'une entreprise (identifiant + QR code imprimé, remis à l'accueil sécurité) ----
+const slugName = n => n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '').slice(0, 30) || 'ouvrier';
+const newLogin = n => `${slugName(n)}.${crypto.getRandomValues(new Uint16Array(1))[0] % 9000 + 1000}${cloud.NO_MAIL}`;
+async function staffAccess(s, onDone) {
+  const staff = [...staffList(s.id)].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const projs = (await db.all('projects')).filter(x => !x.archived && !x.deleted && (!cloud.myScope() || cloud.myScope().includes(x.id)));
+  const def = projs.find(x => x.id === PROJECT?.id) || projs[0];
+  openSheet(`<h3>Accès du personnel</h3><p class="muted small" style="margin-top:-6px">${esc(s.name)}</p>
+    <p class="muted">Chaque personne reçoit un identifiant et un QR code imprimé. Elle le scanne et choisit son mot de passe : ses informations sont déjà remplies.</p>
+    <label class="f" for="sa-p">Chantier</label><select class="in" id="sa-p">${projs.map(x => `<option value="${esc(x.id)}" ${x.id === def?.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+    <label class="f">Personnes</label>
+    <div class="card menu-list sa-list">${staff.map(w => `<label class="pp-row sa-row"><input type="checkbox" data-sa="${esc(w.id)}" ${w.uid ? 'disabled' : w.login ? '' : 'checked'}><span class="grow"><b>${esc(w.name)}</b><small>${esc([w.job, w.uid ? 'a déjà un compte' : w.login ? 'accès créé : le QR sera réimprimé' : ''].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div>
+    <p class="muted small">Le QR code contient un code personnel : remettez chaque feuille en main propre, il ne sert qu’une fois.</p>
+    <button type="button" class="btn primary block" id="sa-go">${ic('qr', 18)} Créer les accès et la planche PDF</button>`, (el, close) => {
+    el.querySelector('#sa-go').onclick = async () => {
+      const pid = el.querySelector('#sa-p').value, ids = [...el.querySelectorAll('[data-sa]:checked')].map(c => c.dataset.sa);
+      if (!ids.length) return toast('Cochez au moins une personne'); if (!pid) return toast('Choisissez un chantier');
+      const btn = el.querySelector('#sa-go'); btn.disabled = true; btn.textContent = 'Création des accès…';
+      const list = [...staffList(s.id)], cards = [], fails = [];
+      for (const id of ids) {
+        const w = list.find(x => x.id === id); if (!w) continue;
+        try {
+          const job = fieldJob(w.job), mail = w.login || newLogin(w.name);
+          await cloud.invite(mail, w.name, 'inspector', jobPerms(job), [pid], job, s.name, null);
+          const code = await cloud.inviteCode(mail).catch(() => '');
+          w.login = mail; cards.push({ name: w.name, job: w.job || jobName(job) || '', id: cloud.shownId(mail), link: inviteLink(mail, w.name, code) });
+        } catch (e) { fails.push(`${w.name} : ${e.message || e}`); }
+      }
+      await saveStaff(s.id, list);
+      if (cards.length) await accessCardsPDF(cards, s.name, projs.find(x => x.id === pid)?.name || '');
+      close(); onDone();
+      if (fails.length) toast(`${fails.length} accès non créé${fails.length > 1 ? 's' : ''} : ${fails[0]}`, 6000);
+    };
+  });
+}
+/** Planche A4 : 2 × 4 cartes d'accès (QR + identifiant + mode d'emploi en 3 langues) */
+async function accessCardsPDF(cards, company, site) {
+  const { jsPDF } = await lib('pdf'); const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  const W = 95, H = 68, ML = 10, MT = 12, G = 0, cols = 2, rows = 4;
+  for (let i = 0; i < cards.length; i++) {
+    const c = cards[i], k = i % (cols * rows); if (i && !k) doc.addPage();
+    const x = ML + (k % cols) * (W + G), y = MT + Math.floor(k / cols) * (H + 1);
+    doc.setDrawColor(200); doc.setLineWidth(.2); doc.setLineDashPattern([1.5, 1.5], 0); doc.rect(x, y, W, H); doc.setLineDashPattern([], 0);
+    doc.addImage((await qrCanvas(c.link, 480)).toDataURL('image/png'), 'PNG', x + 4, y + 8, 44, 44);
+    const tx = x + 51, tw = W - 55;
+    doc.setTextColor(11, 45, 91); doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.text((BRAND.name || 'Atlas').toUpperCase() + (site ? ' · ' + site : ''), tx, y + 9);
+    doc.setTextColor(20); doc.setFontSize(11); doc.text(doc.splitTextToSize(c.name, tw).slice(0, 2), tx, y + 15.5);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(90); doc.text(doc.splitTextToSize([c.job, company].filter(Boolean).join(' · '), tw).slice(0, 2), tx, y + 25);
+    doc.setFontSize(7); doc.setTextColor(110); doc.text('Identifiant / Login', tx, y + 33);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(20); doc.text(doc.splitTextToSize(c.id, tw).slice(0, 2), tx, y + 37.5);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(70);
+    doc.text(doc.splitTextToSize('1. Scannez avec l’appareil photo · Scan with your camera · Scan met de camera', W - 8), x + 4, y + 57);
+    doc.text(doc.splitTextToSize('2. Choisissez un mot de passe · Choose a password · Kies een wachtwoord', W - 8), x + 4, y + 62);
+  }
+  const blob = doc.output('blob'), name = `Acces-QR-${slugName(company)}-${todayISO()}.pdf`;
+  readySheet(new File([blob], name, { type: 'application/pdf' }));
 }
 async function importStaff(s, file, onDone) {
   let res; try { res = parseStaffRows(await readSheet(file)); } catch (e) { return toast('Lecture impossible : ' + (e.message || e), 5000); }
@@ -6651,7 +6711,7 @@ async function vSub(id) {
   const redrawStaff = () => { $('#sub-staff').innerHTML = staffHTML(s, true); };
   loadStaffProj(s.id);
   $('#sub-staff')?.addEventListener('change', e => { if (e.target.id === 'st-file' && e.target.files[0]) { importStaff(s, e.target.files[0], redrawStaff); e.target.value = ''; } });
-  $('#sub-staff')?.addEventListener('click', e => { if (e.target.closest('#st-tpl')) return staffTemplate(s); if (e.target.closest('#st-add')) return staffSheet(s, null, true, redrawStaff); const r = e.target.closest('[data-staff]'); if (r) staffSheet(s, staffList(s.id).find(w => w.id === r.dataset.staff), true, redrawStaff); });
+  $('#sub-staff')?.addEventListener('click', e => { if (e.target.closest('#st-tpl')) return staffTemplate(s); if (e.target.closest('#st-qr')) return staffAccess(s, redrawStaff); if (e.target.closest('#st-add')) return staffSheet(s, null, true, redrawStaff); const r = e.target.closest('[data-staff]'); if (r) staffSheet(s, staffList(s.id).find(w => w.id === r.dataset.staff), true, redrawStaff); });
   $('#sub-docs').onclick = e => { if (!canDocs) return; if (e.target.closest('#sd-add')) return subDocSheet(s, null, redraw); const r = e.target.closest('[data-sdoc]'); if (r) subDocSheet(s, (s.docs || []).find(d => d.id === r.dataset.sdoc), redraw); };
 }
 /** Score de chaque audit en barres verticales colorées (plus lisible qu'une courbe) */
@@ -7089,7 +7149,8 @@ const FIELD_PL = { foreman: ['chef d’équipe', 'chefs d’équipe'], worker: [
 function projFieldPeople(p) {
   const subs = new Set(p.companyIds || []), out = [];
   for (const x of projPeople(p)) if (cloud.JOB_FAM.field.includes(x.job) || x.job === 'firstaid') out.push({ name: x.name, company: x.company || '', job: x.job, account: true });
-  for (const [subId, list] of Object.entries(STAFF)) if (!subs.size || subs.has(subId)) for (const w of list) if (!w.archived && !w.uid && (!(w.projects || []).length || w.projects.includes(p.id))) out.push({ name: w.name, company: SUBNAME[subId] || '', job: fieldJob(w.job), jobTxt: w.job || '', account: false, noInd: !w.induction });
+  const known = new Set(Object.values(DIR).map(x => normTxt(x?.name))); // v5.15 : une personne qui a créé son compte n'est pas comptée deux fois
+  for (const [subId, list] of Object.entries(STAFF)) if (!subs.size || subs.has(subId)) for (const w of list) if (!w.archived && !w.uid && !(w.login && known.has(normTxt(w.name))) && (!(w.projects || []).length || w.projects.includes(p.id))) out.push({ name: w.name, company: SUBNAME[subId] || '', job: fieldJob(w.job), jobTxt: w.job || '', account: false, noInd: !w.induction });
   return out;
 }
 let SUBNAME = {};
@@ -7569,9 +7630,11 @@ async function vSettings() {
       <button type="button" id="reset" class="is-danger">${ic('trash')}<span class="grow"><b>Effacer tous les audits</b><small>Action définitive, demande une confirmation</small></span></button>
     </div>
     <p class="muted small set-foot">${cloud.enabled ? 'Données envoyées automatiquement au serveur HSE' : 'Données stockées uniquement sur cet appareil'}${est ? ' · ' + est : ''}${cloud.enabled ? '' : ` · stockage ${persisted ? 'persistant' : 'non garanti — faites des sauvegardes régulières'}`}.<br>
-    Version ${APP_VERSION} · fonctionne hors ligne.</p>`;
+    Version ${APP_VERSION} · fonctionne hors ligne.</p>
+    ${'serviceWorker' in navigator ? `<button type="button" class="btn ghost set-upd" id="upd">${ic('undo', 16)} Vérifier les mises à jour</button>` : ''}`;
   drawSync();
   $('#sync-now')?.addEventListener('click', () => cloud.sync());
+  $('#upd')?.addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; b.lastChild.textContent = ' Recherche…'; const r = await checkForUpdate(); if (r !== 'apply') { b.disabled = false; b.lastChild.textContent = ' Vérifier les mises à jour'; toast(r === 'ok' ? `L’app est à jour · version ${APP_VERSION}` : 'Pas de réseau : réessayez plus tard', 3500); } });
   $('#pw')?.addEventListener('click', () => passwordSheet());
   $('#mfa')?.addEventListener('click', async () => {
     if (!cloud.mfaOn()) return showMfaSetup({ done: () => render() });
@@ -7927,8 +7990,7 @@ async function vInvite() {
     let mail = $('#t-mail').value.trim(); const name = $('#t-name').value.trim();
     if (!mail) { // v5.15 : pas d'e-mail → identifiant
       if (name.length < 3) return toast('Indiquez le nom et prénom');
-      const slug = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '').slice(0, 30) || 'ouvrier';
-      mail = `${slug}.${String(crypto.getRandomValues(new Uint16Array(1))[0] % 9000 + 1000)}${cloud.NO_MAIL}`;
+      mail = newLogin(name);
     } else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return toast('Adresse email invalide');
     try {
       await cloud.invite(mail, name, state.role, state.role === 'admin' ? null : state.perms, state.role === 'admin' ? null : state.projects, state.job, state.company, state.manager);
@@ -8952,6 +9014,13 @@ function watchUpdates() {
     waiting.postMessage('skipWaiting');
   };
   const tryApply = () => { if (waiting && (document.hidden || !busy())) apply(); };
+  // v5.16 : bouton « Vérifier les mises à jour » (Réglages)
+  checkForUpdate = async () => {
+    try { const reg = await navigator.serviceWorker.getRegistration(); if (!reg) return 'ok'; await reg.update();
+      const w = reg.waiting || await new Promise(ok => { const i = reg.installing; if (!i) return ok(null); i.addEventListener('statechange', () => { if (i.state === 'installed') ok(i); else if (i.state === 'redundant') ok(null); }); setTimeout(() => ok(null), 20000); });
+      if (w && navigator.serviceWorker.controller) { waiting = w; toast('Nouvelle version trouvée : installation…'); apply(); return 'apply'; }
+      return 'ok'; } catch { return 'offline'; }
+  };
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (applying) location.reload(); });
   const got = (w, atStart) => {
     if (!w || !navigator.serviceWorker.controller) return;
@@ -9155,7 +9224,7 @@ function showLogin() {
       <div class="login">
         <div class="login-logo"><img src="icons/icon-192.png" alt=""></div>
         <h1>${esc(BRAND.name)}</h1>
-        <p class="muted">Inspections HSE · Site HSE Performance Rating</p>
+        <p class="muted">La sécurité du chantier, dans la poche</p>
         <div class="tabs3 two"><button type="button" data-m="in" class="${mode === 'in' ? 'on' : ''}">Se connecter</button><button type="button" data-m="up" class="${mode === 'up' ? 'on' : ''}">Créer mon compte</button></div>
         <form id="lf" autocomplete="on">
           ${mode === 'up' ? `<div id="l-inv"${invited ? '' : ' hidden'}><label class="f" for="l-name">Nom et prénom</label><input class="in" id="l-name" autocomplete="name">
