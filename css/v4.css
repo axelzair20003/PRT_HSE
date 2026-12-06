@@ -2589,3 +2589,21 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
 .tm-row { display: flex; align-items: center; gap: 10px; min-height: 48px; border-bottom: 1px solid var(--line); }
 .tm-row:last-child { border-bottom: 0; }
 .tm-row .grow { display: grid; } .tm-row small { font-size: 13px; }
+
+/* ===================== v5.11 : audit visuel ===================== */
+@media (max-width: 1023px) {
+  /* rien ne dépasse sous la barre flottante : bande de fond pleine en bas, fondu juste au-dessus */
+  body::after { content: ''; position: fixed; z-index: 19; left: 0; right: 0; bottom: 0; height: calc(var(--safe-b) + 44px); pointer-events: none;
+    background: linear-gradient(to bottom, transparent, var(--bg) 55%); }
+  body:has(main.map-page)::after { display: none; }
+  #thumb-new { z-index: 21; }
+}
+/* bouton d'un écran vide : le texte long passe à la ligne proprement, icône collée au texte */
+.es-big .btn { max-width: 100%; height: auto; padding-block: 12px; white-space: normal; text-wrap: balance; justify-content: center; }
+.es-big .btn .ic { flex: none; }
+/* mode sombre : plus de carré blanc derrière les dessins de l'accueil (les dessins sont déjà clairs), priorité choisie de la même couleur qu'en clair */
+:root[data-theme="dark"] .reg-tile .reg-ic { background: color-mix(in srgb, var(--ill-a) 14%, transparent); }
+:root[data-theme="dark"] .prio-seg button.on[data-p="High"] { background: #C62828; border-color: #C62828; color: #fff; }
+:root[data-theme="dark"] .prio-seg button.on[data-p="Medium"] { background: #F59E0B; border-color: #F59E0B; color: #111827; }
+:root[data-theme="dark"] .prio-seg button.on[data-p="Low"] { background: #3B82F6; border-color: #3B82F6; color: #fff; }
+.es-big .btn { text-wrap: wrap; text-align: left; }

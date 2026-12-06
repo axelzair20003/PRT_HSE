@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.10.0';
+export const APP_VERSION = '5.11.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -949,6 +949,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.11', 'Décembre 2026', ['Plus rien ne dépasse sous la barre du bas', 'Mode sombre : accueil plus net, priorités aux mêmes couleurs qu’en clair']],
   ['5.10', 'Décembre 2026', ['Équipe du projet rangée par famille : direction, sécurité, terrain, client et extérieurs', 'Nouvelles fonctions : chef d’équipe, ouvrier, grutier, opérateur d’engins, élingueur, magasinier, secouriste, conducteur de travaux, conseiller en prévention, coordinateur sécurité-santé, visiteur', 'Le terrain se compte en chiffres, personnel des entreprises sans compte compris']],
   ['5.9', 'Décembre 2026', ['Défilement plus fluide sur iPhone', 'Plan rapide même avec des milliers d’éléments', 'Cinq langues de plus pour le terrain : espagnol, italien, bulgare, ukrainien et arabe (écran de droite à gauche)']],
   ['5.8', 'Décembre 2026', ['Barre du bas flottante : la pastille glisse d’un onglet à l’autre', 'Quatre nouvelles langues pour les écrans du terrain : portugais, polonais, roumain et turc (le reste s’affiche en anglais)']],
