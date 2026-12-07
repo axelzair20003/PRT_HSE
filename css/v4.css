@@ -3051,8 +3051,51 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
 /* ===== v5.24.2 (7 déc. 2026) : plan sur PC — la page ne défile plus, la barre du haut reste au-dessus des filtres, seule la liste « Sur le plan » défile ===== */
 @media (min-width: 1024px) {
   html:has(main.map-page), body:has(main.map-page) { overflow: hidden; height: 100dvh; }
-  body:has(main.map-page) #topbar { z-index: 30; }
+  :root body:has(main.map-page) #topbar { z-index: 30; position: fixed; min-height: 64px; padding-top: 10px; padding-bottom: 10px; align-items: center; }
+  :root body:has(main.map-page) #topbar #title { font-size: 20px; flex-direction: column; gap: 0; }
   main.map-page .map-bar { position: relative; z-index: 1; }
   main.map-page .map-side { max-height: calc(100dvh - 210px); overscroll-behavior: contain; }
-  body:has(main.map-page) #topbar { padding-left: 12px; padding-right: 24px; }
+  :root body:has(main.map-page) #topbar { padding-left: 12px; padding-right: 24px; }
 }
+
+/* v5.24.3 : la règle du thème sombre écrasait la correction du plan — sélecteurs renforcés */
+
+/* ===== v5.25 (7 déc. 2026) : plan du jour — jour, zones d'exclusion (bandes rouge et blanc à 45°), liste reliée au plan ===== */
+.pv-area.k-exz { fill: url(#pv-hatch); stroke: #D92D20; stroke-width: 3px; stroke-opacity: 1; fill-opacity: 1; }
+.pv-alabel.k-exz { background: #D92D20; color: #fff; font-weight: 600; letter-spacing: .02em; }
+.pv-area.pv-hl { stroke-width: 5px; }
+.pin.pv-hl { z-index: 6; outline: 4px solid color-mix(in srgb, var(--c) 45%, transparent); outline-offset: 2px; border-radius: 50%; }
+.map-secs:has(.day-seg) { overflow: visible; flex-wrap: wrap; align-items: center; gap: 8px; }
+.day-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 99px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.map-chips .day-seg button { min-height: 36px; border: 0; background: transparent; padding: 0 14px; }
+.map-chips .day-seg button.on { background: var(--brand); color: #fff; }
+.day-cnt { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 99px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; font-weight: 600; white-space: nowrap; color: var(--ink); }
+.day-cnt i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.map-chips .exz-new { margin-left: auto; border-color: color-mix(in srgb, #D92D20 45%, var(--line)); color: #B42318; }
+.map-chips .exz-new svg { color: #D92D20; }
+:root[data-theme="dark"] .map-chips .exz-new { color: #FDA29B; }
+@media (max-width: 1023px) { .day-cnt.pc-only { display: none; } .map-secs:has(.day-seg) { flex-wrap: nowrap; } .map-chips .exz-new { margin-left: 0; } }
+:root[data-theme="dark"] .map-chips .day-seg button.on { background: var(--brand-2); color: #0B1220; }
+.mf-gh { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: var(--muted); margin: 12px 4px 2px; }
+.mf-gh:first-child { margin-top: 0; }
+.mf-row.hot { box-shadow: inset 0 0 0 2px var(--brand); background: color-mix(in srgb, var(--brand) 7%, var(--surface)); }
+.exz-bar { position: absolute; left: 12px; right: 12px; top: 12px; z-index: 8; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px; border-radius: 14px; background: var(--surface); box-shadow: 0 6px 20px rgba(11,45,91,.22); }
+.exz-tools { display: inline-flex; gap: 2px; }
+.exz-tools button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; }
+.exz-tools button.on { background: var(--brand); color: #fff; }
+.exz-hint { flex: 1; min-width: 160px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.exz-bar .btn { min-height: 44px; }
+.exz-h { display: flex; gap: 12px; align-items: center; margin-bottom: 4px; }
+.exz-h h3 { margin: 0; }
+.exz-ic { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: #D92D20; color: #fff; }
+.exz-dl { display: grid; gap: 8px; margin: 12px 0 8px; }
+.exz-dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); font-size: 15px; }
+.exz-dl span { color: var(--muted); }
+.exz-dl b { font-weight: 600; text-align: right; }
+.exz-ok { display: inline-flex; align-items: center; gap: 4px; color: var(--green-tx); }
+.exz-mk { display: flex; gap: 12px; align-items: flex-start; margin-top: 14px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, #D92D20 7%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, #D92D20 30%, var(--line)); cursor: pointer; }
+.exz-mk input { width: 24px; height: 24px; flex: none; margin-top: 2px; accent-color: #D92D20; }
+.exz-mk span { display: grid; gap: 2px; } .exz-mk small { color: var(--muted); font-size: 14px; }
+.danger-txt { color: var(--danger); }
+@media (prefers-reduced-motion: reduce) { .pin.pv-hl { outline-offset: 0; } }
+@media (max-width: 1023px) { .map-secs:has(.day-seg) { overflow-x: auto; overflow-y: hidden; } }

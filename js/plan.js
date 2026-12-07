@@ -58,7 +58,7 @@ export function createPlanViewer(container, opts) {
   }); dodge(); };
   const renderAreas = () => {
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.width = W + 'px'; svg.style.height = H + 'px';
-    svg.innerHTML = ''; alabels.innerHTML = '';
+    svg.innerHTML = '<defs><pattern id="pv-hatch" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="14" height="14" fill="rgba(255,255,255,.45)"/><rect width="7" height="14" fill="rgba(217,45,32,.6)"/></pattern></defs>'; alabels.innerHTML = '';
     const all = draft ? [...areas, { id: '_draft', pts: draft, kind: 'sel', color: '#F5C400' }]
       : edit ? [...areas, { id: '_edit', pts: edit.pts, kind: 'sel', color: '#F5C400' }] : areas;
     handles.innerHTML = '';
@@ -84,6 +84,7 @@ export function createPlanViewer(container, opts) {
         poly.setAttribute('points', a.pts.map(p => `${p.x * W},${p.y * H}`).join(' '));
         poly.setAttribute('class', 'pv-area k-' + (a.kind || 'zone') + (a.dim ? ' pv-dim' : '') + (a.on ? ' pv-on' : '') + (a.hot ? ' pv-hot' : ''));
         poly.style.setProperty('--c', a.color || '#1A56A8');
+        poly.dataset.aid = a.id || '';
         svg.appendChild(poly);
       }
       if (a.label && !a.dim) {
@@ -301,6 +302,8 @@ export function createPlanViewer(container, opts) {
   const api = {
     size() { return { w: W, h: H }; },
     setPins(p) { pins = p; renderPins(); },
+    /** v5.25 : met en avant une épingle ou une zone (survol de la liste) */
+    hl(id) { layer.querySelectorAll('.pin').forEach(el => el.classList.toggle('pv-hl', !!id && el.dataset.pid === id)); svg.querySelectorAll('.pv-area').forEach(el => el.classList.toggle('pv-hl', !!id && el.dataset.aid === id)); },
     setAreas(a) { areas = a || []; if (W > 1) renderAreas(); },
     /** mode dessin : 'rect' = le doigt trace un rectangle ; 'poly' = on touche les coins (forme libre). cb(points) à la fin */
     setDrawMode(on, cb, kind = 'rect', progress = null) {

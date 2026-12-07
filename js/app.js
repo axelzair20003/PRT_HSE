@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.24.2';
+export const APP_VERSION = '5.25.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1020,7 +1020,8 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
-  ['5.24', 'Décembre 2026', ['Plan sur ordinateur : les filtres ne passent plus par-dessus le titre, seule la liste « Sur le plan » défile.', 'Accueil : le bandeau « Levage aujourd’hui » devient une carte sobre avec un liseré orange, sans rayures ni fond jaune.', 'Matériel : le conducteur peut annoncer « Je le rapporte », avec l’état et un mot pour le magasin.', 'Magasinier : les retours annoncés arrivent dans À faire ; le retour reste validé au comptoir avec la signature.']],
+  ['5.25', 'Décembre 2026', ['Plan : nouvelle vue « Aujourd’hui » avec les levages, les permis actifs et les zones d’exclusion du jour, et un sélecteur hier / aujourd’hui / demain.', 'Zones d’exclusion : rectangle ou forme libre, motif, période ou permanente, responsable et balisage confirmé sur place ; tout le chantier les voit.', 'Sur ordinateur, la liste et le plan se répondent : survoler une ligne fait ressortir son épingle, et l’inverse.']],
+  ['5.24', 'Décembre 2026', ['Plan sur ordinateur : les filtres ne passent plus par-dessus le titre, seule la liste « Sur le plan » défile, en clair comme en sombre.', 'Accueil : le bandeau « Levage aujourd’hui » devient une carte sobre avec un liseré orange, sans rayures ni fond jaune.', 'Matériel : le conducteur peut annoncer « Je le rapporte », avec l’état et un mot pour le magasin.', 'Magasinier : les retours annoncés arrivent dans À faire ; le retour reste validé au comptoir avec la signature.']],
   ['5.23', 'Décembre 2026', ['À faire sur téléphone : une seule liste rangée par urgence, avec des filtres par sujet.', 'Accueil sur téléphone : le nombre de choses à faire et les plus urgentes en premier, bouton « Signaler une observation » sous le pouce.', 'Barre du bas plus nette : onglet actif marqué d’un trait ambre.', 'Accueil sur PC : les raccourcis de création reviennent tout en haut de la page, avec leur icône illustrée.', 'Accueil sur téléphone : le gros bouton jaune « Signaler une observation » est retiré (doublon de la tuile Observation, il cachait le contenu) ; lignes « À faire » plus nettes.']],
   ['5.21', 'Décembre 2026', ['Plan : la photo est légèrement adoucie pour que les pastilles ressortent.', 'Équipement : « Demandes » rejoint les onglets, au lieu d’un bouton isolé.', 'Incident grave : carte cerclée de rouge, comme les actions en retard.', 'Fiche d’incident : « Annuler » devient discret, « Valider » reste le seul bouton principal.', 'Titres en français : Plans de levage, Base documentaire, Indicateurs HSE.', 'Nouveau permis : le nom français en premier.', 'RAMS : barre « Encore N champs » et bouton d’envoi sous le pouce, comme le permis.', 'Accueil sur PC : raccourcis de création avec pastille de couleur par module et une ligne d’explication.']],
   ['5.20', 'Décembre 2026', ['Tableau des actions sur PC : les colonnes vides ne s’affichent plus.', 'Accueil : toutes les tuiles ont la même hauteur.', 'Plan sur téléphone : un fondu au bord montre que les filtres défilent.']],
@@ -5959,7 +5960,9 @@ async function vMenu() {
   view.querySelector('.kpi-strip')?.previousElementSibling?.remove();
 }
 // ---------- carte / plan ----------
-const mapF = { view: 'all', period: 30, sub: '', scores: false, el: '', sec: '', f: {} };
+const mapF = { view: 'all', period: 30, sub: '', scores: false, el: '', sec: '', f: {}, day: 0 };
+// v5.25 : zones d'exclusion (motif, libellé)
+const EXZ_R = { lift: 'Levage', dig: 'Fouille', barrier: 'Balisage', clean: 'Nettoyage', other: 'Autre' };
 const inPoly = (pt, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > pt.y) !== (b.y > pt.y) && pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
 async function vMap(q) {
   view.classList.add('full', 'map-page');
@@ -5970,18 +5973,25 @@ async function vMap(q) {
   await db.setMeta('lastPlan', planId);
   const onlyInsp = q.get('insp'), onlyTeam = q.get('team');
   const [insps, acts, obs] = await Promise.all([pAll('inspections'), pAll('actions'), pAll('observations')]);
-  const [incs, perms, eqs, chems, lifts] = await Promise.all(['incidents', 'permits', 'equipment', 'chemicals', 'lifts'].map(x => pAll(x)));
+  const [incs, perms, eqs, chems, lifts, exzs] = await Promise.all(['incidents', 'permits', 'equipment', 'chemicals', 'lifts', 'exzones'].map(x => pAll(x)));
   // v4.89 : une grue n'apparaît que si son permis de levage est approuvé (lifting plan validé + permis avec RAMS)
   const seePerms = !cloud.enabled || cloud.can('permit');
   const liftOn = l => liftActive(l) && (!seePerms || perms.some(p => !p.deleted && p.liftId === l.id && p.status === 'approved'));
   const liftIdx = new Map(lifts.filter(l => liftOn(l)).sort((a, b) => String(a.ref).localeCompare(String(b.ref))).map((l, i) => [l.id, i]));
   const liftCol = l => LIFT_COLORS[(liftIdx.get(l.id) ?? 0) % LIFT_COLORS.length];
+  // v5.25 : plan du jour — levages, permis actifs et zones d'exclusion du jour choisi (hier, aujourd'hui, demain)
+  const dayISO = () => todayISO(mapF.day || 0);
+  const exzOn = z => !z.deleted && (z.planId || '') === planId && (z.permanent || ((z.from || '').slice(0, 10) <= dayISO() && (z.to || '').slice(0, 10) >= dayISO()));
+  const permDay = p => !p.deleted && p.status === 'approved' && p.type !== 'lifting' && p.pin && (p.startDate || '') <= dayISO() && (p.endDate || p.startDate || '') >= dayISO();
+  const liftDay = l => l.pin && liftActive(l, dayISO()) && (!seePerms || perms.some(p => !p.deleted && p.liftId === l.id && p.status === 'approved'));
+  const canExz = () => !cloud.enabled || cloud.isAdmin() || cloud.can('permit');
+  const hm = d => (d || '').slice(11, 16);
   if (q.get('view')) mapF.view = q.get('view');
   const team = cloud.can('team') ? (await cloud.teamAudits()).filter(a => (!PROJECT || a.projectId === PROJECT.id)) : [];
   const active = subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name));
   const pctOf = i => overallScore(i.scores, i.bonus, i.penalty).pct;
   const VIEW_MOD = { audits: 'inspection', obs: 'observation', actions: 'action', inc: 'incident', perm: 'permit', lift: 'lifts', equip: 'equipment', chem: 'hazard' };
-  const VIEWS = [['all', 'Tout'], ['risk', 'Risques'], ['audits', 'Audits'], ['obs', 'Observations'], ['actions', 'Actions'], ['inc', 'Incidents'], ['perm', 'Permis'], ['lift', 'Levages'], ['equip', 'Équipements'], ['chem', 'Produits']].filter(([v]) => !VIEW_MOD[v] || !modOff(VIEW_MOD[v]));
+  const VIEWS = [['today', 'Aujourd’hui'], ['all', 'Tout'], ['risk', 'Risques'], ['audits', 'Audits'], ['obs', 'Observations'], ['actions', 'Actions'], ['inc', 'Incidents'], ['perm', 'Permis'], ['lift', 'Levages'], ['equip', 'Équipements'], ['chem', 'Produits']].filter(([v]) => !VIEW_MOD[v] || !modOff(VIEW_MOD[v]));
   // thèmes visibles selon les droits (le serveur applique les mêmes règles)
   const VOK = { risk: 'incident', inc: 'incident', perm: 'permit', equip: 'registers', chem: 'registers' };
   for (let n = VIEWS.length - 1; n >= 0; n--) if (VOK[VIEWS[n][0]] && !cloud.can(VOK[VIEWS[n][0]])) VIEWS.splice(n, 1);
@@ -6117,6 +6127,12 @@ async function vMap(q) {
       const rz = riskData().map(e => { const [, c] = riskLv(e.n); return { id: 'z:' + e.z.id, pts: e.z.pts, kind: e.n ? 'risk' : 'risk0', color: c, tap: true, hot: e.n >= 6, label: e.n ? `${e.z.name} · ${e.n}` : e.z.name, at: { x: centroid(e.z.pts).x, y: bbox(e.z.pts).y + Math.min(0.02, bbox(e.z.pts).h * 0.18) }, dim: !!mapF.sec && e.z.sector !== mapF.sec }; });
       out.splice(0, out.length, ...rz.filter(a => a.kind === 'risk0'), ...rz.filter(a => a.kind === 'risk').sort((a, b) => a.hot - b.hot));
     }
+    if (mapF.view === 'today' && !onlyInsp) {
+      for (const l of lifts.filter(liftDay)) if (liftReach(l, plans[planId])) out.push({ id: 'lc:' + l.id, circle: { x: l.pin.x, y: l.pin.y, r: liftReach(l, plans[planId]) }, kind: 'lift', color: liftCol(l), label: (l.ref ? l.ref + ' · ' : '') + (l.startTime && l.endTime ? l.startTime + '–' + l.endTime : l.crane?.model || 'Grue') });
+      for (const z of exzs.filter(exzOn)) out.push({ id: 'x:' + z.id, ...(z.shape === 'circle' ? { circle: { ...z.circle } } : { pts: z.pts }), kind: 'exz', color: '#D92D20', tap: true,
+        label: `${EXZ_R[z.reason] || 'Zone'}${z.permanent ? ' · permanente' : ' · ' + hm(z.from) + '–' + hm(z.to)}` });
+      return out;
+    }
     if (['lift', 'all', 'risk'].includes(mapF.view) && !onlyInsp) for (const l of genRows('lift', false)) if (l.pin && liftReach(l, plans[planId])) out.push({ id: 'lc:' + l.id, circle: { x: l.pin.x, y: l.pin.y, r: liftReach(l, plans[planId]) }, kind: 'lift', color: liftCol(l), label: (l.crane?.model || 'Grue') + (l.radius ? ' · ' + l.radius + ' m' : '') });
     if (['actions', 'obs', 'risk', ...Object.keys(GEN)].includes(mapF.view) && !onlyInsp) return out;
     for (const e of ps) if (e.area) {
@@ -6136,6 +6152,8 @@ async function vMap(q) {
       acts.filter(a => a.planId === planId && a.pin && a.inspectionId === onlyInsp).forEach(a => out.push({ id: 'a:' + a.id, ...a.pin, label: '!', kind: 'action' }));
       return out;
     }
+    if (mapF.view === 'today') return [...lifts.filter(liftDay).map(l => ({ id: 'g:lift:' + l.id, ...l.pin, color: liftCol(l), icon: 'crane' })),
+      ...(seePerms ? perms.filter(p => (p.planId || '') === planId && permDay(p)).map(p => ({ id: 'g:perm:' + p.id, ...p.pin, color: '#B45309', icon: 'permit' })) : [])].filter(secOK);
     if (mapF.view === 'risk') return riskData().flatMap(e => e.items.filter(it => it.pin).map(it => ({ id: it.id, ...it.pin, color: it.color, icon: it.icon }))).filter(secOK); // visibles en zoomant (CSS)
     if (GEN[mapF.view]) { const g = GEN[mapF.view]; return genRows(mapF.view).filter(secOK).map(r => ({ id: `g:${mapF.view}:${r.id}`, ...r.pin, color: g.c(r), icon: g.icon(r) })); }
     if (mapF.view === 'actions' || mapF.view === 'all') visActs().forEach(a => out.push({ id: 'a:' + a.id, ...a.pin, icon: 'action', color: isLate(a) ? PST.bad : PST.watch }));
@@ -6158,6 +6176,10 @@ async function vMap(q) {
   const feedAll = () => {
     if (mapF.view === 'all') { const keep = mapF.view; const all = ['audits', 'obs', 'actions'].flatMap(v => { mapF.view = v; const l = feedAll(); mapF.view = keep; return l; }); return all; }
     if (mapF.view === 'risk') return riskData().flatMap(e => e.items.map(it => ({ ...it, who: it.what, zone: e.z.name, tag: '' })));
+    if (mapF.view === 'today') return [
+      ...lifts.filter(liftDay).map(l => ({ id: 'g:lift:' + l.id, grp: 'lift', pin: l.pin, color: liftCol(l), icon: 'crane', what: 'Levage' + (l.ref ? ' ' + l.ref : ''), text: l.title || '', who: [l.crane?.model, l.maxLoad ? l.maxLoad + ' t' : ''].filter(Boolean).join(' · '), zone: l.zone || '', t1: l.startTime || '', t2: l.endTime || '' })),
+      ...(seePerms ? perms.filter(p => (p.planId || '') === planId && permDay(p)).map(p => ({ id: 'g:perm:' + p.id, grp: 'perm', pin: p.pin, color: '#B45309', icon: 'permit', what: PERMIT_TYPES[p.type]?.fr || 'Permis', text: '', who: [p.ref, p.description].filter(Boolean).join(' · '), zone: p.zone || '', t1: p.startTime || '', t2: p.endTime || '' })) : []),
+      ...exzs.filter(exzOn).map(z => ({ id: 'x:' + z.id, grp: 'exz', pin: z.shape === 'circle' ? { x: z.circle.x, y: z.circle.y } : centroid(z.pts), area: z.shape === 'circle' ? null : z.pts, color: '#D92D20', icon: 'ban', what: EXZ_R[z.reason] || 'Zone d’exclusion', text: '', who: z.resp ? 'Responsable : ' + z.resp : '', zone: '', t1: z.permanent ? 'Permanente' : hm(z.from), t2: z.permanent ? '' : hm(z.to) }))];
     if (GEN[mapF.view]) { const g = GEN[mapF.view]; return genRows(mapF.view).map(r => ({ id: `g:${mapF.view}:${r.id}`, pin: r.pin, date: g.date(r), due: g.due, late: g.due && g.date(r) && g.date(r) < todayISO(), color: g.c(r), tag: '',
       what: g.what(r), who: g.text(r) || subs[r.subId]?.name || '', text: g.text(r) && subs[r.subId] ? subs[r.subId].name : '', zone: r.zone || '', icon: g.icon(r) })); }
     if (mapF.view === 'obs') return visObs().map(o => ({ id: 'o:' + o.id, pin: o.pin, date: o.date, color: OBS_ST[o.type] || PST.none, tag: '', icon: 'eye',
@@ -6169,7 +6191,12 @@ async function vMap(q) {
   };
   // v5.9 : liste du plan limitée aux 100 plus récents (ou plus urgents) : le reste se trouve avec les filtres
   const FEED_MAX = 100;
-  const feedHTML = list => list.length ? list.sort((x, y) => mapF.view === 'actions' || GEN[mapF.view]?.due ? (x.date || '9').localeCompare(y.date || '9') : (y.date || '').localeCompare(x.date || '')).slice(0, FEED_MAX).map(f => `
+  const TODAY_G = [['lift', 'Levages'], ['perm', 'Permis actifs'], ['exz', 'Zones d’exclusion']];
+  const todayRow = f => `<button type="button" class="mf-row" data-f="${esc(f.id)}"><span class="mf-tag" style="--c:${esc(f.color)}">${ic(f.icon, 16)}</span>
+      <span class="grow"><b class="ellip">${esc(f.what)}</b><small class="ellip">${esc([f.who, f.zone ? 'Zone ' + String(f.zone).replace(/^zone\s+/i, '') : ''].filter(Boolean).join(' · '))}</small></span>
+      <span class="mf-date">${esc(f.t1 || '—')}${f.t2 ? `<small>→ ${esc(f.t2)}</small>` : ''}</span></button>`;
+  const feedHTML = list => mapF.view === 'today' ? (list.length ? TODAY_G.map(([g, l]) => { const r = list.filter(f => f.grp === g); return r.length ? `<div class="mf-gh"><span>${l}</span><span>${r.length}</span></div>${r.map(todayRow).join('')}` : ''; }).join('')
+    : `<div class="empty small">Rien de prévu ${mapF.day === -1 ? 'hier' : mapF.day === 1 ? 'demain' : 'aujourd’hui'} sur ce plan.</div>`) : list.length ? list.sort((x, y) => mapF.view === 'actions' || GEN[mapF.view]?.due ? (x.date || '9').localeCompare(y.date || '9') : (y.date || '').localeCompare(x.date || '')).slice(0, FEED_MAX).map(f => `
     <button type="button" class="mf-row" data-f="${esc(f.id)}"><span class="mf-tag" style="--c:${esc(f.color)}">${f.icon ? ic(f.icon, 16) : esc(f.tag)}</span>
       <span class="grow"><b class="ellip">${esc(f.text || f.what)}</b><small class="ellip">${esc([f.text ? f.what : '', f.who, f.zone ? 'Zone ' + String(f.zone).replace(/^zone\s+/i, '') : ''].filter(Boolean).join(' · '))}</small></span>
       <span class="mf-date ${f.late ? 'late' : ''}">${f.due ? '<small>échéance</small>' : ''}${f.date ? esc(dateFR(f.date).slice(0, 5)) : '—'}</span></button>`).join('')
@@ -6179,7 +6206,7 @@ async function vMap(q) {
     const f = feed().find(x => x.id === id); if (!f) return;
     if (f.area) pv.focusArea(f.area); else if (f.pin) pv.focus(f.pin.x, f.pin.y, 3);
     const [k, rid] = id.split(':');
-    if (k === 'o') obsPinSheet(rid); else if (k === 'g') genSheet(id); else pinSheet(id, { subs, insps, acts });
+    if (k === 'o') obsPinSheet(rid); else if (k === 'x') exzSheet(rid); else if (k === 'g') genSheet(id); else pinSheet(id, { subs, insps, acts });
   };
   const genSheet = id => {
     const [, k, rid] = id.split(':'), g = GEN[k], r = g?.L.find(x => x.id === rid); if (!r) return;
@@ -6192,13 +6219,13 @@ async function vMap(q) {
     if (!k) return;
     if (onlyInsp || onlyTeam) { k.innerHTML = ''; if (side) side.hidden = true; return; }
     const list = feed();
-    const per = mapF.view === 'actions' ? 'actions ouvertes' : PERIOD_FR[mapF.period];
+    const per = mapF.view === 'actions' ? 'actions ouvertes' : mapF.view === 'today' ? ['hier', 'aujourd’hui', 'demain'][(mapF.day || 0) + 1] : PERIOD_FR[mapF.period];
     const listBtn = `<button type="button" class="mk-list" id="mk-list">${ic('list', 16)} Liste</button>`;
     const dot = ([c, l]) => `<span><i style="background:${c}"></i>${esc(l)}</span>`;
     const KEY = { audits: [[PST.ok, 'Score ≥ 80 %'], [PST.watch, '50–79 %'], [PST.bad, '< 50 %'], [PST.none, 'Non noté']], obs: [[PST.ok, 'Bonne pratique'], [PST.watch, 'Condition dangereuse'], [PST.bad, 'Acte dangereux']],
-      actions: [[PST.watch, 'Action ouverte'], [PST.bad, 'En retard']], all: [[PST.ok, 'OK'], [PST.watch, 'À surveiller'], [PST.bad, 'En retard / grave'], [PST.off, 'Clôturé']] };
-    const n = list.length, what = GEN[mapF.view] ? `${GEN[mapF.view].one}${n > 1 && !GEN[mapF.view].one.endsWith('s') ? 's' : ''}` : mapF.view === 'obs' ? `observation${n > 1 ? 's' : ''}` : mapF.view === 'actions' ? `action${n > 1 ? 's' : ''} ouverte${n > 1 ? 's' : ''}` : mapF.view === 'audits' ? `audit${n > 1 ? 's' : ''}` : `élément${n > 1 ? 's' : ''}`;
-    const when = ['equip', 'chem', 'perm', 'actions'].includes(mapF.view) ? '' : ' · ' + PERIOD_FR[mapF.period];
+      actions: [[PST.watch, 'Action ouverte'], [PST.bad, 'En retard']], today: [[LIFT_COLORS[0], 'Levage'], ['#B45309', 'Permis actif'], ['#D92D20', 'Zone d’exclusion']], all: [[PST.ok, 'OK'], [PST.watch, 'À surveiller'], [PST.bad, 'En retard / grave'], [PST.off, 'Clôturé']] };
+    const n = list.length, what = mapF.view === 'today' ? `élément${n > 1 ? 's' : ''}` : GEN[mapF.view] ? `${GEN[mapF.view].one}${n > 1 && !GEN[mapF.view].one.endsWith('s') ? 's' : ''}` : mapF.view === 'obs' ? `observation${n > 1 ? 's' : ''}` : mapF.view === 'actions' ? `action${n > 1 ? 's' : ''} ouverte${n > 1 ? 's' : ''}` : mapF.view === 'audits' ? `audit${n > 1 ? 's' : ''}` : `élément${n > 1 ? 's' : ''}`;
+    const when = mapF.view === 'today' ? ' · ' + per : ['equip', 'chem', 'perm', 'actions'].includes(mapF.view) ? '' : ' · ' + PERIOD_FR[mapF.period];
     k.innerHTML = V() === 'zones'
       ? `<div class="mk-row">${RATINGS.map((r, i) => `<span><i style="background:${r.color}"></i>${['≥ 90 %', '80–89', '70–79', '50–69', '< 50 %'][i]}</span>`).join('')}<span><i style="background:#9E9E9E"></i>non noté</span></div><div class="mk-foot"><span>${n} ${what}${when}</span>${listBtn}</div>`
       : `<div class="mk-row">${(GEN[mapF.view]?.key || KEY[mapF.view] || KEY.all).map(dot).join('')}</div><div class="mk-foot"><span>${n} ${what}${mapF.el ? ' · ' + esc(mapF.el) : ''}${when}</span>${listBtn}</div>`;
@@ -6227,7 +6254,7 @@ async function vMap(q) {
     k.insertAdjacentHTML('afterbegin', '<button type="button" class="mk-info" id="mk-info" aria-label="Légende">i</button>');
     k.classList.toggle('open', !!mapF.keyOpen);
     $('#mk-info').onclick = () => { mapF.keyOpen = !mapF.keyOpen; k.classList.toggle('open', mapF.keyOpen); };
-    if (side) { side.hidden = false; side.innerHTML = `<div class="mf-head"><b>Sur le plan</b><span class="muted small">${list.length} · ${per}</span></div>${feedHTML(list)}`; }
+    if (side) { side.hidden = false; side.innerHTML = `<div class="mf-head"><b>${mapF.view === 'today' ? ['Hier', 'Aujourd’hui', 'Demain'][(mapF.day || 0) + 1] : 'Sur le plan'}</b><span class="muted small">${list.length} · ${per}</span></div>${feedHTML(list)}`; }
     $('#mk-list')?.addEventListener('click', () => openSheet(`<h3>Sur le plan</h3><p class="muted small">${esc(VIEWS.find(v => v[0] === mapF.view)?.[1] || '')} · ${per}${mapF.sub && subs[mapF.sub] ? ' · ' + esc(subs[mapF.sub].name) : ''}</p>
       <div class="mf-list">${feedHTML(feed())}</div><button class="btn block" data-close style="margin-top:10px">Fermer</button>`,
       (el, close) => el.addEventListener('click', e => { const r = e.target.closest('[data-f]'); if (r) { close(); setTimeout(() => focusItem(r.dataset.f), 220); } })));
@@ -6260,12 +6287,76 @@ async function vMap(q) {
       <div class="place-list">${inspList(e.list, subs)}</div>
       <button class="btn block" data-close style="margin-top:10px">Fermer</button>`, el => el.querySelectorAll('a').forEach(a => a.setAttribute('data-close', '')));
   };
+  // ---- v5.25 : zones d'exclusion (dessin, fiche, levée) — le balisage physique reste obligatoire sur place (Code, livre III, titre 6)
+  const exzFmt = z => z.permanent ? 'Permanente' : (z.from || '').slice(0, 10) === (z.to || '').slice(0, 10) ? `${dateFR((z.from || '').slice(0, 10))} · ${hm(z.from)} → ${hm(z.to)}` : `${dateFR((z.from || '').slice(0, 10))} ${hm(z.from)} → ${dateFR((z.to || '').slice(0, 10))} ${hm(z.to)}`;
+  const exzCanEdit = z => canExz() && (!cloud.enabled || cloud.isAdmin() || z.owner === cloud.uid() || cloud.level('permit') === 'all');
+  const exzSheet = id => {
+    const z = exzs.find(x => x.id === id); if (!z) return;
+    const pts = z.shape === 'circle' ? null : z.pts; if (pts) pv.focusArea(pts);
+    openSheet(`<div class="exz-h"><span class="exz-ic">${ic('ban', 22)}</span><span class="grow"><h3>Zone d’exclusion · ${esc(EXZ_R[z.reason] || 'Autre')}</h3><p class="muted small">${esc(exzFmt(z))}</p></span></div>
+      <div class="exz-dl">${z.resp ? `<div><span>Responsable</span><b>${esc(z.resp)}</b></div>` : ''}<div><span>Balisage sur place</span><b class="exz-ok">${ic('check', 16)} Posé</b></div>${z.note ? `<div><span>Consigne</span><b>${esc(z.note)}</b></div>` : ''}<div><span>Créée par</span><b>${esc(personFull(z.owner, '—'))}</b></div></div>
+      <p class="muted small">Personne n’entre dans la zone sans l’accord du responsable.</p>
+      <div style="display:grid;gap:10px;margin-top:12px">${exzCanEdit(z) ? `<button class="btn primary block" id="exz-lift">${ic('check', 18)} Lever la zone maintenant</button><button class="btn block danger-txt" id="exz-del">${ic('trash', 18)} Supprimer</button>` : ''}<button class="btn block" data-close>Fermer</button></div>`,
+    (el, close) => {
+      el.querySelector('#exz-lift')?.addEventListener('click', async () => { const d = new Date(), pad = n => String(n).padStart(2, '0'); z.to = `${todayISO()}T${pad(d.getHours())}:${pad(d.getMinutes())}`; if (z.permanent) { z.permanent = false; z.from ||= z.to; } if (z.to < (z.from || '')) z.from = z.to; await db.put('exzones', z); close(); redraw(); toast('Zone levée'); });
+      el.querySelector('#exz-del')?.addEventListener('click', async () => { if (!await confirmBox('Supprimer la zone d’exclusion ?', 'Elle disparaît du plan pour tout le chantier.', 'Supprimer')) return; z.deleted = true; await db.put('exzones', z); close(); redraw(); toast('Zone supprimée'); });
+    });
+  };
+  const exzForm = (pts, shape) => {
+    const pad = n => String(n).padStart(2, '0'), now = new Date(), day = todayISO(mapF.day || 0);
+    const from = `${day}T${mapF.day ? '07:00' : pad(now.getHours()) + ':' + pad(now.getMinutes())}`, to = `${day}T${mapF.day || now.getHours() < 15 ? '17:00' : '23:59'}`;
+    pv.setAreas([...computeAreas(), { id: '_exz', pts, kind: 'exz', color: '#D92D20' }]);
+    let sheetEl = null;
+    openSheet(`<div class="exz-h"><span class="exz-ic">${ic('ban', 22)}</span><span class="grow"><h3>Nouvelle zone d’exclusion</h3><p class="muted small">${pts.length} points</p></span></div>
+      <label class="f">Motif <span class="req">*</span></label><div class="chips-wrap" id="ez-r">${Object.entries(EXZ_R).map(([k, l], i) => `<button type="button" class="pchip ${i === 0 ? 'on' : ''}" data-r="${k}" aria-pressed="${i === 0}">${l}</button>`).join('')}</div>
+      <label class="f">Durée</label><div class="seg" id="ez-p"><button type="button" class="on" data-p="0">Temporaire</button><button type="button" data-p="1">Permanente</button></div>
+      <div class="btns" id="ez-dates" style="margin:0"><div><label class="f" for="ez-from">Du</label><input class="in" type="datetime-local" id="ez-from" value="${from}"></div><div><label class="f" for="ez-to">Au</label><input class="in" type="datetime-local" id="ez-to" value="${to}"></div></div>
+      <label class="f" for="ez-resp">Responsable</label><input class="in" id="ez-resp" maxlength="80" autocomplete="off" placeholder="ex. P. Martin (Alphaco)" enterkeyhint="next">
+      <label class="f" for="ez-note">Consigne</label><input class="in" id="ez-note" maxlength="200" autocomplete="off" placeholder="ex. Fouille ouverte, accès interdit aux engins" enterkeyhint="done">
+      <label class="chk exz-mk"><input type="checkbox" id="ez-mk"><span><b>Balisage posé sur place</b><small>Bandes rouge et blanc ou barrières : la zone dans l’app ne remplace pas le balisage.</small></span></label>
+      <div class="btns" style="margin-top:14px"><button class="btn" data-close>Annuler</button><button class="btn primary" id="ez-ok">Créer la zone</button></div>`,
+    (el, close) => {
+      sheetEl = el;
+      let reason = 'lift', perm = false;
+      el.querySelector('#ez-r').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; reason = b.dataset.r; el.querySelectorAll('#ez-r [data-r]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); });
+      el.querySelector('#ez-p').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (!b) return; perm = b.dataset.p === '1'; el.querySelectorAll('#ez-p [data-p]').forEach(x => x.classList.toggle('on', x === b)); el.querySelector('#ez-dates').hidden = perm; });
+      el.querySelector('#ez-ok').onclick = async () => {
+        const f = el.querySelector('#ez-from').value, t = el.querySelector('#ez-to').value;
+        if (!el.querySelector('#ez-mk').checked) { toast('Confirmez que le balisage est posé sur place'); return; }
+        if (!perm && (!f || !t || t < f)) { toast('Vérifiez les dates : la fin doit suivre le début'); return; }
+        const rec = { owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, planId, shape: shape === 'poly' ? 'poly' : 'rect', pts: pts.map(p => ({ x: +p.x.toFixed(5), y: +p.y.toFixed(5) })), reason, permanent: perm,
+          from: perm ? null : f, to: perm ? null : t, resp: el.querySelector('#ez-resp').value.trim().slice(0, 80), note: el.querySelector('#ez-note').value.trim().slice(0, 200), marked: true };
+        const saved = await db.put('exzones', rec); exzs.push(saved || rec); close(); if (!perm && (f.slice(0, 10) > dayISO() || t.slice(0, 10) < dayISO())) toast('Zone créée pour une autre date'); else toast('Zone d’exclusion créée'); redraw();
+      };
+    });
+    const mo = new MutationObserver(() => { if (sheetEl && !document.body.contains(sheetEl)) { mo.disconnect(); redraw(); } });
+    mo.observe($('#sheet-root'), { childList: true });
+  };
+  let exzBar = null;
+  const exzDraw = () => {
+    if (exzBar) return;
+    const bar = exzBar = document.createElement('div'); bar.className = 'exz-bar'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Dessiner une zone d’exclusion');
+    bar.innerHTML = `<div class="exz-tools"><button type="button" data-sh="rect">${ic('fit', 16)} Rectangle</button><button type="button" data-sh="poly">${ic('map', 16)} Polygone</button></div><span class="exz-hint" id="exz-hint" aria-live="polite"></span><button type="button" class="btn primary" id="exz-ok" hidden>Fermer la zone</button><button type="button" class="btn" id="exz-cancel">Annuler</button>`;
+    $('#map').append(bar);
+    const onKey = e => { if (e.key === 'Escape') done(); };
+    const done = () => { pv.setDrawMode(false); bar.remove(); exzBar = null; document.removeEventListener('keydown', onKey); };
+    const hint = t => { const h = bar.querySelector('#exz-hint'); if (h) h.textContent = t; };
+    const start = sh => {
+      bar.querySelectorAll('[data-sh]').forEach(b => { b.classList.toggle('on', b.dataset.sh === sh); b.setAttribute('aria-pressed', b.dataset.sh === sh); });
+      bar.querySelector('#exz-ok').hidden = sh !== 'poly';
+      hint(sh === 'rect' ? 'Tracez le rectangle sur le plan' : 'Touchez le plan pour placer les coins');
+      pv.setDrawMode(true, p => { done(); exzForm(p, sh); }, sh, n => hint(n < 3 ? `Placez les coins · ${n} point${n > 1 ? 's' : ''}` : `${n} points · « Fermer la zone » pour finir`));
+    };
+    bar.addEventListener('click', e => { const b = e.target.closest('[data-sh]'); if (b) return start(b.dataset.sh); if (e.target.closest('#exz-cancel')) return done(); if (e.target.closest('#exz-ok') && !pv.finishPoly()) toast('Placez au moins 3 coins'); });
+    document.addEventListener('keydown', onKey); onCleanup(() => { if (exzBar) done(); });
+    start('rect');
+  };
   $('#map')?.classList.toggle('risk-view', mapF.view === 'risk');
   const pv = createPlanViewer($('#map'), {
     imageURL: await db.blobURL(plans[planId].blobId), pins: computePins(), areas: computeAreas(), cover: mapF.view === 'risk' && matchMedia('(min-width: 1024px)').matches ? false : 6, cluster: !onlyInsp,
     focus: onlyInsp ? (insps.find(i => i.id === onlyInsp)?.pin) : onlyTeam ? team.find(a => a.id === onlyTeam)?.pin : null,
     onPinTap: p => p.id.startsWith('g:') ? genSheet(p.id) : p.id.startsWith('t:') ? teamSheet(team.find(a => a.id === p.id.slice(2)), subs) : p.id.startsWith('p:') ? placeSheet(p.id.slice(2)) : p.id.startsWith('o:') ? obsPinSheet(p.id.slice(2)) : pinSheet(p.id, { subs, insps, acts }),
-    onZoneTap: (z, x, y) => z.id.startsWith('p:') ? placeSheet(z.id.slice(2)) : z.id.startsWith('ta:') ? teamSheet(team.find(a => a.id === z.id.slice(3)), subs) : (z.id.startsWith('z:') ? (mapF.view === 'risk' ? riskSheet(z.id.slice(2), { x, y }) : zoneSheet(z.id.slice(2), x, y)) : newObservationHere(planId, { x, y }, subList)),
+    onZoneTap: (z, x, y) => z.id.startsWith('x:') ? exzSheet(z.id.slice(2)) : z.id.startsWith('p:') ? placeSheet(z.id.slice(2)) : z.id.startsWith('ta:') ? teamSheet(team.find(a => a.id === z.id.slice(3)), subs) : (z.id.startsWith('z:') ? (mapF.view === 'risk' ? riskSheet(z.id.slice(2), { x, y }) : zoneSheet(z.id.slice(2), x, y)) : newObservationHere(planId, { x, y }, subList)),
     // appui long sur une épingle puis glisser : on la déplace
     onPinMove: cloud.can('actions') ? async (p, x, y) => {
       const [kind, id] = p.id.split(':');
@@ -6282,12 +6373,28 @@ async function vMap(q) {
   try { if (!localStorage.getItem('mapHint')) { const h = document.createElement('div'); h.className = 'map-hint'; h.textContent = 'Écartez deux doigts pour voir les zones'; $('#map').append(h); setTimeout(() => h.classList.add('out'), 4500); setTimeout(() => h.remove(), 5000); localStorage.setItem('mapHint', '1'); } } catch { /* ignore */ }
 
   onCleanup(() => pv.destroy());
+  // v5.25 : la liste et le plan se répondent au survol (PC) — ligne ↔ épingle ou zone
+  {
+    const side = $('#m-side');
+    side?.addEventListener('mouseover', e => { const r = e.target.closest('[data-f]'); pv.hl?.(r ? r.dataset.f : null); });
+    side?.addEventListener('mouseleave', () => pv.hl?.(null));
+    $('#map')?.addEventListener('mouseover', e => { const pin = e.target.closest('.pin[data-pid]'); side?.querySelectorAll('.mf-row.hot').forEach(x => x.classList.remove('hot')); if (!pin) return; const r = side?.querySelector(`[data-f="${CSS.escape(pin.dataset.pid)}"]`); if (r) { r.classList.add('hot'); r.scrollIntoView({ block: 'nearest' }); } });
+  }
   if (onlyInsp) { const ia = insps.find(i => i.id === onlyInsp)?.area?.pts; if (ia) setTimeout(() => pv.focusArea(ia), 150); }
   const redraw = () => { $('#map')?.classList.toggle('risk-view', mapF.view === 'risk'); pv.setPins(computePins()); pv.setAreas(computeAreas()); drawKey(); drawChips(); };
   drawKey();
   /** 2e ligne : les éléments du thème (ex. Extincteurs), avec leur nombre ; 3e ligne : les secteurs du plan */
   const drawChips = () => {
     const els = $('#m-els'), secs = $('#m-secs'); if (!els || !secs) return;
+    if (mapF.view === 'today') {
+      const dl = d => new Date(todayISO(d) + 'T12:00').toLocaleDateString('fr-BE', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/^./, c => c.toUpperCase());
+      els.hidden = true; secs.hidden = false; const act0 = $('#m-act'); if (act0) act0.hidden = true;
+      const cnt = { lift: lifts.filter(liftDay).length, perm: seePerms ? perms.filter(p => (p.planId || '') === planId && permDay(p)).length : 0, exz: exzs.filter(exzOn).length };
+      secs.innerHTML = `<div class="day-seg" role="group" aria-label="Jour">${[[-1, 'Hier'], [0, dl(0)], [1, 'Demain']].map(([d, l]) => `<button type="button" data-day="${d}" class="${(mapF.day || 0) === d ? 'on' : ''}" aria-pressed="${(mapF.day || 0) === d}">${esc(l)}</button>`).join('')}</div>`
+        + `<span class="day-cnt pc-only"><i style="background:${LIFT_COLORS[0]}"></i>${cnt.lift} levage${cnt.lift > 1 ? 's' : ''}</span>${seePerms ? `<span class="day-cnt pc-only"><i style="background:#B45309"></i>${cnt.perm} permis</span>` : ''}<span class="day-cnt pc-only"><i style="background:#D92D20"></i>${cnt.exz} zone${cnt.exz > 1 ? 's' : ''} d’exclusion</span>`
+        + (canExz() ? `<button type="button" class="exz-new" id="exz-new">${ic('ban', 16)} Zone d’exclusion</button>` : '');
+      $('#m-filt')?.classList.remove('set'); sizeMap(); return;
+    }
     const rows = mapF.view === 'obs' ? visObs(false).map(o => OBS_TYPES[o.type]?.l || 'Observation') : GEN[mapF.view] && mapF.view !== 'chem' ? genRows(mapF.view, false).map(GEN[mapF.view].el) : [];
     const n = {}; rows.forEach(x => { n[x] = (n[x] || 0) + 1; });
     if (mapF.el && !n[mapF.el]) mapF.el = '';
@@ -6321,6 +6428,7 @@ async function vMap(q) {
     mapF.sec = mapF.sec === b.dataset.sec ? '' : b.dataset.sec; redraw();
     const zs = secZones(); if (zs?.length) pv.fitArea(zs.flatMap(z => z.pts)); else pv.fit(6);
   });
+  $('#m-secs')?.addEventListener('click', e => { const d = e.target.closest('[data-day]'); if (d) { mapF.day = +d.dataset.day; redraw(); return; } if (e.target.closest('#exz-new')) exzDraw(); });
   drawChips();
   if (mapF.sec) { const zs = secZones(); if (zs?.length) setTimeout(() => pv.fitArea(zs.flatMap(z => z.pts)), 150); }
   $('#m-filt')?.addEventListener('click', () => openSheet(`<h3>Filtres · ${esc(VIEWS.find(v => v[0] === mapF.view)?.[1] || '')}</h3>

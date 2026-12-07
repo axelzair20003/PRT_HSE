@@ -11,7 +11,7 @@ let sb = null;
 export let session = null;
 export let profile = null;
 
-const KIND = { projects: 'project', inspections: 'inspection', actions: 'action', observations: 'observation', incidents: 'incident', permits: 'permit', rams: 'rams', events: 'event', equipment: 'equipment', chemicals: 'chemical', metrics: 'metric', articles: 'article', subs: 'sub', plans: 'plan', staff: 'staff', lifts: 'lift', eqreqs: 'eqreq', feedback: 'feedback' };
+const KIND = { projects: 'project', inspections: 'inspection', actions: 'action', observations: 'observation', incidents: 'incident', permits: 'permit', rams: 'rams', events: 'event', equipment: 'equipment', chemicals: 'chemical', metrics: 'metric', articles: 'article', subs: 'sub', plans: 'plan', staff: 'staff', lifts: 'lift', eqreqs: 'eqreq', feedback: 'feedback', exzones: 'exzone' };
 const ADMIN_ONLY = ['subs', 'plans', 'projects'];
 const STORE = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [v, k]));
 
@@ -169,7 +169,7 @@ export async function signOut() {
 
 /** Les audits faits avant la connexion deviennent ceux de l'utilisateur */
 async function afterLogin() {
-  for (const store of ['inspections', 'actions', 'observations', 'incidents', 'permits', 'rams', 'events', 'equipment', 'chemicals', 'metrics', 'articles', 'lifts', 'eqreqs']) {
+  for (const store of ['inspections', 'actions', 'observations', 'incidents', 'permits', 'rams', 'events', 'equipment', 'chemicals', 'metrics', 'articles', 'lifts', 'eqreqs', 'exzones']) {
     for (const r of await db.all(store, { includeDeleted: true })) if (!r.owner) await db.put(store, { ...r, owner: uid() });
   }
   if (!realAdmin()) { // l'inspecteur reçoit les sous-traitants/plans du serveur
