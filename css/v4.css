@@ -2993,3 +2993,8 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
 .inc-table th[hidden], .inc-table td[hidden], .ib-pc th[hidden], .ib-pc td[hidden] { display: none; }
 .es-big + .sub-tools { justify-content: center; }
 .es-big + .sub-tools > span:empty { display: none; }
+/* v5.23.2 : accueil PC — les raccourcis de création reviennent tout en haut de la page, comme avant la v5.19 */
+@media (min-width: 1024px) {
+  main.v-home > .section-head:has(+ .reg-grid) { order: -5; display: none; }
+  main.v-home > .reg-grid { order: -4; margin: 0 0 24px; }
+}
