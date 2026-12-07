@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.22.1';
+export const APP_VERSION = '5.23.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1253,6 +1253,7 @@ async function vHome() {
       return `<nav class="home-kpi" aria-label="Chantier en bref">${modOff('incident') ? '' : k('#/incidents', incO.length, grave ? `incident${incO.length > 1 ? 's' : ''} · ${grave} grave${grave > 1 ? 's' : ''}` : `incident${incO.length > 1 ? 's' : ''} ouvert${incO.length > 1 ? 's' : ''}`, grave)}${modOff('action') ? '' : k('#/actions', late.length, `action${late.length > 1 ? 's' : ''} en retard`, true)}${modOff('permit') ? '' : k('#/permits', permP, 'permis à approuver', false)}${eqDue && !modOff('equipment') ? `<a class="hk pc-block ${eqLateN ? 'warn' : ''}" href="#/equipment"><b>${eqDue}</b><span>équipement${eqDue > 1 ? 's' : ''} à contrôler${eqLateN ? ` · ${eqLateN} en retard` : ''}</span></a>` : ''}</nav>`; })()}
     <a class="lift-banner" id="lift-banner" href="#/map?view=lift" hidden></a>
     <a class="todo-banner" id="todo-banner" href="#/todo" hidden></a>
+    ${modOff('observation') ? '' : `<button type="button" class="home-report" data-mod="observation">${ic('camera', 24)}Signaler une observation</button>`}
     ${notices}
     <section class="home-hero">
       <div class="hero-id">
@@ -5808,9 +5809,11 @@ function setTodoBadge(n = lastTodoN) {
   const tb = document.getElementById('todo-banner');
   if (tb) {
     tb.hidden = !n;
-    const late = TODO_TOP.filter(r => r.late).length;
-    tb.innerHTML = `<div class="tb-head"><b>À traiter</b><span class="tb-count">${n}</span>${late ? `<span class="tb-late">${late} en retard</span>` : ''}<span class="grow"></span><span class="tb-all">Tout voir ${ic('chevron', 14)}</span></div>
-      ${TODO_TOP.slice(0, 3).map(r => `<span class="tb-row" data-go="${esc(r.href)}"><span class="tb-ic" style="--c:${r.c}">${ic(r.icon, 15)}</span><span class="grow"><b class="ellip">${esc(r.title || '—')}</b><small class="ellip">${esc(r.sub || '')}</small></span>${r.date ? `<span class="tb-date ${r.late ? 'late' : ''}">${dateFR(String(r.date).slice(0, 10)).slice(0, 5)}</span>` : ''}</span>`).join('')}`;
+    // v5.23 : carte « À faire » façon Atlas — le nombre en grand, les deux plus urgents, rouge seulement pour le retard
+    const due = r => { if (!r.date) return ''; const d = String(r.date).slice(0, 10), k = daysTo(d);
+      return r.late ? `<span class="t-badge late">${ic('clock', 14)}${k < 0 ? `${-k} j de retard` : 'En retard'}</span>` : k === 0 ? `<span class="t-badge soon">${ic('clock', 14)}Aujourd’hui</span>` : `<span class="tb-date">${dateFR(d).slice(0, 5)}</span>`; };
+    tb.innerHTML = `<div class="tb-head"><span><span class="tb-k">À faire</span><span class="tb-big"><b>${n}</b><span>${n > 1 ? 'éléments' : 'élément'}</span></span></span><span class="tb-all">Tout voir ${ic('chevron', 16)}</span></div>
+      ${TODO_TOP.slice(0, 2).map(r => `<span class="tb-row" data-go="${esc(r.href)}"><span class="t-tile">${ic(r.icon, 20)}</span><span class="grow"><b class="ellip">${esc(r.title || '—')}</b><span class="tb-meta">${due(r)}<small class="ellip">${esc(r.sub || '')}</small></span></span><span class="t-chev">${ic('chevron', 18)}</span></span>`).join('')}`;
     tb.onclick = e => { const g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); location.hash = g.dataset.go; } };
   }
   document.querySelectorAll('#tabbar a[data-tab="todo"]').forEach(t => {
@@ -5834,7 +5837,7 @@ function todoActRow(a, subs) {
   const who = !team ? '' : a.status === 'To verify'
     ? `<small class="t-who">${ic('shield', 14)} À vérifier par ${esc(personName(a.verifier) || 'l’admin')}</small>`
     : a.assignee && a.assignee !== cloud.uid() ? `<small class="t-who">${ic('user', 14)} ${esc(personName(a.assignee))}</small>` : '';
-  const meta = [a.zone ? 'Zone ' + String(a.zone).replace(/^zone\s+/i, '') : '', subs[a.subId]?.name || '', actionRef(a) || (a.obsId ? 'Depuis une observation' : a.incidentId ? 'Incident ' + (a.incidentRef || '') : ''), a.status === 'In progress' ? 'En cours' : ''].filter(Boolean).join(' · ');
+  const meta = ['Action', a.zone ? 'Zone ' + String(a.zone).replace(/^zone\s+/i, '') : '', subs[a.subId]?.name || '', actionRef(a) || (a.obsId ? 'Depuis une observation' : a.incidentId ? 'Incident ' + (a.incidentRef || '') : ''), a.status === 'In progress' ? 'En cours' : ''].filter(Boolean).join(' · ');
   return `<a class="t-row" href="#/action/${a.id}"><span class="t-tile">${ic('action', 20)}</span><span class="t-body">
     <span class="t-top">${todoDue(a)}<span class="t-prio p-${a.priority}">${prioIc(a.priority)}${esc(PRIO_FR[a.priority] || a.priority || '')}</span></span>
     <b class="t-title">${esc(a.observation || a.corrective || 'Observation à compléter')}</b>
@@ -5882,7 +5885,10 @@ async function vTodo() {
   const [{ subs }, acts] = await Promise.all([maps(), pAll('actions')]);
   const prof = cloud.enabled ? await db.getMeta('profiles', {}) : {};
   view.classList.add('v-todo');
-  view.innerHTML = await homeInbox(acts, subs, prof, { todo: true });
+  // v5.23 : sur téléphone, grand titre sur fond clair comme la maquette (la barre du haut se réduit à la zone de l'heure)
+  const head = `<header class="t-head"><div><span class="tb-k">${esc([PROJECT?.name, PROJECT?.site].filter(Boolean).join(' · '))}</span><h1>À faire</h1></div><button type="button" class="t-search" aria-label="Rechercher dans toute l’app">${ic('search', 22)}</button></header>`;
+  view.innerHTML = head + await homeInbox(acts, subs, prof, { todo: true });
+  view.querySelector('.t-search')?.addEventListener('click', () => globalSearch());
   view.querySelector('.t-chips')?.addEventListener('click', e => {
     const c = e.target.closest('[data-f]'); if (!c) return;
     view.querySelectorAll('.t-chip').forEach(x => { x.classList.toggle('on', x === c); x.setAttribute('aria-pressed', x === c ? 'true' : 'false'); });
