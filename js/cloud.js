@@ -37,6 +37,8 @@ export const myScope = () => (enabled && isAdmin() && !isOwner() && Array.isArra
 /** v5.28.2 : admin d'entreprise = compte non admin, limité à une entreprise, qui gère les personnes de cette entreprise (vérifié au serveur) */
 export const isCompAdmin = () => enabled && !viewAs() && !!profile && profile.role !== 'admin' && profile.perms?.compAdmin === true && !!profile.perms?.ownSub;
 export const myComp = () => (isCompAdmin() ? profile.perms.ownSub : null);
+/** v5.30 : propriétaire du projet (personne qui l'a reçu par lien ou par remise) — admin limité à ce projet */
+export const isProjOwner = p => enabled && !viewAs() && isAdmin() && !isOwner() && !!p?.projOwnerEmail && String(p.projOwnerEmail).toLowerCase() === String(profile?.email || '').toLowerCase();
 export const myName = () => profile?.name || profile?.email || '';
 export const myEmail = () => profile?.email || '';
 
@@ -613,3 +615,13 @@ export async function ai(task, payload = {}) {
     return await r.json();
   } finally { clearTimeout(t); }
 }
+
+// ---------- v5.30 : liens de création de projet, remise d'un projet, passages des créateurs ----------
+const anonRpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) throw new Error(error.message); return data; };
+export const linkInfo = code => anonRpc('link_info', { c: code });
+export const claimLink = (code, f) => anonRpc('claim_link', { c: code, project_name: f.project, tier: f.tier, company: f.company, person: f.name, mail: f.email });
+export async function links() { const { data, error } = await sb.from('project_links').select('*').order('created_at', { ascending: false }); if (error) throw error; return data || []; }
+export async function createLink(row) { const { data, error } = await sb.from('project_links').insert(row).select().single(); if (error) throw error; return data; }
+export async function revokeLink(id) { const { error } = await sb.from('project_links').update({ revoked: true }).eq('id', id); if (error) throw error; }
+export const handOver = (pid, email, name) => anonRpc('hand_over', { pid, mail: email, person: name });
+export async function logVisit(pid) { if (!enabled || !isOwner() || !navigator.onLine) return; try { await sb.rpc('log_creator_visit', { pid }); } catch { /* sans gravité */ } }
