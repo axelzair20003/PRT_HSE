@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.21.0';
+export const APP_VERSION = '5.21.1';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -884,8 +884,8 @@ function registerGrid() {
       <button type="button" class="quick-all" id="quick-all" aria-expanded="${open}" aria-controls="reg-grid">${ic('grid', 20)}<span class="grow">Tous les modules</span><span class="quick-chev">${ic('chevron', 18)}</span></button></div>` : ''}
     <div class="reg-grid" id="reg-grid" ${open ? '' : 'hidden'}>${MODULES.filter(m => !modOff(m.k) && ((!cloud.enabled && !cloud.viewAs()) || modReady(m))).map(m => `<button type="button" class="reg-tile ${modReady(m) ? '' : 'soon'}" data-mod="${m.k}" style="--mc:${m.c}">
       <span class="reg-ic">${illus(m.ill || m.k, 46)}</span><span class="reg-ic2">${ic(MOD_IC[m.k] || 'file', 22)}</span><span class="reg-txt"><span class="reg-l">${esc(modName(m.k, m.label))}</span>${m.hint ? `<span class="reg-h">${esc(m.hint)}</span>` : ''}</span>${modReady(m) ? '' : '<small class="reg-soon">Bientôt</small>'}</button>`).join('')}
-      ${(!cloud.enabled || cloud.isAdmin() || cloud.canEdit('audit')) && !modOff('metrics') && cloud.can('metrics') ? `<a class="reg-tile reg-extra" href="#/metrics"><span class="reg-ic2">${ic('chart', 22)}</span><span class="reg-txt"><span class="reg-l">Indicateurs HSE</span><span class="reg-h">Heures du mois</span></span></a>` : ''}
-      ${modOff('kb') || !cloud.can('kb') ? '' : `<a class="reg-tile reg-extra" href="#/kb"><span class="reg-ic2">${ic('file', 22)}</span><span class="reg-txt"><span class="reg-l">Base documentaire</span><span class="reg-h">Consignes à lire</span></span></a>`}</div>
+      ${(!cloud.enabled || cloud.isAdmin() || cloud.canEdit('audit')) && !modOff('metrics') && cloud.can('metrics') ? `<a class="reg-tile reg-extra" href="#/metrics" style="--mc:#0B7285"><span class="reg-ic2">${ic('chart', 22)}</span><span class="reg-txt"><span class="reg-l">Indicateurs HSE</span><span class="reg-h">Heures du mois</span></span></a>` : ''}
+      ${modOff('kb') || !cloud.can('kb') ? '' : `<a class="reg-tile reg-extra" href="#/kb" style="--mc:#6A1B9A"><span class="reg-ic2">${ic('file', 22)}</span><span class="reg-txt"><span class="reg-l">Base documentaire</span><span class="reg-h">Consignes à lire</span></span></a>`}</div>
     <div class="reg-links pc-block"><a href="#/kb">${ic('file', 20)}<span>Base documentaire</span>${ic('chevron', 16)}</a><a href="#/metrics">${ic('chart', 20)}<span>Indicateurs HSE</span>${ic('chevron', 16)}</a></div>`;
 }
 // v4.50 : petit guide de démarrage (une seule fois, puis dans Réglages)
@@ -1008,7 +1008,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
-  ['5.21', 'Décembre 2026', ['Plan : la photo est légèrement adoucie pour que les pastilles ressortent.', 'Équipement : « Demandes » rejoint les onglets, au lieu d’un bouton isolé.', 'Incident grave : carte cerclée de rouge, comme les actions en retard.', 'Fiche d’incident : « Annuler » devient discret, « Valider » reste le seul bouton principal.']],
+  ['5.21', 'Décembre 2026', ['Plan : la photo est légèrement adoucie pour que les pastilles ressortent.', 'Équipement : « Demandes » rejoint les onglets, au lieu d’un bouton isolé.', 'Incident grave : carte cerclée de rouge, comme les actions en retard.', 'Fiche d’incident : « Annuler » devient discret, « Valider » reste le seul bouton principal.', 'Titres en français : Plans de levage, Base documentaire, Indicateurs HSE.', 'Nouveau permis : le nom français en premier.', 'RAMS : barre « Encore N champs » et bouton d’envoi sous le pouce, comme le permis.', 'Accueil sur PC : raccourcis de création avec pastille de couleur par module et une ligne d’explication.']],
   ['5.20', 'Décembre 2026', ['Tableau des actions sur PC : les colonnes vides ne s’affichent plus.', 'Accueil : toutes les tuiles ont la même hauteur.', 'Plan sur téléphone : un fondu au bord montre que les filtres défilent.']],
   ['5.19', 'Décembre 2026', ['Nouveau style : cartes plus nettes posées sur le fond, et le bandeau bleu marine qui passe sous une feuille arrondie sur téléphone.', 'Retard beaucoup plus visible (pastille rouge pleine avec horloge, carte cerclée) ; la priorité se lit par un chevron et un mot, pas seulement par la couleur.', 'Un seul style d’onglets dans toute l’app ; un seul bouton principal sur la fiche action.', 'Accueil sur PC : les chiffres du jour et les éléments à traiter d’abord, les raccourcis de création ensuite, plus discrets.', 'Plan sur PC : chaque ligne de la liste commence par ce qui a été constaté.', 'Nettoyage : plus de « — » ni de « Action libre » sur les cartes.']],
   ['5.18', 'Décembre 2026', ['Accueil sur téléphone pour les comptes de terrain (ouvrier, chef d’équipe, visiteur, sous-traitant) : les 4 gestes qu’ils utilisent le plus en grand, le reste derrière « Tous les modules ». Le HSE, les admins et les spécialistes gardent la grille complète.', 'Observation en trois gestes : 1 photo, 2 type, 3 lieu ; la description et l’entreprise deviennent facultatives. Le bouton final devient « Envoyer ».', 'Bandeau de levage : « Zone » n’est plus écrit deux fois.']],
@@ -3932,7 +3932,8 @@ async function vRams(id) {
     ${canSign ? `<button class="btn primary block" id="r-sign">${ic('edit')} Faire signer un ouvrier</button>` : ''}`;
   const bodyOf = t => ({ sum, sheet, risk, sign }[t] || sum);
   view.innerHTML = `${head}<div class="inc-tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" class="${ramsTab.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div><div id="r-body">${bodyOf(ramsTab.tab)}</div>
-    ${r.status === 'draft' && owner ? `<button class="btn danger block" id="r-del" style="margin-top:16px">${ic('trash')} Supprimer le brouillon</button>` : ''}`;
+    ${r.status === 'draft' && owner ? `<button class="btn danger block" id="r-del" style="margin-top:16px">${ic('trash')} Supprimer le brouillon</button>` : ''}
+    ${r.status === 'draft' && (owner || admin) ? `<div class="done-bar ph-only"><button class="btn primary block" data-rgo="submit" id="r-send">${ic('check', 20)} Envoyer pour approbation</button></div>` : ''}`;
   const bind = async () => {
     if ($('#r-sheet')) { bindFields($('#r-sheet'), r, fl => fl ? save.flush() : save()); $('#r-sub').onchange = e => { r.subId = e.target.value || null; save.flush(); }; }
     if ($('#r-plan')) {
@@ -3947,6 +3948,7 @@ async function vRams(id) {
     for (const im of view.querySelectorAll('[data-sig]')) im.src = await db.blobURL(im.dataset.sig).catch(() => '');
   };
   await bind();
+  if (edit && $('#r-sheet')) reqProgress(view); // v5.21 : même barre « Encore N champs » que le permis
   view.addEventListener('click', async e => {
     const tb = e.target.closest('[data-tab]');
     if (tb) { save.flush(); ramsTab.tab = tb.dataset.tab; render(); return; }
