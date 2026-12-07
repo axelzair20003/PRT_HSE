@@ -34,6 +34,9 @@ export const isAdmin = () => !viewAs() && realAdmin();
 export const isOwner = () => !viewAs() && realAdmin() && (!enabled || profile?.owner !== false);
 /** v5.14 : admin de chantier = admin (pas créateur) limité à certains chantiers ; null = pas de limite */
 export const myScope = () => (enabled && isAdmin() && !isOwner() && Array.isArray(profile?.projects) && profile.projects.length ? profile.projects : null);
+/** v5.28.2 : admin d'entreprise = compte non admin, limité à une entreprise, qui gère les personnes de cette entreprise (vérifié au serveur) */
+export const isCompAdmin = () => enabled && !viewAs() && !!profile && profile.role !== 'admin' && profile.perms?.compAdmin === true && !!profile.perms?.ownSub;
+export const myComp = () => (isCompAdmin() ? profile.perms.ownSub : null);
 export const myName = () => profile?.name || profile?.email || '';
 export const myEmail = () => profile?.email || '';
 

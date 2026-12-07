@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.28.1';
+export const APP_VERSION = '5.28.2';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -556,6 +556,15 @@ const jobsOf = (x, proj = PROJECT) => [x?.job, ...((x?.id && proj?.extraJobs?.[x
 const jobsMap = (proj = PROJECT) => Object.fromEntries(rolesOf(proj).map(r => [r.id, r.name]));
 const jobName = (id, proj = PROJECT) => !id ? '' : (rolesOf(proj).find(r => r.id === id)?.name || ROLE_NAMES[id] || cloud.JOBS[id] || '');
 const jobPerms = (id, proj = PROJECT) => rolesOf(proj).find(r => r.id === id)?.perms || cloud.JOB_PERMS[id] || null;
+/** v5.28.2 : « on ne donne que ce qu'on a » — un admin d'entreprise donne au plus ses propres droits, limités à son entreprise (même règle au serveur) */
+const PERM_RANK = v => v === 'all' ? 2 : v === true || v === 'own' || v === 'view' ? 1 : 0;
+function permsFor(job) {
+  const base = { ...(jobPerms(job) || {}) }; if (!cloud.isCompAdmin()) return base;
+  const mine = cloud.profile?.perms || {}, out = { ownSub: cloud.myComp() };
+  for (const [k, v] of Object.entries(base)) { if (k === 'ownSub' || k === 'compAdmin') continue; const m = mine[k];
+    out[k] = PERM_RANK(v) <= PERM_RANK(m) && !(v === 'view' && !['view', 'all'].includes(m)) ? v : (m ?? false); }
+  return out;
+}
 /** Apparence du projet : couleur du bandeau et couleur d'accent, choisies dans une palette sûre (texte blanc toujours lisible) */
 const LOOK_BANDS = [['#0B2D5B', 'Marine'], ['#1E3A8A', 'Bleu roi'], ['#0F4C5C', 'Pétrole'], ['#14532D', 'Forêt'], ['#4A1D5E', 'Aubergine'], ['#6B1D2A', 'Bordeaux'], ['#5B3A1E', 'Terre'], ['#1F2937', 'Graphite']];
 const LOOK_ACCENTS = [['#E89B00', 'Ambre'], ['#E4572E', 'Corail'], ['#0FA3B1', 'Turquoise'], ['#2E9E5B', 'Vert'], ['#D6336C', 'Rose']];
@@ -1022,7 +1031,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
-  ['5.28', 'Décembre 2026', ['Une personne peut tenir plusieurs fonctions sur un chantier (ex. conducteur et lift director) : elle peut signer aux étapes de chacune, ses accès restent ceux de sa fonction principale. Contrôlé par le serveur.', 'Organigramme : chaque personne est reliée à son entreprise de l’annuaire ; les comptes sans entreprise reconnue sont signalés avec un bouton pour les relier.', 'Organigramme : toucher une fonction montre qui l’occupe, permet de la donner à quelqu’un et de voir l’app comme cette fonction ; bouton « Hiérarchie » par entreprise, du plus haut au plus bas.', 'Organigramme du projet : client, entrepreneur général et sous-traitants empilés, chaque entreprise avec ses familles et ses fonctions, repliées par défaut ; les fonctions qui signent un circuit et sans personne sont marquées « à désigner ».', 'Organigramme : filtres (occupées, dans un circuit, à désigner), recherche, et vue tableau des fonctions par entreprise.', 'Créateurs : chaque niveau se renomme, avec ses fonctions et leur nom à ce niveau (ex. EHS Lead chez le client) ; chaque entreprise hérite des fonctions de son niveau et peut en masquer ou en ajouter ; un rang de sous-traitants en plus si besoin.']],
+  ['5.28', 'Décembre 2026', ['Admin d’entreprise : un compte limité à une entreprise peut être nommé admin de son entreprise. Dans « Mon entreprise », il invite ses personnes, crée des accès QR, tient la liste de son personnel et choisit leurs fonctions, sans jamais donner plus de droits que les siens. Tout est contrôlé par le serveur.', 'Une personne peut tenir plusieurs fonctions sur un chantier (ex. conducteur et lift director) : elle peut signer aux étapes de chacune, ses accès restent ceux de sa fonction principale. Contrôlé par le serveur.', 'Organigramme : chaque personne est reliée à son entreprise de l’annuaire ; les comptes sans entreprise reconnue sont signalés avec un bouton pour les relier.', 'Organigramme : toucher une fonction montre qui l’occupe, permet de la donner à quelqu’un et de voir l’app comme cette fonction ; bouton « Hiérarchie » par entreprise, du plus haut au plus bas.', 'Organigramme du projet : client, entrepreneur général et sous-traitants empilés, chaque entreprise avec ses familles et ses fonctions, repliées par défaut ; les fonctions qui signent un circuit et sans personne sont marquées « à désigner ».', 'Organigramme : filtres (occupées, dans un circuit, à désigner), recherche, et vue tableau des fonctions par entreprise.', 'Créateurs : chaque niveau se renomme, avec ses fonctions et leur nom à ce niveau (ex. EHS Lead chez le client) ; chaque entreprise hérite des fonctions de son niveau et peut en masquer ou en ajouter ; un rang de sous-traitants en plus si besoin.']],
   ['5.27', 'Décembre 2026', ['Qui valide quoi : chaque circuit se lit de haut en bas, étapes numérotées 1, 2, 3… ; la dernière porte « Signature finale ». Flèches haut / bas pour changer l’ordre.', 'Familles de l’équipe : le bouton « Déplacer vers… » est bien visible sur chaque fonction, et sur ordinateur on attrape toute la carte pour la glisser dans une autre famille.', 'Zones d’exclusion : les comptes des entreprises du chantier reçoivent une notification quand une zone est créée ou changée, avec leur statut (interdite ou autorisée). Toucher la notification ouvre la zone sur le plan. Réglable dans Réglages → Notifications.']],
   ['5.26', 'Décembre 2026', ['Plan sur ordinateur : le plan remplit l’écran sous les filtres, les boutons de zoom restent toujours visibles, quelle que soit la taille de la fenêtre.', 'Qui valide quoi : on change l’ordre des signatures en glissant une étape, ou avec les flèches avant / après ; l’administrateur du chantier peut le faire, contrôlé par le serveur.', 'Équipe du projet : chaque fonction se range dans la famille voulue (ex. conducteur de chantier dans Terrain), en glissant ou avec « Déplacer vers… » ; familles renommables, ajout d’une famille, retour au rangement par défaut.', 'Zones d’exclusion : interdites à tous par défaut ; on peut autoriser les entreprises qui travaillent dedans (toujours avec l’accord du responsable). La fiche dit à chacun si son entreprise est autorisée.']],
   ['5.25', 'Décembre 2026', ['Beaucoup de zones d’exclusion : par défaut, fines hachures rouges et contour net, on voit le plan dessous ; étiquettes au survol, au toucher ou en zoomant ; la zone ouverte ressort en bandes pleines. Choix « Pleines · Légères · Contour » dans la légende.', 'Plan : le point se pose exactement sous le curseur, même avec le texte agrandi (Réglages → Taille du texte).', 'Zone d’exclusion : bouton « Déplacer ou redessiner la zone » sur sa fiche — on glisse la zone, ou un coin.', 'Zones d’exclusion bien visibles sur le plan : bandes rouge et blanc marquées, contour épais avec liseré blanc, aussi sur iPhone.', 'Zones d’exclusion : on trace, puis on ajuste chaque coin avant de valider ; on peut aussi reprendre la forme d’une zone du plan, et remodeler une zone existante.', 'Les zones d’exclusion du jour restent visibles sur toutes les vues du plan.', 'Beaucoup de zones : bandes plus légères, zone prévue plus tard en pointillé, zone terminée masquée, mise en avant au survol.', 'Traductions anglais et néerlandais du plan du jour.', 'Plan : nouvelle vue « Aujourd’hui » avec les levages, les permis actifs et les zones d’exclusion du jour, et un sélecteur hier / aujourd’hui / demain.', 'Zones d’exclusion : rectangle ou forme libre, motif, période ou permanente, responsable et balisage confirmé sur place ; tout le chantier les voit.', 'Sur ordinateur, la liste et le plan se répondent : survoler une ligne fait ressortir son épingle, et l’inverse.']],
@@ -6821,7 +6830,7 @@ let STAFF = {};
 let checkForUpdate = async () => 'ok'; // v5.16 : remplacé à l'enregistrement du service worker
 const staffList = id => STAFF[id] || [];
 async function loadStaff() {
-  if (cloud.enabled && !cloud.isAdmin()) { STAFF = {}; return; }
+  if (cloud.enabled && !cloud.isAdmin() && !cloud.isCompAdmin()) { STAFF = {}; return; }
   STAFF = Object.fromEntries((await db.all('staff')).filter(x => !x.deleted).map(x => [x.subId, x.list || []]));
   // ancien emplacement (v4.54) : dans la fiche de l'entreprise → déplacé une fois
   for (const sb of await db.all('subs')) if (Array.isArray(sb.staff)) {
@@ -6882,7 +6891,8 @@ const slugName = n => n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/
 const newLogin = n => `${slugName(n)}.${crypto.getRandomValues(new Uint16Array(1))[0] % 9000 + 1000}${cloud.NO_MAIL}`;
 async function staffAccess(s, onDone) {
   const staff = [...staffList(s.id)].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  const projs = (await db.all('projects')).filter(x => !x.archived && !x.deleted && (!cloud.myScope() || cloud.myScope().includes(x.id)));
+  const mineP = cloud.isCompAdmin() ? cloud.profile?.projects : null;
+  const projs = (await db.all('projects')).filter(x => !x.archived && !x.deleted && (!cloud.myScope() || cloud.myScope().includes(x.id)) && (!Array.isArray(mineP) || mineP.includes(x.id)));
   const def = projs.find(x => x.id === PROJECT?.id) || projs[0];
   openSheet(`<h3>Accès du personnel</h3><p class="muted small" style="margin-top:-6px">${esc(s.name)}</p>
     <p class="muted">Chaque personne reçoit un identifiant et un QR code imprimé. Elle le scanne et choisit son mot de passe : ses informations sont déjà remplies.</p>
@@ -6900,7 +6910,7 @@ async function staffAccess(s, onDone) {
         const w = list.find(x => x.id === id); if (!w) continue;
         try {
           const job = fieldJob(w.job), mail = w.login || newLogin(w.name);
-          await cloud.invite(mail, w.name, 'inspector', jobPerms(job), [pid], job, s.name, null);
+          await cloud.invite(mail, w.name, 'inspector', permsFor(job), [pid], job, s.name, null);
           const code = await cloud.inviteCode(mail).catch(() => '');
           w.login = mail; cards.push({ name: w.name, job: w.job || jobName(job) || '', id: cloud.shownId(mail), link: inviteLink(mail, w.name, code) });
         } catch (e) { fails.push(`${w.name} : ${e.message || e}`); }
@@ -8222,6 +8232,7 @@ async function vSettings() {
       ${cloud.enabled ? `<a href="#/team">${ic('list')}<span class="grow"><b>Équipe et accès</b><small>Invitations, droits, projets autorisés</small></span>${ic('chevron')}</a>` : ''}
       <a href="#" id="set-viewas">${ic('eye')}<span class="grow"><b>Voir l’app comme…</b><small>Conducteur, magasinier, HSE, sous-traitant : aperçu de leur écran</small></span>${ic('chevron')}</a>
     </div>` : ''}
+    ${cloud.isCompAdmin() ? `<div class="section-head"><span>Mon entreprise</span></div><div class="menu-list set-list"><a href="#/company">${ic('building')}<span class="grow"><b>Mon entreprise</b><small>Personnel, comptes et invitations de mon entreprise</small></span>${ic('chevron')}</a></div>` : ''}
     <div class="section-head"><span>Aide</span></div>
     <div class="menu-list set-list">
       <button type="button" id="guide">${ic('lifebuoy')}<span class="grow"><b>Guide de démarrage</b><small>Les 4 onglets de l’app en 30 secondes</small></span>${ic('chevron')}</button>
@@ -8508,7 +8519,8 @@ function accessForm(state, projects) {
     <div id="a-hse2" ${state.role === 'admin' ? 'hidden' : ''}>
       ${state._subs?.length ? `<label class="f">Limité à une entreprise</label>
       <select class="in" id="a-sub"><option value="">Non : voit selon sa fonction</option>${state._subs.map(x => `<option value="${esc(x.id)}" ${state.perms.ownSub === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
-      <p class="muted small" style="margin:6px 2px 0">Pour un compte de sous-traitant : il ne voit que les fiches de son entreprise et celles qui le concernent.</p>` : ''}
+      <p class="muted small" style="margin:6px 2px 0">Pour un compte de sous-traitant : il ne voit que les fiches de son entreprise et celles qui le concernent.</p>
+      <label class="perm-row" id="a-cadm-row" style="margin-top:10px" ${state.perms.ownSub ? '' : 'hidden'}><span class="grow"><b>Admin de son entreprise</b><small>Il invite et gère les personnes de son entreprise, sans jamais donner plus de droits que les siens</small></span><input type="checkbox" class="switch" id="a-cadm" ${state.perms.compAdmin ? 'checked' : ''}></label>` : ''}
     </div>`;
 }
 function bindAccessForm(state, onChange) {
@@ -8518,12 +8530,68 @@ function bindAccessForm(state, onChange) {
     if ($('#a-all-b')) { $('#a-all-b').textContent = adm ? 'Tous les chantiers' : 'Tous les projets'; $('#a-all-s').textContent = adm ? 'admin général, y compris les futurs chantiers' : 'y compris les futurs projets'; }
     onChange(); };
   bindAccessMatrix(state, onChange);
-  $('#a-sub')?.addEventListener('change', e => { if (e.target.value) state.perms.ownSub = e.target.value; else delete state.perms.ownSub; onChange(); });
+  $('#a-sub')?.addEventListener('change', e => { if (e.target.value) state.perms.ownSub = e.target.value; else { delete state.perms.ownSub; delete state.perms.compAdmin; } const r = $('#a-cadm-row'); if (r) r.hidden = !e.target.value; onChange(); });
+  $('#a-cadm')?.addEventListener('change', e => { if (e.target.checked) state.perms.compAdmin = true; else delete state.perms.compAdmin; onChange(); });
   if ($('#a-all')) $('#a-all').onchange = e => { $('#a-projs').hidden = e.target.checked; if (e.target.checked) state.projects = null; else state.projects = PROJECT ? [PROJECT.id] : []; view.querySelectorAll('[data-proj]').forEach(b => b.classList.toggle('on', (state.projects || []).includes(b.dataset.proj))); onChange(); };
   $('#a-projs').onclick = e => { const b = e.target.closest('[data-proj]'); if (!b) return; const id = b.dataset.proj; const cur = new Set(state.projects || []); cur.has(id) ? cur.delete(id) : cur.add(id);
     if (!cur.size && cloud.myScope()) { toast('Au moins un de vos chantiers'); return; } state.projects = [...cur]; b.classList.toggle('on', cur.has(id)); onChange(); };
 }
 
+/** v5.28.2 : « Mon entreprise » — l'admin d'une entreprise gère son personnel, ses comptes et ses invitations (FS-ORG-13, 16 ; contrôlé au serveur) */
+async function vMyCompany() {
+  if (!cloud.isCompAdmin()) return vNotFound();
+  const subId = cloud.myComp(), s = await db.get('subs', subId);
+  if (!s) { view.innerHTML = `<div class="empty-state card">${ic('building', 32)}<b>Entreprise introuvable</b><span>Elle n’est pas encore arrivée sur ce téléphone. Réessayez avec du réseau.</span></div>`; return; }
+  setTop({ title: 'Mon entreprise', sub: s.name, back: '#/settings' });
+  view.className = 'v-myco';
+  await loadStaff();
+  const myProjs = (await db.all('projects')).filter(x => !x.archived && !x.deleted && (!Array.isArray(cloud.profile?.projects) || !cloud.profile.projects.length || cloud.profile.projects.includes(x.id)));
+  const roleIds = () => { const p = PROJECT || myProjs[0]; if (!p) return []; const c = orgCompanies(p, { [subId]: s }).find(x => x.key === subId); return c ? orgCompRoles(p, c) : rolesOf(p).map(r => r.id); };
+  const jobOpts = cur => roleIds().map(id => `<option value="${esc(id)}" ${cur === id ? 'selected' : ''}>${esc(jobName(id))}</option>`).join('');
+  let team = { profiles: [], invites: [] };
+  const draw = () => {
+    const accts = team.profiles.filter(x => x.perms?.ownSub === subId && x.id !== cloud.uid()).sort((a, b) => natural(a.name || '', b.name || ''));
+    const inv = team.invites.filter(x => x.perms?.ownSub === subId), staff = [...staffList(subId)].sort((a, b) => natural(a.name, b.name));
+    const kpi = (n, l) => `<div class="org-kpi"><b>${n}</b><span>${l}</span></div>`;
+    view.innerHTML = `<div class="org-kpis">${kpi(accts.length, accts.length > 1 ? 'comptes' : 'compte')}${kpi(inv.length, 'invitation' + (inv.length > 1 ? 's' : '') + ' en attente')}${kpi(staff.length, 'personnes au personnel')}</div>
+      <p class="muted small myco-rule">${ic('shield', 14)} Vous gérez les personnes de ${esc(s.name)} uniquement, et vous ne pouvez pas leur donner plus de droits que les vôtres.</p>
+      <div class="myco-acts"><button type="button" class="btn primary" id="mc-inv">${ic('plus', 18)} Inviter par e-mail</button><button type="button" class="btn" id="mc-qr">${ic('qr', 18)} Accès sans e-mail (QR)</button><button type="button" class="btn" id="mc-add">${ic('users', 18)} Ajouter du personnel</button><label class="btn" for="mc-xl">${ic('upload', 18)} Importer une liste Excel</label><input type="file" id="mc-xl" accept=".xlsx,.xls,.csv" hidden></div>
+      <div class="section-head"><span>Comptes</span><span class="muted small">${accts.length}</span></div>
+      <div class="card menu-list">${accts.map(x => `<button type="button" class="pp-row myco-row" data-acc="${esc(x.id)}"><span class="p-av">${initialsOf(x.name)}</span><span class="grow"><b>${esc(x.name || x.email)}</b><small>${esc(jobName(x.job) || 'Fonction à choisir')}${x.active === false ? ' · bloqué' : ''}</small></span>${ic('chevron', 16)}</button>`).join('') || '<p class="muted" style="margin:6px 4px">Aucun compte pour l’instant. Invitez vos responsables par e-mail, ou donnez un accès QR à votre personnel.</p>'}</div>
+      ${inv.length ? `<div class="section-head"><span>Invitations en attente</span><span class="muted small">${inv.length}</span></div><div class="card menu-list">${inv.map(x => `<div class="pp-row"><span class="grow"><b>${esc(x.name || '')}</b><small>${esc(cloud.shownId(x.email))} · ${esc(jobName(x.job) || '')}</small></span><button type="button" class="btn small-btn" data-ilink="${esc(x.email)}">Lien</button><button type="button" class="btn small-btn danger-txt" data-idel="${esc(x.email)}">Retirer</button></div>`).join('')}</div>` : ''}
+      <div class="section-head"><span>Personnel</span><span class="muted small">${staff.length}</span></div>
+      <div class="card menu-list">${staff.map(w => `<button type="button" class="pp-row myco-row" data-sw="${esc(w.id)}"><span class="grow"><b>${esc(w.name)}</b><small>${esc([w.job, w.uid ? 'a un compte' : w.login ? 'accès créé' : ''].filter(Boolean).join(' · ') || 'Fonction à préciser')}</small></span>${ic('chevron', 16)}</button>`).join('') || '<p class="muted" style="margin:6px 4px">Ajoutez chaque personne qui vient sur le chantier, même sans compte : nom, fonction, accueil sécurité, formations.</p>'}</div>`;
+  };
+  const reload = async () => { try { team = await cloud.team(); } catch (e) { toast('Hors ligne : liste des comptes non à jour'); } draw(); };
+  view.addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'mc-add') return staffSheet(s, null, true, draw);
+    if (b.id === 'mc-qr') return staffAccess(s, reload);
+    if (b.dataset.sw) return staffSheet(s, staffList(subId).find(x => x.id === b.dataset.sw), true, draw);
+    if (b.dataset.ilink) { const code = await cloud.inviteCode(b.dataset.ilink).catch(() => ''); const x = team.invites.find(i => i.email === b.dataset.ilink); const link = inviteLink(b.dataset.ilink, x?.name || '', code);
+      try { await navigator.clipboard.writeText(link); toast('Lien copié : envoyez-le à la personne'); } catch { openSheet(`<h3>Lien d’invitation</h3><input class="in" value="${esc(link)}" readonly><button class="btn block" data-close style="margin-top:10px">Fermer</button>`); } return; }
+    if (b.dataset.idel) { if (!await confirmBox('Retirer cette invitation ?', 'Le lien ne fonctionnera plus.', 'Retirer')) return; try { await cloud.removeInvite(b.dataset.idel); toast('Invitation retirée'); } catch (err) { toast('Impossible : ' + (err.message || err)); } return reload(); }
+    if (b.dataset.acc) { const x = team.profiles.find(p => p.id === b.dataset.acc); if (!x) return;
+      return openSheet(`<h3>${esc(x.name || x.email)}</h3><p class="muted small" style="margin-top:0">${esc(s.name)}</p><label class="f" for="mc-j">Fonction</label><select class="in" id="mc-j">${jobOpts(x.job)}</select>
+        <p class="muted small" style="margin:6px 2px 0">Ses accès suivent la fonction, dans la limite des vôtres.</p><div class="btns" style="margin-top:14px"><button class="btn" data-close>Annuler</button><button class="btn primary" id="mc-ok">Enregistrer</button></div>`,
+        (el, close) => el.querySelector('#mc-ok').onclick = async () => { const job = el.querySelector('#mc-j').value;
+          try { await cloud.setAccess(x.id, { job, perms: permsFor(job) }); close(); toast('Fonction enregistrée'); reload(); } catch (err) { toast('Refusé : ' + (err.message || err), 5000); } }); }
+    if (b.id === 'mc-inv') return openSheet(`<h3>Inviter dans ${esc(s.name)}</h3>
+      <label class="f" for="mi-n">Nom et prénom</label><input class="in" id="mi-n" autocomplete="off">
+      <label class="f" for="mi-e">E-mail professionnel</label><input class="in" id="mi-e" type="email" autocomplete="off" inputmode="email">
+      <label class="f" for="mi-j">Fonction</label><select class="in" id="mi-j">${jobOpts('site')}</select>
+      ${myProjs.length > 1 ? `<label class="f" for="mi-p">Chantier</label><select class="in" id="mi-p">${myProjs.map(p => `<option value="${esc(p.id)}" ${p.id === PROJECT?.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}
+      <p class="muted small" style="margin:8px 2px 0">La personne sera limitée à ${esc(s.name)}, avec au plus vos droits.</p>
+      <div class="btns" style="margin-top:14px"><button class="btn" data-close>Annuler</button><button class="btn primary" id="mi-ok">Inviter</button></div>`,
+      (el, close) => el.querySelector('#mi-ok').onclick = async () => {
+        const n = el.querySelector('#mi-n').value.trim(), m = el.querySelector('#mi-e').value.trim().toLowerCase(), job = el.querySelector('#mi-j').value, pid = el.querySelector('#mi-p')?.value || PROJECT?.id || myProjs[0]?.id;
+        if (!n || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m)) return toast('Nom et e-mail valides requis');
+        try { await cloud.invite(m, n, 'inspector', permsFor(job), [pid], job, s.name, null); close(); toast('Invitation créée : touchez « Lien » pour l’envoyer'); reload(); }
+        catch (err) { toast('Refusé : ' + (err.message || err), 5000); } });
+  });
+  view.addEventListener('change', e => { if (e.target.id === 'mc-xl' && e.target.files?.[0]) importStaff(s, e.target.files[0], draw); });
+  draw(); reload();
+}
 async function vTeam() {
   if (!cloud.isAdmin()) return vNotFound();
   setTop({ title: 'Équipe et accès', sub: 'Qui peut utiliser l’application', back: '#/settings', actions: [{ icon: 'plus', aria: 'Inviter', onClick: () => location.hash = '#/invite' }] });
@@ -9425,6 +9493,7 @@ const routes = [
   [/^\/companies$/, vCompanies, 'more'],
   [/^\/team$/, vTeam, 'more'],
   [/^\/invite$/, vInvite, 'home'],
+  [/^\/company$/, vMyCompany, 'home'],
   [/^\/member\/([^/]+)$/, vMember, 'home'],
   [/^\/levels$/, vLevels, 'home'],
   [/^\/observations$/, vObservations, 'obs'],
