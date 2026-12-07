@@ -2843,3 +2843,41 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
   :root[data-theme="dark"] main.v-home > .reg-grid .reg-tile .reg-ic2 { color: color-mix(in srgb, var(--mc, var(--brand)) 55%, #fff); background: color-mix(in srgb, var(--mc, var(--brand)) 22%, var(--surface)); }
   main.v-home > .reg-links.pc-block { display: none; }
 }
+
+/* =========================================================================
+   v5.22 — écran « À faire » (direction Atlas) : liste nette, tuile neutre
+   qui dit le TYPE, badge qui dit le STATUT. Le rouge plein est réservé au
+   retard : une seule touche de rouge par ligne. Couleur + icône + mot.
+   ========================================================================= */
+.v-todo .ib-grid { gap: 18px; }
+.v-todo .ib-block { padding: 0; overflow: hidden; border-radius: 20px; }
+.v-todo .ib-h { margin: 0; padding: 14px 16px 10px; }
+.v-todo .ib-h b { font-size: 18px; font-weight: 700; }
+.v-todo .ib-dot { background: none; color: var(--ink); width: 24px; height: 24px; }
+.v-todo .ib-n { background: var(--surface-2); color: var(--ink); font-weight: 700; }
+.v-todo .ib-none { padding: 0 16px 14px; margin: 0; }
+.v-todo .ib-rows, .v-todo .ib-phone { display: grid; }
+.v-todo .ib-more { border-top: 1px solid var(--line); padding: 12px; min-height: 48px; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+.v-todo .ib-pc { padding: 0 8px 8px; }
+@media (min-width: 1024px) { .v-todo .ib-phone { display: none; } }
+.t-row { display: flex; align-items: center; gap: 12px; padding: 14px 12px 14px 16px; min-height: 64px; color: var(--ink); text-decoration: none; position: relative; min-width: 0; }
+.t-row::before { content: ""; position: absolute; top: 0; left: 68px; right: 0; height: 1px; background: var(--line); }
+.t-row:active { background: var(--surface-2); }
+.t-tile { width: 40px; height: 40px; border-radius: 10px; flex: none; display: grid; place-items: center; background: var(--surface-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); align-self: flex-start; margin-top: 2px; }
+.t-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.t-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.t-title { font-size: 17px; line-height: 22px; font-weight: 650; overflow-wrap: anywhere; }
+.t-meta, .t-who, .t-refused { font-size: 15px; line-height: 20px; color: var(--muted); display: flex; gap: 4px; align-items: center; min-width: 0; }
+.t-refused { color: var(--danger); font-weight: 600; }
+.t-chev { color: var(--muted); flex: none; display: flex; }
+.t-badge { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px 0 6px; border-radius: 6px; font-size: 13px; font-weight: 700; white-space: nowrap; background: var(--surface-2); color: var(--ink); }
+.t-badge.late { background: #D92D20; color: #fff; }
+.t-badge.soon { background: #FFF1CC; color: #7A4A00; }
+:root[data-theme="dark"] .t-badge.soon { background: #2E2410; color: #FFC94D; }
+.t-prio { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.t-date { font-size: 13px; color: var(--muted); font-weight: 600; }
+:root[data-sun] .t-tile { box-shadow: inset 0 0 0 1.5px #1F2937; }
+:root[data-sun] .t-badge:not(.late) { border: 1.5px solid currentColor; }
+/* Compteur « À faire » : ambre, pas rouge (un compteur n'est pas une alerte) */
+.tab-badge { background: #F5A300; color: #1A1200; font-weight: 800; }
+:root[data-side="rail"] #tabbar:not(.peek) a:has(.tab-badge)::after { background: #F5A300; }
