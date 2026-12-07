@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.28';
+export const APP_VERSION = '5.28.1';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -551,6 +551,8 @@ const coreRole = id => ({ id, name: cloud.JOBS[id], perms: { ...cloud.JOB_PERMS[
 const rolesOf = (proj = PROJECT) => Array.isArray(proj?.roles) && proj.roles.length
   ? [...proj.roles, ...NEW_JOBS.filter(id => !proj.roles.some(r => r.id === id) && !(proj.removedRoles || []).includes(id)).map(coreRole)]
   : CORE_JOBS.map(coreRole);
+/** v5.28.1 : une personne peut tenir plusieurs fonctions sur un chantier (fonction principale + fonctions en plus, réglées par l'admin du chantier) */
+const jobsOf = (x, proj = PROJECT) => [x?.job, ...((x?.id && proj?.extraJobs?.[x.id]) || [])].filter(Boolean);
 const jobsMap = (proj = PROJECT) => Object.fromEntries(rolesOf(proj).map(r => [r.id, r.name]));
 const jobName = (id, proj = PROJECT) => !id ? '' : (rolesOf(proj).find(r => r.id === id)?.name || ROLE_NAMES[id] || cloud.JOBS[id] || '');
 const jobPerms = (id, proj = PROJECT) => rolesOf(proj).find(r => r.id === id)?.perms || cloud.JOB_PERMS[id] || null;
@@ -1020,7 +1022,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
-  ['5.28', 'Décembre 2026', ['Organigramme du projet : client, entrepreneur général et sous-traitants empilés, chaque entreprise avec ses familles et ses fonctions, repliées par défaut ; les fonctions qui signent un circuit et sans personne sont marquées « à désigner ».', 'Organigramme : filtres (occupées, dans un circuit, à désigner), recherche, et vue tableau des fonctions par entreprise.', 'Créateurs : chaque niveau se renomme, avec ses fonctions et leur nom à ce niveau (ex. EHS Lead chez le client) ; chaque entreprise hérite des fonctions de son niveau et peut en masquer ou en ajouter ; un rang de sous-traitants en plus si besoin.']],
+  ['5.28', 'Décembre 2026', ['Une personne peut tenir plusieurs fonctions sur un chantier (ex. conducteur et lift director) : elle peut signer aux étapes de chacune, ses accès restent ceux de sa fonction principale. Contrôlé par le serveur.', 'Organigramme : chaque personne est reliée à son entreprise de l’annuaire ; les comptes sans entreprise reconnue sont signalés avec un bouton pour les relier.', 'Organigramme : toucher une fonction montre qui l’occupe, permet de la donner à quelqu’un et de voir l’app comme cette fonction ; bouton « Hiérarchie » par entreprise, du plus haut au plus bas.', 'Organigramme du projet : client, entrepreneur général et sous-traitants empilés, chaque entreprise avec ses familles et ses fonctions, repliées par défaut ; les fonctions qui signent un circuit et sans personne sont marquées « à désigner ».', 'Organigramme : filtres (occupées, dans un circuit, à désigner), recherche, et vue tableau des fonctions par entreprise.', 'Créateurs : chaque niveau se renomme, avec ses fonctions et leur nom à ce niveau (ex. EHS Lead chez le client) ; chaque entreprise hérite des fonctions de son niveau et peut en masquer ou en ajouter ; un rang de sous-traitants en plus si besoin.']],
   ['5.27', 'Décembre 2026', ['Qui valide quoi : chaque circuit se lit de haut en bas, étapes numérotées 1, 2, 3… ; la dernière porte « Signature finale ». Flèches haut / bas pour changer l’ordre.', 'Familles de l’équipe : le bouton « Déplacer vers… » est bien visible sur chaque fonction, et sur ordinateur on attrape toute la carte pour la glisser dans une autre famille.', 'Zones d’exclusion : les comptes des entreprises du chantier reçoivent une notification quand une zone est créée ou changée, avec leur statut (interdite ou autorisée). Toucher la notification ouvre la zone sur le plan. Réglable dans Réglages → Notifications.']],
   ['5.26', 'Décembre 2026', ['Plan sur ordinateur : le plan remplit l’écran sous les filtres, les boutons de zoom restent toujours visibles, quelle que soit la taille de la fenêtre.', 'Qui valide quoi : on change l’ordre des signatures en glissant une étape, ou avec les flèches avant / après ; l’administrateur du chantier peut le faire, contrôlé par le serveur.', 'Équipe du projet : chaque fonction se range dans la famille voulue (ex. conducteur de chantier dans Terrain), en glissant ou avec « Déplacer vers… » ; familles renommables, ajout d’une famille, retour au rangement par défaut.', 'Zones d’exclusion : interdites à tous par défaut ; on peut autoriser les entreprises qui travaillent dedans (toujours avec l’accord du responsable). La fiche dit à chacun si son entreprise est autorisée.']],
   ['5.25', 'Décembre 2026', ['Beaucoup de zones d’exclusion : par défaut, fines hachures rouges et contour net, on voit le plan dessous ; étiquettes au survol, au toucher ou en zoomant ; la zone ouverte ressort en bandes pleines. Choix « Pleines · Légères · Contour » dans la légende.', 'Plan : le point se pose exactement sous le curseur, même avec le texte agrandi (Réglages → Taille du texte).', 'Zone d’exclusion : bouton « Déplacer ou redessiner la zone » sur sa fiche — on glisse la zone, ou un coin.', 'Zones d’exclusion bien visibles sur le plan : bandes rouge et blanc marquées, contour épais avec liseré blanc, aussi sur iPhone.', 'Zones d’exclusion : on trace, puis on ajuste chaque coin avant de valider ; on peut aussi reprendre la forme d’une zone du plan, et remodeler une zone existante.', 'Les zones d’exclusion du jour restent visibles sur toutes les vues du plan.', 'Beaucoup de zones : bandes plus légères, zone prévue plus tard en pointillé, zone terminée masquée, mise en avant au survol.', 'Traductions anglais et néerlandais du plan du jour.', 'Plan : nouvelle vue « Aujourd’hui » avec les levages, les permis actifs et les zones d’exclusion du jour, et un sélecteur hier / aujourd’hui / demain.', 'Zones d’exclusion : rectangle ou forme libre, motif, période ou permanente, responsable et balisage confirmé sur place ; tout le chantier les voit.', 'Sur ordinateur, la liste et le plan se répondent : survoler une ligne fait ressortir son épingle, et l’inverse.']],
@@ -3616,7 +3618,7 @@ const shortRef = (prefix) => { const d = new Date(); return `${prefix}-${String(
 /** Personnes d'une fonction donnée (étape d'approbation), sinon tout le monde au-dessus du demandeur */
 function stepPicker(step, requester, onPick, steps = flowOf('permit'), what = 'ce permis') {
   const S = steps[step];
-  const match = S.lift ? (p => (PROJECT?.liftDirectors || []).includes(p.id)) : (p => (S.jobs || [S.job]).includes(p.job));
+  const match = S.lift ? (p => (PROJECT?.liftDirectors || []).includes(p.id)) : (p => jobsOf(p).some(j => (S.jobs || [S.job]).includes(j)));
   const has = Object.entries(DIR).some(([id, p]) => match({ id, ...p }));
   const strict = !!(S.lift || S.jobs) || step === steps.length - 1; // client, lift director ou dernière étape : jamais « quelqu'un au-dessus », seulement un admin en attendant
   const none = S.lift ? `Aucun lift director n’est défini pour ce projet (paramètres du projet) : en attendant, choisissez un administrateur.`
@@ -7143,7 +7145,7 @@ function projLamps(p, plans) {
 }
 /** Les trois circuits d'approbation du projet, avec les personnes qui tiennent chaque étape ; `edit` = réglable (créateurs) */
 const FLOW_KINDS = [['permit', 'permit', 'Permis de travail'], ['rams', 'rams', 'RAMS'], ['lift', 'crane', 'Plan de levage']];
-function flowHolders(p, id, ppl) { return id === '@lift' ? ppl.filter(x => (p.liftDirectors || []).includes(x.id)) : id === '@client' ? ppl.filter(x => CLIENT_JOBS.includes(x.job)) : ppl.filter(x => x.job === id); }
+function flowHolders(p, id, ppl) { return id === '@lift' ? ppl.filter(x => (p.liftDirectors || []).includes(x.id)) : id === '@client' ? ppl.filter(x => jobsOf(x, p).some(j => CLIENT_JOBS.includes(j))) : ppl.filter(x => jobsOf(x, p).includes(id)); }
 function flowsHTML(p, edit = false) {
   const ppl = teamOn() ? projPeople(p) : [];
   // v5.27 : chaque circuit est une liste numérotée, de haut en bas (FS-ADM-28) — 1 = première signature, la dernière est marquée « Signature finale »
@@ -7596,6 +7598,7 @@ const orgCompRoles = (p, c) => { const O = orgOf(p); return [...new Set([...(O.r
 const orgNeed = (p, id) => ['permit', 'rams', 'lift'].some(kind => flowIds(kind, p).some(f => f === id || (f === '@client' && CLIENT_JOBS.includes(id)) || (f === '@lift' && id === '@lift')));
 /** à quelle entreprise du projet appartient une personne (compte ou personnel sans compte) */
 function orgKeyOf(p, comps, x) {
+  const ln = x.id && p.compOf?.[x.id]; if (ln && comps.some(c => c.key === ln)) return ln; // v5.28.1 : entreprise choisie dans l'annuaire
   if (CLIENT_JOBS.includes(x.job)) return '@client';
   const n = normTxt(x.company);
   if (!n || n === normTxt(mainCo(p))) return '@main';
@@ -7604,15 +7607,15 @@ function orgKeyOf(p, comps, x) {
 }
 function orgPeople(p, comps) {
   const out = [], known = new Set(Object.values(DIR).map(x => normTxt(x?.name)));
-  for (const x of projPeople(p)) { const job = p.jobs?.[x.id] || x.baseJob || x.job; out.push({ name: x.name || x.email || '', job, key: orgKeyOf(p, comps, { ...x, job }), account: true, company: x.company || '' }); }
+  for (const x of projPeople(p)) { const job = p.jobs?.[x.id] || x.baseJob || x.job; out.push({ id: x.id, name: x.name || x.email || '', job, jobs: jobsOf({ id: x.id, job }, p), key: orgKeyOf(p, comps, { ...x, job }), account: true, company: x.company || '' }); }
   for (const [subId, list] of Object.entries(STAFF)) if ((p.companyIds || []).includes(subId)) for (const w of list)
-    if (!w.archived && !w.uid && !(w.login && known.has(normTxt(w.name))) && (!(w.projects || []).length || w.projects.includes(p.id))) out.push({ name: w.name, job: w.job || 'worker', key: subId, account: false });
+    if (!w.archived && !w.uid && !(w.login && known.has(normTxt(w.name))) && (!(w.projects || []).length || w.projects.includes(p.id))) out.push({ name: w.name, job: w.job || 'worker', jobs: [w.job || 'worker'], key: subId, account: false });
   return out;
 }
 async function vOrg(projId) {
   if (!cloud.isAdmin() && cloud.enabled) return vNotFound();
   const p = await db.get('projects', projId); if (!p) return vNotFound();
-  const own = !cloud.enabled || cloud.isOwner();
+  const own = !cloud.enabled || cloud.isOwner(), site = !cloud.enabled || cloud.isOwner() || (cloud.isAdmin() && cloud.canProject(p.id));
   await loadDir(); await loadStaff();
   const subs = Object.fromEntries((await db.all('subs')).map(s => [s.id, s]));
   setTop({ title: 'Organigramme', sub: p.name, back: '#/project/' + p.id });
@@ -7622,7 +7625,7 @@ async function vOrg(projId) {
   const setOrg = fn => { const O = orgOf(p); fn(O); p.org = { tiers: O.tiers, comp: O.comp, roles: O.roles, names: O.names, hide: O.hide, add: O.add }; save(); draw(); };
   const draw = () => {
     const O = orgOf(p), comps = orgCompanies(p, subs), ppl = orgPeople(p, comps), T = teamFamOf(p), q = normTxt(st.q);
-    const who = (c, id) => ppl.filter(x => x.key === c.key && x.job === id);
+    const who = (c, id) => ppl.filter(x => x.key === c.key && (x.jobs || [x.job]).includes(id));
     const lost = ppl.filter(x => x.account && !x.key);
     const roleOk = (c, id) => { const w = who(c, id), need = orgNeed(p, id);
       if (st.filt === 'busy' && !w.length) return false; if (st.filt === 'flow' && !need) return false; if (st.filt === 'todo' && (w.length || !need)) return false;
@@ -7631,7 +7634,7 @@ async function vOrg(projId) {
     const nRoles = new Set(comps.flatMap(c => orgCompRoles(p, c))).size;
     const kpi = (n, l, cls = '') => `<div class="org-kpi ${cls}"><b>${n}</b><span>${l}</span></div>`;
     const roleRow = (c, id) => { const w = who(c, id), need = orgNeed(p, id), todo = !w.length && need;
-      return `<div class="org-role ${todo ? 'todo' : w.length ? '' : 'empty'}"><span class="grow"><b>${esc(orgRoleName(p, c.tier, id))}</b>${need ? `<small class="org-flow">${ic('permit', 12)} dans un circuit</small>` : ''}</span>
+      return `<div class="org-role ${todo ? 'todo' : w.length ? '' : 'empty'}" role="button" tabindex="0" data-role="${esc(c.key + '|' + id)}" aria-label="${esc(orgRoleName(p, c.tier, id))} : voir les personnes"><span class="grow"><b>${esc(orgRoleName(p, c.tier, id))}</b>${need ? `<small class="org-flow">${ic('permit', 12)} dans un circuit</small>` : ''}</span>
         <span class="org-who">${w.length ? esc(w.slice(0, 3).map(x => x.name).join(', ')) + (w.length > 3 ? ` +${w.length - 3}` : '') : todo ? `${ic('alert', 14)} À désigner` : 'Personne'}</span></div>`; };
     const compCard = c => { const ids = orgCompRoles(p, c).filter(id => roleOk(c, id)); if (q && !ids.length) return '';
       const nP = ppl.filter(x => x.key === c.key).length, fams = T.order.concat(['ext']).filter((f, i, a) => a.indexOf(f) === i);
@@ -7640,7 +7643,7 @@ async function vOrg(projId) {
         return `<div class="org-fam ${open ? 'open' : ''}"><button type="button" class="org-famh" data-fam="${esc(k)}" aria-expanded="${open}"><span class="grow"><span class="org-fn">${esc(T.names[f] || FAM_L[f] || 'Autres')}</span><span class="org-pills"><span class="org-pill">${list.length} fonction${list.length > 1 ? 's' : ''} · ${nW} pers.</span>${nT ? `<span class="org-pill todo">${nT} à désigner</span>` : ''}</span></span>${ic('chevronDown', 16)}</button>
           ${open ? `<div class="org-roles">${list.map(id => roleRow(c, id)).join('')}</div>` : ''}</div>`; }).join('');
       return `<section class="org-comp" style="--cc:${esc(c.color || (c.tier === 't1' ? '#6A1B9A' : c.tier === 't2' ? '#0B2D5B' : '#B45309'))}"><header><i></i><span class="grow"><b>${esc(c.name)}</b><small>${orgCompRoles(p, c).length} fonctions · ${nP} personne${nP > 1 ? 's' : ''}</small></span>
-        ${own ? `<button type="button" class="org-ibtn" data-cfn="${esc(c.key)}" aria-label="Fonctions de ${esc(c.name)}" title="Fonctions de l’entreprise">${ic('gear', 16)}</button>` : ''}${own && !c.fixed && O.tiers.length > 3 ? `<button type="button" class="org-ibtn" data-ctier="${esc(c.key)}" aria-label="Changer le niveau de ${esc(c.name)}" title="Changer de niveau">${ic('chevronDown', 16)}</button>` : ''}</header>
+        <button type="button" class="org-ibtn" data-hier="${esc(c.key)}" aria-label="Hiérarchie de ${esc(c.name)}" title="Qui est au-dessus de qui">${ic('chart', 16)}</button>${own ? `<button type="button" class="org-ibtn" data-cfn="${esc(c.key)}" aria-label="Fonctions de ${esc(c.name)}" title="Fonctions de l’entreprise">${ic('gear', 16)}</button>` : ''}${own && !c.fixed && O.tiers.length > 3 ? `<button type="button" class="org-ibtn" data-ctier="${esc(c.key)}" aria-label="Changer le niveau de ${esc(c.name)}" title="Changer de niveau">${ic('chevronDown', 16)}</button>` : ''}</header>
         ${famBlocks || '<p class="muted small" style="margin:6px 2px">Aucune fonction pour ce filtre.</p>'}</section>`; };
     const tierBlock = (t, i) => { const cs = comps.filter(c => c.tier === t.id), open = st.open[t.id] !== false, nP = ppl.filter(x => cs.some(c => c.key === x.key)).length;
       const body = cs.map(compCard).join('');
@@ -7656,10 +7659,12 @@ async function vOrg(projId) {
       <div class="org-bar"><div class="seg org-mode" role="tablist"><button type="button" role="tab" data-mode="org" class="${st.mode === 'org' ? 'on' : ''}" aria-selected="${st.mode === 'org'}">${ic('users', 16)} Organigramme</button><button type="button" role="tab" data-mode="tbl" class="${st.mode === 'tbl' ? 'on' : ''}" aria-selected="${st.mode === 'tbl'}">${ic('list', 16)} Tableau</button></div>
         <div class="org-filt">${[['all', 'Toutes'], ['busy', 'Occupées'], ['flow', 'Dans un circuit'], ['todo', 'À désigner']].map(([k, l]) => `<button type="button" data-filt="${k}" class="${st.filt === k ? 'on' : ''}" aria-pressed="${st.filt === k}">${l}</button>`).join('')}</div>
         <label class="org-q">${ic('search', 16)}<input class="in" id="org-q" type="search" placeholder="Fonction, personne, entreprise" value="${esc(st.q)}" autocomplete="off" enterkeyhint="search"></label></div></div>
-      ${lost.length ? `<div class="org-warn">${ic('alert', 18)}<span class="grow"><b>${lost.length} compte${lost.length > 1 ? 's' : ''} sans entreprise reconnue</b><small>${esc(lost.slice(0, 4).map(x => `${x.name} (« ${x.company} »)`).join(', '))}${lost.length > 4 ? '…' : ''} — le nom d’entreprise du profil doit être celui de l’annuaire.</small></span></div>` : ''}
+      ${lost.length ? `<div class="org-warn">${ic('alert', 18)}<span class="grow"><b>${lost.length} compte${lost.length > 1 ? 's' : ''} sans entreprise reconnue</b><small>${esc(lost.slice(0, 4).map(x => `${x.name} (« ${x.company} »)`).join(', '))}${lost.length > 4 ? '…' : ''} — choisissez leur entreprise.</small>${site ? `<span class="org-lost">${lost.slice(0, 8).map(x => `<button type="button" class="btn small-btn" data-person="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</span>` : ''}</span></div>` : ''}
       ${st.mode === 'tbl' ? table() : `<div class="org-tiers">${O.tiers.map(tierBlock).join('')}</div>${own && O.tiers.length < 4 ? `<button type="button" class="btn block org-add" id="org-t4">${ic('plus', 18)} Ajouter un rang de sous-traitants</button>` : ''}`}`;
     const qi = $('#org-q'); if (qi && st.focusQ) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); st.focusQ = false; }
   };
+  view.addEventListener('click', e => { const r = e.target.closest('[data-role]'); if (r && !e.target.closest('button')) roleSheet(r.dataset.role); });
+  view.addEventListener('keydown', e => { const r = e.target.closest?.('[data-role]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); roleSheet(r.dataset.role); } });
   view.addEventListener('input', e => { if (e.target.id === 'org-q') { st.q = e.target.value; st.focusQ = true; draw(); } });
   view.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -7669,6 +7674,8 @@ async function vOrg(projId) {
     if (b.dataset.fam) { const k = b.dataset.fam, cur = b.getAttribute('aria-expanded') === 'true'; st.fam[k] = !cur; return draw(); }
     if (b.id === 'org-t4') return setOrg(O => { O.tiers.push({ id: 't4', name: ORG_TIERS[3][1] }); });
     if (b.dataset.tset) return tierSheet(b.dataset.tset);
+    if (b.dataset.person) return personSheetOrg(b.dataset.person);
+    if (b.dataset.hier) return hierSheet(b.dataset.hier);
     if (b.dataset.cfn) return compSheet(b.dataset.cfn);
     if (b.dataset.ctier) { const O = orgOf(p), key = b.dataset.ctier;
       return openSheet(`<h3>Niveau de ${esc(subs[key]?.name || '')}</h3><div class="fam-pick">${O.tiers.filter(t => t.id !== 't1' && t.id !== 't2').map(t => `<button type="button" class="btn block ${(O.comp[key] || 't3') === t.id ? 'primary' : ''}" data-to="${t.id}">${esc(t.name)}</button>`).join('')}</div><button class="btn block" data-close style="margin-top:10px">Annuler</button>`,
@@ -7704,6 +7711,48 @@ async function vOrg(projId) {
       el.querySelector('#oc-ok').onclick = () => fin(new Set([...el.querySelectorAll('[data-r]')].filter(x => x.checked).map(x => x.dataset.r)));
       el.querySelector('#oc-reset').onclick = () => fin(new Set(base));
     });
+  };
+  const ctx = () => { const comps = orgCompanies(p, subs); return { comps, ppl: orgPeople(p, comps) }; };
+  const saveSite = async () => { await db.put('projects', p); if (PROJECT?.id === p.id) { PROJECT.extraJobs = p.extraJobs; PROJECT.compOf = p.compOf; } draw(); };
+  // une fonction d'une entreprise : qui l'occupe, « voir l'app comme » (FS-ORG-12)
+  const roleSheet = rk => {
+    const [key, id] = [rk.slice(0, rk.lastIndexOf('|')), rk.slice(rk.lastIndexOf('|') + 1)], { comps, ppl } = ctx(), c = comps.find(x => x.key === key); if (!c) return;
+    const w = ppl.filter(x => x.key === key && (x.jobs || [x.job]).includes(id)), r = rolesOf(p).find(x => x.id === id);
+    openSheet(`<h3>${esc(orgRoleName(p, c.tier, id))}</h3><p class="muted small" style="margin-top:0">${esc(c.name)}${orgNeed(p, id) ? ' · signe dans un circuit' : ''}</p>
+      <div class="org-plist">${w.length ? w.map(x => `<div class="org-prow"><span class="grow"><b>${esc(x.name)}</b><small>${x.account ? esc((x.jobs || []).map(j => orgRoleName(p, c.tier, j)).join(' · ')) : 'Personnel sans compte'}</small></span>${x.account && site ? `<button type="button" class="btn small-btn" data-pp="${esc(x.id)}">Modifier</button>` : ''}</div>`).join('') : `<p class="muted">Personne n’occupe cette fonction${orgNeed(p, id) ? ' : à désigner, elle signe dans un circuit.' : '.'}</p>`}</div>
+      <div style="display:grid;gap:10px;margin-top:14px">${site ? `<button class="btn block" id="or-add">${ic('plus', 18)} Donner cette fonction à quelqu’un</button>` : ''}${cloud.isAdmin() && r ? `<button class="btn block" id="or-view">${ic('eye', 18)} Voir l’app comme ${esc(orgRoleName(p, c.tier, id))}</button>` : ''}<button class="btn block" data-close>Fermer</button></div>`,
+    (el, close) => {
+      el.querySelectorAll('[data-pp]').forEach(b => b.onclick = () => { close(); setTimeout(() => personSheetOrg(b.dataset.pp), 200); });
+      el.querySelector('#or-view')?.addEventListener('click', async () => { if (PROJECT?.id !== p.id) await switchProject(p.id); cloud.setViewAs({ k: 'role:' + id, job: id, label: orgRoleName(p, c.tier, id), perms: { ...(r.perms || {}) } }); close(); toast(`Aperçu : ${orgRoleName(p, c.tier, id)}`); location.hash = '#/'; });
+      el.querySelector('#or-add')?.addEventListener('click', () => { close(); setTimeout(() => personSheet({ title: `${orgRoleName(p, c.tier, id)} · ${c.name}`, hint: 'Elle garde sa fonction principale ; celle-ci s’ajoute sur ce chantier.', only: x => projPeople(p).some(y => y.id === x.id) && !jobsOf({ id: x.id, job: x.job }, p).includes(id),
+        onPick: uid => { if (!uid) return; const x = DIR[uid] || {}; p.extraJobs = { ...(p.extraJobs || {}) }; if ((p.jobs?.[uid] || x.baseJob || x.job) !== id) p.extraJobs[uid] = [...new Set([...(p.extraJobs[uid] || []), id])];
+          if (orgKeyOf(p, comps, { id: uid, job: x.job, company: x.company }) !== key) p.compOf = { ...(p.compOf || {}), [uid]: key }; saveSite(); toast('Fonction ajoutée'); } }), 200); });
+    });
+  };
+  // une personne : son entreprise (annuaire) et ses fonctions en plus sur ce chantier (FS-ORG-06, 07)
+  const personSheetOrg = uid => {
+    const x = DIR[uid]; if (!x) return; const { comps } = ctx(), main = p.jobs?.[uid] || x.baseJob || x.job, extra = new Set(p.extraJobs?.[uid] || []), cur = orgKeyOf(p, comps, { id: uid, job: main, company: x.company });
+    const T = teamFamOf(p), fams = T.order.concat(['ext']).filter((f, i, a) => a.indexOf(f) === i);
+    openSheet(`<h3>${esc(x.name || x.email || '')}</h3><p class="muted small" style="margin-top:0">Fonction principale : <b>${esc(jobName(main, p) || '—')}</b> · se change dans Personnes et droits</p>
+      <label class="f" for="op-co">Entreprise</label><select class="in" id="op-co">${comps.map(c => `<option value="${esc(c.key)}" ${c.key === cur ? 'selected' : ''}>${esc(c.name)} · ${esc(orgOf(p).tiers.find(t => t.id === c.tier)?.name || '')}</option>`).join('')}</select>
+      ${x.company && !comps.some(c => normTxt(c.name) === normTxt(x.company)) ? `<p class="muted small" style="margin:4px 2px 0">Écrit dans son profil : « ${esc(x.company)} »</p>` : ''}
+      <label class="f">Fonctions en plus sur ce chantier</label><p class="muted small" style="margin:-2px 0 6px">Ex. conducteur et lift director. Elle pourra signer aux étapes de chacune ; ses accès restent ceux de sa fonction principale.</p>
+      <div class="org-pick">${fams.map(f => { const list = rolesOf(p).filter(r => famOf(p, r.id) === f && r.id !== main); return list.length ? `<p class="org-pf">${esc(T.names[f] || FAM_L[f] || 'Autres')}</p>${list.map(r => `<label class="chk org-pr1"><input type="checkbox" data-r="${esc(r.id)}" ${extra.has(r.id) ? 'checked' : ''}><span>${esc(r.name)}</span></label>`).join('')}` : ''; }).join('')}</div>
+      <div class="btns" style="margin-top:14px"><button class="btn" data-close>Annuler</button><button class="btn primary" id="op-ok">Enregistrer</button></div>`,
+    (el, close) => el.querySelector('#op-ok').onclick = () => {
+      const co = el.querySelector('#op-co').value, ex = [...el.querySelectorAll('[data-r]')].filter(i => i.checked).map(i => i.dataset.r).slice(0, 8);
+      p.compOf = { ...(p.compOf || {}), [uid]: co }; p.extraJobs = { ...(p.extraJobs || {}) }; if (ex.length) p.extraJobs[uid] = ex; else delete p.extraJobs[uid];
+      close(); saveSite(); toast('Enregistré'); });
+  };
+  // qui est au-dessus de qui dans une entreprise : arbre calculé depuis les niveaux d'autorité (FS-ORG-11)
+  const hierSheet = key => {
+    const { comps, ppl } = ctx(), c = comps.find(x => x.key === key); if (!c) return; const lv = levelsOf(p);
+    const ids = orgCompRoles(p, c), byLv = {}; for (const id of ids) (byLv[lv[id] || 1] ||= []).push(id);
+    const lvs = Object.keys(byLv).map(Number).sort((a, b) => b - a);
+    openSheet(`<h3>Hiérarchie · ${esc(c.name)}</h3><p class="muted small" style="margin-top:0">Du plus haut au plus bas. Un niveau plus haut peut vérifier et approuver le travail des niveaux en dessous.</p>
+      <ol class="org-tree">${lvs.map(n => `<li><span class="org-tl">${n}</span><div class="org-tr">${byLv[n].sort((a, b) => natural(orgRoleName(p, c.tier, a), orgRoleName(p, c.tier, b))).map(id => { const w = ppl.filter(x => x.key === key && (x.jobs || [x.job]).includes(id));
+        return `<span class="org-tc ${w.length ? '' : 'none'}"><b>${esc(orgRoleName(p, c.tier, id))}</b><small>${w.length ? esc(w.slice(0, 2).map(x => x.name).join(', ')) + (w.length > 2 ? ` +${w.length - 2}` : '') : 'Personne'}</small></span>`; }).join('')}</div></li>`).join('')}</ol>
+      <button class="btn block" data-close style="margin-top:12px">Fermer</button>`);
   };
   draw();
 }
