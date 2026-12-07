@@ -15,6 +15,8 @@ create table if not exists public.project_links (
   revoked boolean not null default false,
   used_at timestamptz, used_email text, project_id text
 );
+-- la règle d'accès aux liens appelle is_owner() avec les droits de la personne connectée
+grant execute on function app_private.is_owner() to authenticated;
 alter table public.project_links enable row level security;
 revoke all on table public.project_links from anon;
 grant select, insert, update, delete on table public.project_links to authenticated;
@@ -244,7 +246,7 @@ begin
       jsonb_build_object('id', sid, 'name', trim(company), 'type', 'entreprise', 'color', '#E65100', 'projectId', pid, 'archived', false, 'deleted', false, 'createdAt', now(), 'updatedAt', now()));
   end if;
   insert into public.invites (email, name, role, perms, projects, code, job, company)
-    values (e, trim(person), 'admin', null, array[pid], ic, case when tier = 'client' then 'client_hse' else 'pm' end, trim(company));
+    values (e, trim(person), 'admin', '{}'::jsonb, array[pid], ic, case when tier = 'client' then 'client_hse' else 'pm' end, trim(company));
   update public.project_links set used_at = now(), used_email = e, project_id = pid where id = l.id;
   perform set_config('atlas.rpc', 'off', true);
   return jsonb_build_object('email', e, 'name', trim(person), 'code', ic, 'project', pid);
@@ -267,18 +269,18 @@ begin
     if cardinality(coalesce(pr.projects, '{}')) = 0 or not (pr.projects <@ array[pid]) then
       raise exception 'Cette personne travaille aussi sur d’autres projets : retirez-les-lui d’abord, ou remettez le projet à une autre adresse' using errcode = '22023';
     end if;
-    update public.profiles set role = 'admin', projects = array[pid], perms = null where id = pr.id;
+    update public.profiles set role = 'admin', projects = array[pid], perms = '{}'::jsonb where id = pr.id;
   else
     select * into inv from public.invites where email = e;
     if found then
       if cardinality(coalesce(inv.projects, '{}')) = 0 or not (inv.projects <@ array[pid]) then
         raise exception 'Cette adresse est déjà invitée sur d’autres projets' using errcode = '22023';
       end if;
-      update public.invites set role = 'admin', projects = array[pid], perms = null where email = e returning code into ic;
+      update public.invites set role = 'admin', projects = array[pid], perms = '{}'::jsonb where email = e returning code into ic;
     else
       ic := upper(left(replace(gen_random_uuid()::text, '-', ''), 8));
       insert into public.invites (email, name, role, perms, projects, code, job, company)
-        values (e, left(trim(coalesce(person, '')), 80), 'admin', null, array[pid], ic, 'pm', '');
+        values (e, left(trim(coalesce(person, '')), 80), 'admin', '{}'::jsonb, array[pid], ic, 'pm', '');
     end if;
   end if;
   update public.docs set data = data || jsonb_build_object('projOwnerEmail', e, 'handedAt', now(), 'handedBy', (select auth.uid())), updated_at = now()
