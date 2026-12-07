@@ -3114,3 +3114,23 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
 .pv-area.k-exzl { stroke-dasharray: 9 6; }
 .pv-area.k-exz.pv-hl, .pv-area.k-exzl.pv-hl { stroke-width: 5px; }
 .pv-alabel.k-exz, .pv-alabel.k-exzl { font-size: 12px; padding: 2px 8px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+
+/* ===== v5.25.4 (2026-12-07) — beaucoup de zones d'exclusion : rendu léger par défaut, étiquettes à la demande, choix dans la légende ===== */
+[data-exz="light"] .pv-area.k-exz, [data-exz="line"] .pv-area.k-exz, [data-exz="light"] .pv-area.k-exzl, [data-exz="line"] .pv-area.k-exzl { stroke-width: 3px; }
+[data-exz]:not([data-exz="full"]):not(.pv-zoomed) .pv-alabel.k-exz:not(.pv-hl), [data-exz]:not([data-exz="full"]):not(.pv-zoomed) .pv-alabel.k-exzl:not(.pv-hl) { opacity: 0; visibility: hidden; }
+.pv-alabel.k-exz, .pv-alabel.k-exzl { transition: opacity 160ms ease-out, visibility 160ms; }
+.pv-alabel.k-exz.pv-hl, .pv-alabel.k-exzl.pv-hl { z-index: 3; opacity: 1; visibility: visible; }
+.pv-area.k-exz.pv-hl, .pv-area.k-exzl.pv-hl { stroke-width: 5px; stroke-dasharray: none; }
+.mk-exz { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding-top: 6px; border-top: 1px solid var(--line); font-size: 13px; }
+.mk-exz > span { display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; color: var(--muted); font-weight: 600; }
+.mk-exz > span svg { color: #D92D20; }
+.mk-exz button { min-height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: transform 140ms ease-out; }
+.mk-exz button:active { transform: scale(.97); }
+.mk-exz button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+.mk-exz button:focus-visible { outline: 2px solid var(--accent, #F5A300); outline-offset: 2px; }
+@media (max-width: 1023px) { .map-key:not(.open) .mk-exz { display: none; } .mk-exz button { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .pv-alabel.k-exz, .pv-alabel.k-exzl, .mk-exz button { transition: none; } }
+@media (pointer: coarse) { .mk-exz button { min-height: 44px; } }
+:root[data-theme="dark"] .mk-exz button[aria-pressed="true"] { background: var(--brand-2); border-color: var(--brand-2); color: #0B1220; }
+@media (max-width: 1023px) { main.map-page .map-key { position: fixed; left: 12px; right: auto; bottom: calc(var(--safe-b, 0px) + 76px); z-index: 6; max-width: calc(100vw - 90px); } }
+@media (max-width: 1023px) { .mk-exz { flex-wrap: nowrap; } .mk-exz > span { font-size: 0; gap: 0; margin-right: 2px; } .mk-exz button { flex: 1; padding: 0 6px; } }

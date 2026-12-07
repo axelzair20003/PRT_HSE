@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.25.3';
+export const APP_VERSION = '5.25.4';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1020,7 +1020,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
-  ['5.25', 'Décembre 2026', ['Plan : le point se pose exactement sous le curseur, même avec le texte agrandi (Réglages → Taille du texte).', 'Zone d’exclusion : bouton « Déplacer ou redessiner la zone » sur sa fiche — on glisse la zone, ou un coin.', 'Zones d’exclusion bien visibles sur le plan : bandes rouge et blanc marquées, contour épais avec liseré blanc, aussi sur iPhone.', 'Zones d’exclusion : on trace, puis on ajuste chaque coin avant de valider ; on peut aussi reprendre la forme d’une zone du plan, et remodeler une zone existante.', 'Les zones d’exclusion du jour restent visibles sur toutes les vues du plan.', 'Beaucoup de zones : bandes plus légères, zone prévue plus tard en pointillé, zone terminée masquée, mise en avant au survol.', 'Traductions anglais et néerlandais du plan du jour.', 'Plan : nouvelle vue « Aujourd’hui » avec les levages, les permis actifs et les zones d’exclusion du jour, et un sélecteur hier / aujourd’hui / demain.', 'Zones d’exclusion : rectangle ou forme libre, motif, période ou permanente, responsable et balisage confirmé sur place ; tout le chantier les voit.', 'Sur ordinateur, la liste et le plan se répondent : survoler une ligne fait ressortir son épingle, et l’inverse.']],
+  ['5.25', 'Décembre 2026', ['Beaucoup de zones d’exclusion : par défaut, fines hachures rouges et contour net, on voit le plan dessous ; étiquettes au survol, au toucher ou en zoomant ; la zone ouverte ressort en bandes pleines. Choix « Pleines · Légères · Contour » dans la légende.', 'Plan : le point se pose exactement sous le curseur, même avec le texte agrandi (Réglages → Taille du texte).', 'Zone d’exclusion : bouton « Déplacer ou redessiner la zone » sur sa fiche — on glisse la zone, ou un coin.', 'Zones d’exclusion bien visibles sur le plan : bandes rouge et blanc marquées, contour épais avec liseré blanc, aussi sur iPhone.', 'Zones d’exclusion : on trace, puis on ajuste chaque coin avant de valider ; on peut aussi reprendre la forme d’une zone du plan, et remodeler une zone existante.', 'Les zones d’exclusion du jour restent visibles sur toutes les vues du plan.', 'Beaucoup de zones : bandes plus légères, zone prévue plus tard en pointillé, zone terminée masquée, mise en avant au survol.', 'Traductions anglais et néerlandais du plan du jour.', 'Plan : nouvelle vue « Aujourd’hui » avec les levages, les permis actifs et les zones d’exclusion du jour, et un sélecteur hier / aujourd’hui / demain.', 'Zones d’exclusion : rectangle ou forme libre, motif, période ou permanente, responsable et balisage confirmé sur place ; tout le chantier les voit.', 'Sur ordinateur, la liste et le plan se répondent : survoler une ligne fait ressortir son épingle, et l’inverse.']],
   ['5.24', 'Décembre 2026', ['Plan sur ordinateur : les filtres ne passent plus par-dessus le titre, seule la liste « Sur le plan » défile, en clair comme en sombre.', 'Accueil : le bandeau « Levage aujourd’hui » devient une carte sobre avec un liseré orange, sans rayures ni fond jaune.', 'Matériel : le conducteur peut annoncer « Je le rapporte », avec l’état et un mot pour le magasin.', 'Magasinier : les retours annoncés arrivent dans À faire ; le retour reste validé au comptoir avec la signature.']],
   ['5.23', 'Décembre 2026', ['À faire sur téléphone : une seule liste rangée par urgence, avec des filtres par sujet.', 'Accueil sur téléphone : le nombre de choses à faire et les plus urgentes en premier, bouton « Signaler une observation » sous le pouce.', 'Barre du bas plus nette : onglet actif marqué d’un trait ambre.', 'Accueil sur PC : les raccourcis de création reviennent tout en haut de la page, avec leur icône illustrée.', 'Accueil sur téléphone : le gros bouton jaune « Signaler une observation » est retiré (doublon de la tuile Observation, il cachait le contenu) ; lignes « À faire » plus nettes.']],
   ['5.21', 'Décembre 2026', ['Plan : la photo est légèrement adoucie pour que les pastilles ressortent.', 'Équipement : « Demandes » rejoint les onglets, au lieu d’un bouton isolé.', 'Incident grave : carte cerclée de rouge, comme les actions en retard.', 'Fiche d’incident : « Annuler » devient discret, « Valider » reste le seul bouton principal.', 'Titres en français : Plans de levage, Base documentaire, Indicateurs HSE.', 'Nouveau permis : le nom français en premier.', 'RAMS : barre « Encore N champs » et bouton d’envoi sous le pouce, comme le permis.', 'Accueil sur PC : raccourcis de création avec pastille de couleur par module et une ligne d’explication.']],
@@ -5962,6 +5962,7 @@ async function vMenu() {
 // ---------- carte / plan ----------
 const mapF = { view: 'all', period: 30, sub: '', scores: false, el: '', sec: '', f: {}, day: 0 };
 // v5.25 : zones d'exclusion (motif, libellé)
+const exzModeGet = () => { try { return localStorage.getItem('atlas-exz') || 'light'; } catch { return 'light'; } };
 const EXZ_R = { lift: 'Levage', dig: 'Fouille', barrier: 'Balisage', clean: 'Nettoyage', other: 'Autre' };
 const inPoly = (pt, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > pt.y) !== (b.y > pt.y) && pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
 async function vMap(q) {
@@ -6261,6 +6262,12 @@ async function vMap(q) {
       const w = $('#m-warn'); if (w) { w.hidden = !hits.length; w.innerHTML = hits.length ? `${ic('alert', 16)}<span><b>Portées qui se croisent aujourd’hui :</b> ${hits.map(esc).join(' · ')}. Vérifiez la coordination prévue dans les plans de levage.</span>` : ''; }
       k.innerHTML = `<div class="mk-row">${L.map(l => `<span><i style="background:${liftCol(l)}"></i>${esc(l.crane?.model || l.ref || 'Grue')}</span>`).join('') || '<span>Aucun levage autorisé aujourd’hui (plan de levage validé + permis approuvé)</span>'}</div><div class="mk-foot"><span>${n} levage${n > 1 ? 's' : ''} · aujourd’hui</span>${listBtn}</div>`;
     }
+    // v5.25.4 : beaucoup de zones d'exclusion → chacun choisit leur rendu (pleines, légères, contour) ; la zone touchée reste toujours pleine
+    if (V() !== 'zones' && computeAreas().some(a => a.kind === 'exz' || a.kind === 'exzl')) {
+      const m = exzModeGet();
+      k.querySelector('.mk-foot')?.insertAdjacentHTML('beforebegin', `<div class="mk-exz" role="group" aria-label="Affichage des zones d’exclusion"><span>${ic('ban', 16)} Zones</span>${[['full', 'Pleines'], ['light', 'Légères'], ['line', 'Contour']].map(([v, l]) => `<button type="button" data-exz="${v}" aria-pressed="${v === m}">${l}</button>`).join('')}</div>`);
+      k.querySelector('.mk-exz').onclick = e => { const b = e.target.closest('[data-exz]'); if (!b) return; try { localStorage.setItem('atlas-exz', b.dataset.exz); } catch {} k.querySelectorAll('[data-exz]').forEach(x => x.setAttribute('aria-pressed', x === b)); MAP_PV?.setExzMode?.(b.dataset.exz); };
+    }
     k.insertAdjacentHTML('afterbegin', '<button type="button" class="mk-info" id="mk-info" aria-label="Légende">i</button>');
     k.classList.toggle('open', !!mapF.keyOpen);
     $('#mk-info').onclick = () => { mapF.keyOpen = !mapF.keyOpen; k.classList.toggle('open', mapF.keyOpen); };
@@ -6303,11 +6310,13 @@ async function vMap(q) {
   const exzSheet = id => {
     const z = exzs.find(x => x.id === id); if (!z) return;
     const pts = z.shape === 'circle' ? null : z.pts; if (pts) pv.focusArea(pts);
+    pv.hl?.('x:' + id); // v5.25.4 : la zone ouverte ressort en bandes pleines tant que sa fiche est ouverte
     openSheet(`<div class="exz-h"><span class="exz-ic">${ic('ban', 22)}</span><span class="grow"><h3>Zone d’exclusion · ${esc(EXZ_R[z.reason] || 'Autre')}</h3><p class="muted small">${esc(exzFmt(z))}</p></span></div>
       <div class="exz-dl">${z.resp ? `<div><span>Responsable</span><b>${esc(z.resp)}</b></div>` : ''}<div><span>Balisage sur place</span><b class="exz-ok">${ic('check', 16)} Posé</b></div>${z.note ? `<div><span>Consigne</span><b>${esc(z.note)}</b></div>` : ''}<div><span>Créée par</span><b>${esc(personFull(z.owner, '—'))}</b></div></div>
       <p class="muted small">Personne n’entre dans la zone sans l’accord du responsable.</p>
       <div style="display:grid;gap:10px;margin-top:12px">${exzCanEdit(z) && z.shape !== 'circle' ? `<button class="btn primary block" id="exz-shape">${ic('fit', 18)} Déplacer ou redessiner la zone</button>` : ''}${exzCanEdit(z) ? `<button class="btn block" id="exz-lift">${ic('check', 18)} Lever la zone maintenant</button><button class="btn block danger-txt" id="exz-del">${ic('trash', 18)} Supprimer</button>` : ''}<button class="btn block" data-close>Fermer</button></div>`,
     (el, close) => {
+      const mo = new MutationObserver(() => { if (!el.isConnected) { mo.disconnect(); pv.hl?.(null); } }); mo.observe($('#sheet-root'), { childList: true });
       el.querySelector('#exz-shape')?.addEventListener('click', () => { close(); setTimeout(() => exzDraw(z), 200); });
       el.querySelector('#exz-lift')?.addEventListener('click', async () => { const d = new Date(), pad = n => String(n).padStart(2, '0'); z.to = `${todayISO()}T${pad(d.getHours())}:${pad(d.getMinutes())}`; if (z.permanent) { z.permanent = false; z.from ||= z.to; } if (z.to < (z.from || '')) z.from = z.to; await db.put('exzones', z); close(); redraw(); toast('Zone levée'); });
       el.querySelector('#exz-del')?.addEventListener('click', async () => { if (!await confirmBox('Supprimer la zone d’exclusion ?', 'Elle disparaît du plan pour tout le chantier.', 'Supprimer')) return; z.deleted = true; await db.put('exzones', z); close(); redraw(); toast('Zone supprimée'); });
@@ -6387,7 +6396,7 @@ async function vMap(q) {
   };
   $('#map')?.classList.toggle('risk-view', mapF.view === 'risk');
   const pv = createPlanViewer($('#map'), {
-    imageURL: await db.blobURL(plans[planId].blobId), pins: computePins(), areas: computeAreas(), cover: mapF.view === 'risk' && matchMedia('(min-width: 1024px)').matches ? false : 6, cluster: !onlyInsp,
+    imageURL: await db.blobURL(plans[planId].blobId), pins: computePins(), areas: computeAreas(), exzMode: exzModeGet(), cover: mapF.view === 'risk' && matchMedia('(min-width: 1024px)').matches ? false : 6, cluster: !onlyInsp,
     focus: onlyInsp ? (insps.find(i => i.id === onlyInsp)?.pin) : onlyTeam ? team.find(a => a.id === onlyTeam)?.pin : null,
     onPinTap: p => p.id.startsWith('g:') ? genSheet(p.id) : p.id.startsWith('t:') ? teamSheet(team.find(a => a.id === p.id.slice(2)), subs) : p.id.startsWith('p:') ? placeSheet(p.id.slice(2)) : p.id.startsWith('o:') ? obsPinSheet(p.id.slice(2)) : pinSheet(p.id, { subs, insps, acts }),
     onZoneTap: (z, x, y) => exzBar ? (exzPick && z.id.startsWith('z:') ? exzPick(planZones().find(q => q.id === z.id.slice(2))?.pts || []) : null) : z.id.startsWith('x:') ? exzSheet(z.id.slice(2)) : z.id.startsWith('p:') ? placeSheet(z.id.slice(2)) : z.id.startsWith('ta:') ? teamSheet(team.find(a => a.id === z.id.slice(3)), subs) : (z.id.startsWith('z:') ? (mapF.view === 'risk' ? riskSheet(z.id.slice(2), { x, y }) : zoneSheet(z.id.slice(2), x, y)) : newObservationHere(planId, { x, y }, subList)),

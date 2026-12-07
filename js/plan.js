@@ -20,6 +20,11 @@ export function createPlanViewer(container, opts) {
   let pins = opts.pins || [];
   // zones : [{ id, pts:[{x,y}], color, label, kind: 'zone' (zone du plan) | 'area' (zone d'un audit) | 'sel' (sélection en cours) }]
   let areas = opts.areas || [];
+  // v5.25.4 : rendu des zones d'exclusion — 'light' (fines hachures, plan visible), 'full' (bandes pleines) ou 'line' (contour seul) ; la zone mise en avant est toujours pleine
+  let exzMode = ['full', 'light', 'line'].includes(opts.exzMode) ? opts.exzMode : 'light', hlId = null;
+  container.dataset.exz = exzMode;
+  const exFill = (kind, on) => kind === 'exz' ? (on || exzMode === 'full' ? 'url(#pv-hatch2)' : exzMode === 'light' ? 'url(#pv-hatch)' : 'rgba(217,45,32,.04)')
+    : on ? 'rgba(217,45,32,.22)' : exzMode === 'full' ? 'rgba(217,45,32,.14)' : exzMode === 'light' ? 'rgba(217,45,32,.07)' : 'rgba(217,45,32,.03)';
   let drawMode = false, onDrawn = null, draft = null;
   // forme libre : on touche les coins un par un ; édition : coins / milieux / intérieur déplaçables
   let shape = 'rect', poly = [], onProgress = null, edit = null, drag = null;
@@ -58,7 +63,7 @@ export function createPlanViewer(container, opts) {
   }); dodge(); };
   const renderAreas = () => {
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.width = W + 'px'; svg.style.height = H + 'px';
-    svg.innerHTML = '<defs><pattern id="pv-hatch" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="14" height="14" fill="rgba(255,255,255,.4)"/><rect width="7" height="14" fill="rgba(217,45,32,.7)"/></pattern><pattern id="pv-hatch2" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="14" height="14" fill="rgba(255,255,255,.5)"/><rect width="7" height="14" fill="rgba(217,45,32,.72)"/></pattern></defs>'; alabels.innerHTML = '';
+    svg.innerHTML = '<defs><pattern id="pv-hatch" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="12" fill="rgba(217,45,32,.06)"/><rect width="2" height="12" fill="rgba(217,45,32,.8)"/></pattern><pattern id="pv-hatch2" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="14" height="14" fill="rgba(255,255,255,.4)"/><rect width="7" height="14" fill="rgba(217,45,32,.7)"/></pattern></defs>'; alabels.innerHTML = '';
     const all = draft ? [...areas, { id: '_draft', pts: draft, kind: 'sel', color: '#F5C400' }]
       : edit ? [...areas, { id: '_edit', pts: edit.pts, kind: 'sel', color: '#F5C400' }] : areas;
     handles.innerHTML = '';
@@ -86,12 +91,12 @@ export function createPlanViewer(container, opts) {
         poly.style.setProperty('--c', a.color || '#1A56A8');
         poly.dataset.aid = a.id || '';
         // motif posé en style direct (et non depuis la feuille de styles) : Safari résout alors bien la référence au motif
-        if (a.kind === 'exz') poly.style.fill = 'url(#pv-hatch)'; else if (a.kind === 'exzl') poly.style.fill = 'rgba(217,45,32,.14)';
+        if (a.kind === 'exz' || a.kind === 'exzl') poly.style.fill = exFill(a.kind, a.id === hlId);
         svg.appendChild(poly);
       }
       if (a.label && !a.dim) {
         const c = a.at || centroid(a.pts), el = document.createElement('span');
-        el.className = 'pv-alabel k-' + (a.kind || 'zone'); el.textContent = a.label;
+        el.className = 'pv-alabel k-' + (a.kind || 'zone') + (a.id && a.id === hlId ? ' pv-hl' : ''); el.textContent = a.label; el.dataset.aid = a.id || '';
         el.style.left = c.x * W + 'px'; el.style.top = c.y * H + 'px'; el.style.setProperty('--c', a.color || '#1A56A8');
         el.dataset.aw = (Math.max(...a.pts.map(p => p.x)) - Math.min(...a.pts.map(p => p.x))) * W; // largeur de la zone (px image)
         alabels.appendChild(el);
@@ -308,7 +313,10 @@ export function createPlanViewer(container, opts) {
     size() { return { w: W, h: H }; },
     setPins(p) { pins = p; renderPins(); },
     /** v5.25 : met en avant une épingle ou une zone (survol de la liste) */
-    hl(id) { layer.querySelectorAll('.pin').forEach(el => el.classList.toggle('pv-hl', !!id && el.dataset.pid === id)); svg.querySelectorAll('.pv-area').forEach(el => el.classList.toggle('pv-hl', !!id && el.dataset.aid === id)); },
+    hl(id) { hlId = id || null; layer.querySelectorAll('.pin').forEach(el => el.classList.toggle('pv-hl', !!id && el.dataset.pid === id));
+      svg.querySelectorAll('.pv-area').forEach(el => { const on = !!id && el.dataset.aid === id; el.classList.toggle('pv-hl', on); const k = el.classList.contains('k-exz') ? 'exz' : el.classList.contains('k-exzl') ? 'exzl' : ''; if (k) { el.style.fill = exFill(k, on); if (on) el.parentNode.appendChild(el); } });
+      alabels.querySelectorAll('.pv-alabel').forEach(el => el.classList.toggle('pv-hl', !!id && el.dataset.aid === id)); },
+    setExzMode(m) { if (!['full', 'light', 'line'].includes(m)) return; exzMode = m; container.dataset.exz = m; if (W > 1) renderAreas(); },
     setAreas(a) { areas = a || []; if (W > 1) renderAreas(); },
     /** mode dessin : 'rect' = le doigt trace un rectangle ; 'poly' = on touche les coins (forme libre). cb(points) à la fin */
     setDrawMode(on, cb, kind = 'rect', progress = null) {
