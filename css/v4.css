@@ -2968,3 +2968,28 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
   #thumb-new { bottom: calc(var(--safe-b) + 80px); }
   .done-bar { bottom: calc(var(--safe-b) + 72px); }
 }
+/* v5.21.2 : accueil PC — l'icône illustrée revient en haut de chaque raccourci, nom et explication dessous (comme sur téléphone) */
+@media (min-width: 1024px) {
+  main.v-home > .reg-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); grid-auto-rows: 1fr; }
+  main.v-home > .reg-grid .reg-tile, main.v-home > .reg-grid .reg-tile:hover { flex-direction: column; align-items: center; justify-content: flex-start; text-align: center; min-height: 148px; height: 100%; padding: 20px 14px 16px; gap: 10px; }
+  main.v-home > .reg-grid .reg-tile .reg-ic { display: grid; place-items: center; height: 50px; }
+  main.v-home > .reg-grid .reg-tile:not(.reg-extra) .reg-ic2 { display: none; }
+  main.v-home > .reg-grid .reg-extra .reg-ic2, main.v-home > .reg-grid .reg-extra[href="#/kb"] .reg-ic2 { width: 50px; height: 50px; border-radius: 14px; }
+  main.v-home > .reg-grid .reg-extra .reg-ic2 svg { width: 26px; height: 26px; }
+  main.v-home > .reg-grid .reg-tile .reg-txt { align-items: center; }
+  main.v-home > .reg-grid .reg-tile .reg-h { white-space: normal; }
+}
+@media (min-width: 1024px) {
+  main.v-home > .reg-grid .reg-extra .reg-ic2, main.v-home > .reg-grid .reg-extra[href="#/kb"] .reg-ic2 { width: 62px; height: 50px; border-radius: 999px; background: color-mix(in srgb, var(--brand) 8%, var(--surface)); color: var(--brand); }
+  :root[data-theme="dark"] main.v-home > .reg-grid .reg-extra .reg-ic2 { background: var(--surface-2); color: var(--brand-2); }
+}
+@media (min-width: 1024px) {
+  main.v-home > .reg-grid .reg-extra .reg-ic2 { margin: 0; }
+  main.v-home > .reg-grid .reg-extra .reg-ic2 svg { width: 28px; height: 28px; }
+  :root[data-theme="dark"] main.v-home > .reg-grid .reg-extra .reg-ic2 { border-radius: 12px; }
+}
+@media (min-width: 1024px) { main.v-home > .reg-grid .reg-extra .reg-txt { margin-top: -4px; } }
+/* v5.23.1 : tableaux PC — cellule masquée quand la colonne est vide ; entreprises : « Import rapide » centré sous l'écran vide */
+.inc-table th[hidden], .inc-table td[hidden], .ib-pc th[hidden], .ib-pc td[hidden] { display: none; }
+.es-big + .sub-tools { justify-content: center; }
+.es-big + .sub-tools > span:empty { display: none; }
