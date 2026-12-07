@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.26';
+export const APP_VERSION = '5.27';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1020,6 +1020,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.27', 'Décembre 2026', ['Qui valide quoi : chaque circuit se lit de haut en bas, étapes numérotées 1, 2, 3… ; la dernière porte « Signature finale ». Flèches haut / bas pour changer l’ordre.', 'Familles de l’équipe : le bouton « Déplacer vers… » est bien visible sur chaque fonction, et sur ordinateur on attrape toute la carte pour la glisser dans une autre famille.', 'Zones d’exclusion : les comptes des entreprises du chantier reçoivent une notification quand une zone est créée ou changée, avec leur statut (interdite ou autorisée). Toucher la notification ouvre la zone sur le plan. Réglable dans Réglages → Notifications.']],
   ['5.26', 'Décembre 2026', ['Plan sur ordinateur : le plan remplit l’écran sous les filtres, les boutons de zoom restent toujours visibles, quelle que soit la taille de la fenêtre.', 'Qui valide quoi : on change l’ordre des signatures en glissant une étape, ou avec les flèches avant / après ; l’administrateur du chantier peut le faire, contrôlé par le serveur.', 'Équipe du projet : chaque fonction se range dans la famille voulue (ex. conducteur de chantier dans Terrain), en glissant ou avec « Déplacer vers… » ; familles renommables, ajout d’une famille, retour au rangement par défaut.', 'Zones d’exclusion : interdites à tous par défaut ; on peut autoriser les entreprises qui travaillent dedans (toujours avec l’accord du responsable). La fiche dit à chacun si son entreprise est autorisée.']],
   ['5.25', 'Décembre 2026', ['Beaucoup de zones d’exclusion : par défaut, fines hachures rouges et contour net, on voit le plan dessous ; étiquettes au survol, au toucher ou en zoomant ; la zone ouverte ressort en bandes pleines. Choix « Pleines · Légères · Contour » dans la légende.', 'Plan : le point se pose exactement sous le curseur, même avec le texte agrandi (Réglages → Taille du texte).', 'Zone d’exclusion : bouton « Déplacer ou redessiner la zone » sur sa fiche — on glisse la zone, ou un coin.', 'Zones d’exclusion bien visibles sur le plan : bandes rouge et blanc marquées, contour épais avec liseré blanc, aussi sur iPhone.', 'Zones d’exclusion : on trace, puis on ajuste chaque coin avant de valider ; on peut aussi reprendre la forme d’une zone du plan, et remodeler une zone existante.', 'Les zones d’exclusion du jour restent visibles sur toutes les vues du plan.', 'Beaucoup de zones : bandes plus légères, zone prévue plus tard en pointillé, zone terminée masquée, mise en avant au survol.', 'Traductions anglais et néerlandais du plan du jour.', 'Plan : nouvelle vue « Aujourd’hui » avec les levages, les permis actifs et les zones d’exclusion du jour, et un sélecteur hier / aujourd’hui / demain.', 'Zones d’exclusion : rectangle ou forme libre, motif, période ou permanente, responsable et balisage confirmé sur place ; tout le chantier les voit.', 'Sur ordinateur, la liste et le plan se répondent : survoler une ligne fait ressortir son épingle, et l’inverse.']],
   ['5.24', 'Décembre 2026', ['Plan sur ordinateur : les filtres ne passent plus par-dessus le titre, seule la liste « Sur le plan » défile, en clair comme en sombre.', 'Accueil : le bandeau « Levage aujourd’hui » devient une carte sobre avec un liseré orange, sans rayures ni fond jaune.', 'Matériel : le conducteur peut annoncer « Je le rapporte », avec l’état et un mot pour le magasin.', 'Magasinier : les retours annoncés arrivent dans À faire ; le retour reste validé au comptoir avec la signature.']],
@@ -5992,6 +5993,10 @@ async function vMap(q) {
   const canExz = () => !cloud.enabled || cloud.isAdmin() || cloud.can('permit');
   const hm = d => (d || '').slice(11, 16);
   if (q.get('view')) mapF.view = q.get('view');
+  // v5.27 : ouverture depuis une notification de zone d'exclusion (FS-PLAN-47) — le plan s'ouvre sur le bon jour et la fiche de la zone
+  const exzQ = q.get('exz') ? exzs.find(z => z.id === q.get('exz')) : null;
+  if (q.get('exz') && (!exzQ || exzQ.deleted)) setTimeout(() => toast('Cette zone d’exclusion a été supprimée'), 400);
+  else if (exzQ && !exzQ.permanent) { const d0 = (exzQ.from || '').slice(0, 10), d1 = (exzQ.to || '').slice(0, 10), t0 = todayISO(), t1 = todayISO(1); mapF.day = d0 <= t0 && d1 >= t0 ? 0 : d0 <= t1 && d1 >= t1 ? 1 : 0; }
   const team = cloud.can('team') ? (await cloud.teamAudits()).filter(a => (!PROJECT || a.projectId === PROJECT.id)) : [];
   const active = subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name));
   const pctOf = i => overallScore(i.scores, i.bonus, i.penalty).pct;
@@ -6500,6 +6505,7 @@ async function vMap(q) {
   });
   $('#m-secs')?.addEventListener('click', e => { const d = e.target.closest('[data-day]'); if (d) { mapF.day = +d.dataset.day; redraw(); return; } if (e.target.closest('#exz-new')) exzDraw(); });
   drawChips();
+  if (exzQ && !exzQ.deleted) setTimeout(() => exzSheet(exzQ.id), 450);
   if (mapF.sec) { const zs = secZones(); if (zs?.length) setTimeout(() => pv.fitArea(zs.flatMap(z => z.pts)), 150); }
   $('#m-filt')?.addEventListener('click', () => openSheet(`<h3>Filtres · ${esc(VIEWS.find(v => v[0] === mapF.view)?.[1] || '')}</h3>
     ${(FILT[mapF.view] || []).map(([k, l, opts]) => `<label class="f" style="margin-top:0">${esc(l)}</label><div class="map-chips mf-grp" data-g="${mapF.view}.${k}"><button type="button" data-v="" class="${!mapF.f[mapF.view + '.' + k] ? 'on' : ''}">Tous</button>${opts.map(([v, t]) => `<button type="button" data-v="${esc(v)}" class="${mapF.f[mapF.view + '.' + k] === v ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>`).join('')}
@@ -7139,16 +7145,18 @@ const FLOW_KINDS = [['permit', 'permit', 'Permis de travail'], ['rams', 'rams', 
 function flowHolders(p, id, ppl) { return id === '@lift' ? ppl.filter(x => (p.liftDirectors || []).includes(x.id)) : id === '@client' ? ppl.filter(x => CLIENT_JOBS.includes(x.job)) : ppl.filter(x => x.job === id); }
 function flowsHTML(p, edit = false) {
   const ppl = teamOn() ? projPeople(p) : [];
-  const step = (kind, id, k, n) => { const S = flowStep(id, p), who = flowHolders(p, id, ppl).map(x => (x.name || '').split(' ')[0]).filter(Boolean);
-    // v5.26 : étapes réordonnables — poignée à glisser + boutons avant / après (FS-ADM-20, 21)
-    const mv = edit && n > 1 ? `<span class="fl-mv"><button type="button" class="fl-arr" data-fmv="${kind}:${k}:-1" aria-label="Avancer ${esc(S.l)} (étape ${k + 1} sur ${n})" ${k === 0 ? 'disabled' : ''}>${ic('chevronLeft', 16)}</button><button type="button" class="fl-arr" data-fmv="${kind}:${k}:1" aria-label="Reculer ${esc(S.l)} (étape ${k + 1} sur ${n})" ${k === n - 1 ? 'disabled' : ''}>${ic('chevronRight', 16)}</button></span>` : '';
-    const lab = `<span>${esc(S.l)}</span>${teamOn() ? `<small>${who.length ? esc(who.slice(0, 3).join(', ') + (who.length > 3 ? ` +${who.length - 3}` : '')) : 'À désigner'}</small>` : ''}`;
-    return `<li class="${!teamOn() || who.length ? 'ok' : 'todo'}${mv ? ' fl-dr' : ''}" data-fk="${kind}" data-fi="${k}">${mv ? `<span class="fl-grip" aria-hidden="true" title="Glisser pour changer l’ordre">${ic('grip', 16)}</span><span class="fl-t">${lab}</span>` : lab}${mv}${edit && n > 1 ? `<button type="button" class="fl-x" data-fdel="${kind}:${k}" aria-label="Retirer l’étape ${esc(S.l)}">${ic('x', 14)}</button>` : ''}</li>`; };
-  return `<p class="sr-only" aria-live="polite" id="fl-live"></p><div class="card flows">${FLOW_KINDS.map(([kind, icon, t]) => { const ids = flowIds(kind, p), custom = Array.isArray(p.flows?.[kind]) && p.flows[kind].length;
-    const d = kind === 'rams' ? `${ids.length} signature${ids.length > 1 ? 's' : ''} · valable ${Math.min(365, Math.max(7, +p.ramsDays || 90))} jours` : `${ids.length} signature${ids.length > 1 ? 's' : ''}, dans cet ordre`;
+  // v5.27 : chaque circuit est une liste numérotée, de haut en bas (FS-ADM-28) — 1 = première signature, la dernière est marquée « Signature finale »
+  const step = (kind, id, k, n) => { const S = flowStep(id, p), who = flowHolders(p, id, ppl).map(x => (x.name || '').split(' ')[0]).filter(Boolean), last = k === n - 1 && n > 1;
+    const mv = edit && n > 1 ? `<span class="fl-mv"><button type="button" class="fl-arr" data-fmv="${kind}:${k}:-1" aria-label="Monter ${esc(S.l)} (étape ${k + 1} sur ${n})" ${k === 0 ? 'disabled' : ''}>${ic('chevronUp', 18)}</button><button type="button" class="fl-arr" data-fmv="${kind}:${k}:1" aria-label="Descendre ${esc(S.l)} (étape ${k + 1} sur ${n})" ${k === n - 1 ? 'disabled' : ''}>${ic('chevronDown', 18)}</button></span>` : '';
+    const sub = teamOn() ? (who.length ? esc(who.slice(0, 3).join(', ') + (who.length > 3 ? ` +${who.length - 3}` : '')) : '<em>À désigner</em>') : '';
+    return `<li class="fl-s ${!teamOn() || who.length ? 'ok' : 'todo'}${mv ? ' fl-dr' : ''}" data-fk="${kind}" data-fi="${k}"><span class="fl-n" aria-hidden="true">${k + 1}</span>
+      <span class="fl-t"><span>${esc(S.l)}</span>${sub || last ? `<small>${sub}${sub && last ? ' · ' : ''}${last ? '<b class="fl-fin">Signature finale</b>' : ''}</small>` : ''}</span>
+      ${mv ? `${mv}<span class="fl-grip" aria-hidden="true" title="Glisser pour changer l’ordre">${ic('grip', 18)}</span>` : ''}${edit && n > 1 ? `<button type="button" class="fl-x" data-fdel="${kind}:${k}" aria-label="Retirer l’étape ${esc(S.l)}">${ic('x', 16)}</button>` : ''}</li>`; };
+  return `<p class="sr-only" aria-live="polite" id="fl-live"></p><div class="card flows fl-v">${FLOW_KINDS.map(([kind, icon, t]) => { const ids = flowIds(kind, p), custom = Array.isArray(p.flows?.[kind]) && p.flows[kind].length;
+    const d = kind === 'rams' ? `${ids.length} signature${ids.length > 1 ? 's' : ''} · valable ${Math.min(365, Math.max(7, +p.ramsDays || 90))} jours` : ids.length > 1 ? `${ids.length} signatures, de haut en bas` : '1 signature';
     return `<div class="fl"><div class="fl-h"><span class="set-ic">${ic(icon, 20)}</span><span class="grow"><b>${t}</b><small>${d}</small></span>${edit && custom ? `<button type="button" class="btn small-btn" data-freset="${kind}">Circuit d’origine</button>` : ''}</div>
-      <ol class="fl-steps" data-fl="${kind}">${ids.map((id, k) => step(kind, id, k, ids.length)).join('')}</ol>
-      ${edit && ids.length < 6 ? `<select class="in fl-add" data-fadd="${kind}" aria-label="Ajouter une étape au circuit ${t}"><option value="">+ Ajouter une étape…</option>${rolesOf(p).map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}<option value="@client">Client (Construction Manager ou HSE Manager du client)</option>${kind === 'lift' ? '<option value="@lift">Lift director du projet</option>' : ''}</select>` : ''}</div>`; }).join('')}</div>`;
+      <ol class="fl-steps" data-fl="${kind}" aria-label="Ordre des signatures : ${esc(t)}">${ids.map((id, k) => step(kind, id, k, ids.length)).join('')}</ol>
+      ${edit && ids.length < 6 ? `<select class="in fl-add" data-fadd="${kind}" aria-label="Ajouter une étape à la fin du circuit ${t}"><option value="">+ Ajouter une étape à la fin…</option>${rolesOf(p).map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}<option value="@client">Client (Construction Manager ou HSE Manager du client)</option>${kind === 'lift' ? '<option value="@lift">Lift director du projet</option>' : ''}</select>` : ''}</div>`; }).join('')}</div>`;
 }
 /** v4.93 : une fonction du projet — nom, niveau, accès par module, aperçu « voir comme » (créateurs de l'app) */
 async function vRole(projId, rid) {
@@ -7486,7 +7494,7 @@ const canFlows = p => cloud.isOwner() || !cloud.enabled || (cloud.isAdmin() && c
 function famEditHTML(p) {
   const t = teamFamOf(p), ppl = teamOn() ? projPeople(p) : [], roles = rolesOf(p);
   const card = r => { const n = ppl.filter(x => x.job === r.id).length;
-    return `<div class="fam-card" data-role="${esc(r.id)}"><span class="fl-grip" aria-hidden="true" title="Glisser vers une autre famille">${ic('grip', 16)}</span><span class="grow"><b>${esc(r.name)}</b><small>${n ? `${n} personne${n > 1 ? 's' : ''}` : 'Personne pour l’instant'}</small></span><button type="button" class="icon-btn fam-mv" data-fammv="${esc(r.id)}" aria-label="Déplacer ${esc(r.name)} vers une autre famille">${ic('chevron', 18)}</button></div>`; };
+    return `<div class="fam-card" data-role="${esc(r.id)}"><span class="fl-grip" aria-hidden="true" title="Glisser vers une autre famille">${ic('grip', 16)}</span><span class="grow"><b>${esc(r.name)}</b><small>${n ? `${n} personne${n > 1 ? 's' : ''}` : 'Personne pour l’instant'}</small></span><button type="button" class="fam-mv" data-fammv="${esc(r.id)}" aria-label="Déplacer ${esc(r.name)} vers une autre famille" title="Déplacer vers…">${ic('chevron', 18)}</button></div>`; };
   const col = f => { const list = roles.filter(r => famOf(p, r.id) === f);
     return `<section class="fam-col" data-fam="${esc(f)}" aria-label="Famille ${esc(t.names[f] || f)}"><header><b>${esc(t.names[f] || f)}</b><button type="button" class="icon-btn" data-famren="${esc(f)}" aria-label="Renommer la famille ${esc(t.names[f] || f)}">${ic('edit', 16)}</button>${!list.length && f !== 'field' ? `<button type="button" class="icon-btn" data-famdel="${esc(f)}" aria-label="Supprimer la famille vide ${esc(t.names[f] || f)}">${ic('trash', 16)}</button>` : ''}</header>
       <div class="fam-list" data-famlist="${esc(f)}">${list.map(card).join('') || '<p class="muted small fam-empty">Glissez une fonction ici</p>'}</div></section>`; };
@@ -7494,7 +7502,7 @@ function famEditHTML(p) {
     <p class="muted small" style="margin:-4px 2px 8px">Rangez chaque fonction dans sa famille : par exemple, le conducteur de chantier dans Terrain plutôt que dans Direction. Cela change l’affichage de l’équipe, pas les droits.</p>
     <p class="sr-only" aria-live="polite" id="fam-live"></p>
     <div class="card fam-board"><div class="fam-cols">${t.order.map(col).join('')}</div>
-      <div class="fam-foot">${t.order.length < 8 ? `<button type="button" class="btn" id="fam-add">${ic('plus', 18)} Ajouter une famille</button>` : ''}<p class="muted small">Glissez une fonction vers une autre famille, ou touchez ${ic('chevron', 14)} pour choisir.</p></div></div>`;
+      <div class="fam-foot">${t.order.length < 8 ? `<button type="button" class="btn" id="fam-add">${ic('plus', 18)} Ajouter une famille</button>` : ''}<p class="muted small">Glissez une carte vers une autre famille, ou touchez ${ic('chevron', 14)} sur la carte pour choisir sa famille.</p></div></div>`;
 }
 function famEditBind(root, p, done) {
   const t = () => teamFamOf(p);
@@ -7529,8 +7537,9 @@ async function renderKeep() { const se = document.scrollingElement, y = se.scrol
 /** glisser-déposer au doigt ou à la souris, dans une liste ou d'une liste à l'autre (FS-ADM-20, 24) ; le clavier passe par les boutons */
 function dragSort(root, { handle, item, list, drop, axis = 'xwrap' }) {
   root.addEventListener('pointerdown', e => {
-    const h = e.target.closest(handle); if (!h || e.button > 0) return;
-    const el = h.closest(item); if (!el) return;
+    // v5.27 : à la souris, on attrape toute la carte (pas seulement la poignée) ; au doigt, la poignée seule, pour garder le défilement
+    const h = e.target.closest(handle) || (e.pointerType === 'mouse' && !e.target.closest('button, a, input, select, textarea') ? e.target.closest(item) : null); if (!h || e.button > 0) return;
+    const el = h.closest(item); if (!el || !root.contains(el)) return;
     e.preventDefault();
     const r0 = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY; let moved = false, mark = null, tgt = null, idx = -1;
     const clear = () => { mark?.classList.remove('dz-before', 'dz-after'); mark = null; root.querySelectorAll('.dz-over').forEach(x => x.classList.remove('dz-over')); };
@@ -7665,7 +7674,7 @@ async function vProject(id) {
           <a class="btn small-btn" href="#/project/${p.id}/role/${esc(r.id)}">Régler</a>` : ''}</div>`; }).join('')}
         ${own ? `<button type="button" class="btn block" id="rl-add">${ic('plus', 18)} Ajouter une fonction</button>` : ''}</div>`; })()}
     <div class="section-head" id="sec-flow"><span>Qui valide quoi</span></div>
-    <p class="muted small" style="margin:-4px 2px 8px">${canFlows(p) ? 'Ajoutez, retirez ou glissez les étapes pour changer l’ordre : chaque étape est une fonction du projet. La dernière signature est donnée par la direction, la sécurité ou le client.' : 'Les circuits sont réglés par les créateurs de l’app et l’administrateur du chantier.'}</p>
+    <p class="muted small" style="margin:-4px 2px 8px">${canFlows(p) ? 'Les signatures se suivent de haut en bas : l’étape 1 signe en premier. Changez l’ordre avec les flèches ou en glissant la poignée. La signature finale est donnée par la direction, la sécurité ou le client.' : 'Les circuits sont réglés par les créateurs de l’app et l’administrateur du chantier.'}</p>
     ${flowsHTML(p, canFlows(p))}
     ${canFlows(p) ? famEditHTML(p) : ''}
     ${teamOn() ? `<div class="section-head"><span>Lift director du projet</span><span class="muted small">${(p.liftDirectors || []).length || 'aucun'}</span></div>
@@ -7788,7 +7797,7 @@ async function vProject(id) {
       (li?.querySelector(`[data-fmv="${kind}:${to}:${from < to ? 1 : -1}"]:not([disabled])`) || li?.querySelector('.fl-arr:not([disabled])'))?.focus({ preventScroll: true });
     });
   };
-  dragSort(view, { handle: '.fl-grip', item: '.fl-steps li.fl-dr', list: li => li.closest('.fl-steps'), drop: (li, idx) => flowMove(li.dataset.fk, +li.dataset.fi, idx) });
+  dragSort(view, { handle: '.fl-grip', item: '.fl-steps li.fl-dr', list: li => li.closest('.fl-steps'), axis: 'y', drop: (li, idx) => flowMove(li.dataset.fk, +li.dataset.fi, idx) });
   famEditBind(view, p, () => { if (PROJECT?.id === p.id) PROJECT.teamFam = p.teamFam; save.flush(); return renderKeep(); });
   // v4.91 : lift directors du projet (valident les lifting plans avant le client)
   $('#ld-add')?.addEventListener('click', () => personSheet({ title: 'Lift director du projet', hint: 'Cette personne validera les plans de levage de ce projet avant le client.', only: x => !(p.liftDirectors || []).includes(x.id),
@@ -7913,7 +7922,7 @@ async function pushCard() {
       <button class="btn ${st === 'on' ? 'ghost-sm' : 'primary'}" id="push-tg">${st === 'on' ? 'Couper' : 'Activer'}</button></div>`;
   if (st === 'on') {
     const pr = await cloud.pushPrefs().catch(() => ({})) || {};
-    const C = [['inc', 'siren', '#C62828', 'Incidents graves', 'Majeurs et sérieux, enquêtes'], ['perm', 'permit', '#B45309', 'Permis et RAMS', 'À approuver, approuvés, refusés'], ['act', 'check', '#2E7D32', 'Actions', 'Assignées, à vérifier, refusées'], ['late', 'clock', '#0B2D5B', 'Rappel du matin', 'Levages du jour à 7h, mes actions en retard à 7h30'], ['ev', 'megaphone', '#6A1B9A', 'Invitations', 'Formations et réunions'], ['cert', 'shield', '#0B7285', 'Mes certificats', 'Avant qu’ils n’expirent'],
+    const C = [['inc', 'siren', '#C62828', 'Incidents graves', 'Majeurs et sérieux, enquêtes'], ['perm', 'permit', '#B45309', 'Permis et RAMS', 'À approuver, approuvés, refusés'], ['act', 'check', '#2E7D32', 'Actions', 'Assignées, à vérifier, refusées'], ['late', 'clock', '#0B2D5B', 'Rappel du matin', 'Levages du jour à 7h, mes actions en retard à 7h30'], ['ev', 'megaphone', '#6A1B9A', 'Invitations', 'Formations et réunions'], ['cert', 'shield', '#0B7285', 'Mes certificats', 'Avant qu’ils n’expirent'], ['zone', 'ban', '#C62828', 'Zones d’exclusion', 'Nouvelles ou modifiées, pour mon entreprise'],
       ...(cloud.isAdmin() ? [['eq', 'extinguisher', '#AD1457', 'Contrôles d’équipement', 'Le jour J et 7 jours avant'], ['doc', 'file', '#6D4C41', 'Documents d’entreprise', '30 j, 7 j et le jour de l’expiration']] : []), ['met', 'chart', '#0B7285', 'Indicateurs HSE', 'À valider ou renvoyées']];
     box.insertAdjacentHTML('beforeend', `<div class="push-prefs"><p class="push-sub">Ce que je reçois</p>${C.map(([k, icn, c, t, sub]) => `<label class="pp-row"><span class="help-ic" style="--mc:${c}">${ic(icn, 18)}</span><span class="grow"><b>${t}</b><small>${sub}</small></span><input type="checkbox" class="switch" data-pp="${k}" ${pr[k] === false ? '' : 'checked'} aria-label="${esc(t)}"></label>`).join('')}</div>`);
     box.querySelectorAll('[data-pp]').forEach(c => c.onchange = async () => { pr[c.dataset.pp] = c.checked; try { await cloud.setPushPrefs(pr); toast('Choix enregistré'); } catch (err) { toast('Enregistrement impossible : ' + (err?.message || err)); } });

@@ -3215,3 +3215,58 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; c
   main#view.map-page > .map-main > * { max-height: 100%; }
   main.map-page .map-side { max-height: none; min-height: 0; }
 }
+
+/* ===== v5.27 (2026-12-07) — Qui valide quoi : chaque circuit est une liste numérotée de haut en bas, fil vertical entre les étapes, « Signature finale » sur la dernière (FS-ADM-28) ===== */
+.flows.fl-v { display: grid; gap: 22px; }
+.flows.fl-v > .fl + .fl { border-top: 1px solid var(--line); padding-top: 20px; }
+.flows.fl-v .fl { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.flows.fl-v .fl-steps, .flows.fl-v .fl-add { max-width: 640px; }
+.flows.fl-v .fl-steps { display: grid; gap: 0; flex-wrap: nowrap; counter-reset: none; }
+.flows.fl-v .fl-steps li.fl-s, .flows.fl-v .fl-steps li.fl-s.fl-dr { position: relative; display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto auto; align-items: center; column-gap: 10px;
+  width: auto; max-width: none; min-height: 56px; margin: 0; padding: 8px 6px 8px 0; background: none; border-radius: 0; flex-direction: row; }
+.flows.fl-v .fl-steps li.fl-s::before { content: ''; position: absolute; left: 14px; top: 0; bottom: 0; width: 2px; height: auto; margin: 0; border-radius: 0; background: var(--line-2, var(--line)); }
+.flows.fl-v .fl-steps li.fl-s:first-child::before { top: 50%; }
+.flows.fl-v .fl-steps li.fl-s:last-child::before { bottom: 50%; }
+.flows.fl-v .fl-steps li.fl-s:only-child::before { display: none; }
+.flows.fl-v .fl-steps li.fl-s::after { display: none; }
+.flows.fl-v .fl-steps li.fl-s + li.fl-s { border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.flows.fl-v .fl-steps .fl-n { position: relative; z-index: 1; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;
+  background: #0B2D5B; color: #fff; box-shadow: 0 0 0 3px var(--surface); }
+.flows.fl-v .fl-s.todo .fl-n { background: var(--surface); color: var(--warn-ink); border: 2px solid currentColor; }
+:root[data-theme="dark"] .fl-n { background: #CFE0FF; color: #0B2D5B; }
+:root[data-theme="dark"] .flows.fl-v .fl-s.todo .fl-n { background: var(--surface); color: var(--warn-ink); }
+.flows.fl-v .fl-t { display: grid; gap: 2px; min-width: 0; margin: 0; }
+.flows.fl-v .fl-t > span { font-size: 15px; font-weight: 600; color: var(--ink); white-space: normal; overflow-wrap: anywhere; }
+.flows.fl-v .fl-t small { font-size: 13px; color: var(--muted); }
+.flows.fl-v .fl-t small em { font-style: normal; font-weight: 600; color: var(--warn-ink); }
+.fl-fin { font-weight: 600; color: #0B2D5B; }
+:root[data-theme="dark"] .fl-fin { color: #CFE0FF; }
+.flows.fl-v .fl-mv { display: inline-flex; gap: 4px; margin: 0; }
+.flows.fl-v .fl-steps li.fl-dr .fl-grip { display: grid; place-items: center; width: 28px; min-height: 44px; margin: 0; }
+.flows.fl-v .fl-x { position: static; width: 36px; height: 36px; border-radius: 8px; border: 0; background: none; color: var(--muted); }
+.flows.fl-v .fl-x:hover { color: #D92D20; background: color-mix(in srgb, #D92D20 8%, var(--surface)); }
+.flows.fl-v .fl-x::after { inset: -4px; }
+@media (pointer: coarse) { .flows.fl-v .fl-x { width: 44px; height: 44px; } }
+.flows.fl-v .fl-steps li.dz-before { box-shadow: inset 0 3px 0 #F5A300; }
+.flows.fl-v .fl-steps li.dz-after { box-shadow: inset 0 -3px 0 #F5A300; }
+.flows.fl-v .fl-steps li.is-drag { background: var(--surface); box-shadow: 0 8px 24px rgba(11, 45, 91, .18); border-radius: 10px; z-index: 5; }
+.flows.fl-v .fl-add { width: 100%; }
+@media (max-width: 1023px) { .flows.fl-v .fl-steps li.fl-s.fl-dr { width: auto; } }
+/* v5.27 — Familles de l'équipe : le bouton « Déplacer vers… » était blanc sur blanc (style des boutons du bandeau) ; carte attrapable entière à la souris */
+.fam-card .fam-mv { flex: none; width: 36px; height: 36px; margin-right: 4px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line-2, var(--line)); border-radius: 8px; background: var(--surface); color: var(--ink); cursor: pointer; transition: transform 140ms ease-out, background-color 140ms ease; }
+.fam-card .fam-mv:hover { background: var(--surface-2); }
+.fam-card .fam-mv:active { transform: scale(.94); }
+@media (pointer: coarse) { .fam-card .fam-mv { width: 44px; height: 44px; } }
+@media (pointer: fine) { .fam-card, .flows.fl-v .fl-steps li.fl-dr { cursor: grab; } .fam-card .fam-mv, .flows.fl-v .fl-arr, .flows.fl-v .fl-x { cursor: pointer; } body.dragging, body.dragging * { cursor: grabbing !important; } }
+.fam-card.is-drag { box-shadow: 0 10px 28px rgba(11, 45, 91, .2), 0 0 0 2px #F5A300; z-index: 5; position: relative; }
+@media (prefers-reduced-motion: reduce) { .fam-card .fam-mv { transition: none; } }
+:root[data-theme="dark"] .flows.fl-v .fl-steps .fl-n { background: #CFE0FF; color: #0B2D5B; box-shadow: 0 0 0 3px var(--surface); }
+:root[data-theme="dark"] .flows.fl-v .fl-s.todo .fl-n { background: var(--surface); color: var(--warn-ink); }
+@media (max-width: 600px) {
+  .flows.fl-v .fl-steps li.fl-s.fl-dr { grid-template-columns: 30px minmax(0, 1fr) auto auto auto; row-gap: 4px; padding: 10px 0; }
+  .flows.fl-v .fl-steps li.fl-s.fl-dr > .fl-n { grid-row: 1; align-self: start; }
+  .flows.fl-v .fl-steps li.fl-s.fl-dr > .fl-t { grid-column: 2 / -1; grid-row: 1; align-self: center; min-height: 30px; }
+  .flows.fl-v .fl-steps li.fl-s.fl-dr > .fl-mv { grid-column: 3; grid-row: 2; }
+  .flows.fl-v .fl-steps li.fl-s.fl-dr > .fl-grip { grid-column: 4; grid-row: 2; }
+  .flows.fl-v .fl-steps li.fl-s.fl-dr > .fl-x { grid-column: 5; grid-row: 2; }
+}

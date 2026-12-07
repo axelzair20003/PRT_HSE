@@ -11,8 +11,9 @@ async function cfg() {
   return CFG!;
 }
 
-// cat = catégorie que chacun peut couper dans Réglages → Notifications (inc, perm, act, met, late, eq, doc, ev, cert)
-type Msg = { to: string[]; title: string; body: string; url: string; cat: string; i18n?: Record<string, { title: string; body: string }> };
+// cat = catégorie que chacun peut couper dans Réglages → Notifications (inc, perm, act, met, late, eq, doc, ev, cert, zone)
+// own = texte déjà neutre et traduit (pas remplacé par le texte générique de la catégorie)
+type Msg = { to: string[]; title: string; body: string; url: string; cat: string; own?: boolean; i18n?: Record<string, { title: string; body: string }> };
 
 async function admins(project: string): Promise<string[]> {
   const { data } = await sb.from('profiles').select('id, role, active, projects').eq('active', true).eq('role', 'admin');
@@ -22,6 +23,42 @@ async function admins(project: string): Promise<string[]> {
 async function storekeepers(project: string): Promise<string[]> {
   const { data } = await sb.from('profiles').select('id, perms, active, projects').eq('active', true);
   return (data || []).filter((p: any) => p.perms?.store === true && (!p.projects || p.projects.includes(project))).map((p: any) => p.id);
+}
+
+
+// v5.27 : comptes du chantier rattachés à une entreprise du projet (le nom d'entreprise du profil, comparé sans accents ni majuscules)
+const norm = (t: unknown) => String(t ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+async function companyAccounts(project: string): Promise<{ id: string; comp: string }[]> {
+  const { data: pr } = await sb.from('docs').select('data').eq('id', project).eq('kind', 'project').maybeSingle();
+  const ids: string[] = Array.isArray(pr?.data?.companyIds) ? pr!.data.companyIds : [];
+  if (!ids.length) return [];
+  const { data: subs } = await sb.from('docs').select('id, data').eq('kind', 'sub').eq('deleted', false).in('id', ids);
+  const byName: Record<string, string> = {};
+  for (const s of subs || []) if (!s.data?.archived && s.data?.name) byName[norm(s.data.name)] = s.id;
+  const { data: ppl } = await sb.from('profiles').select('id, company, active, projects').eq('active', true).not('company', 'is', null);
+  return (ppl || []).filter((p: any) => (!p.projects || p.projects.includes(project)) && byName[norm(p.company)]).map((p: any) => ({ id: p.id, comp: byName[norm(p.company)] }));
+}
+// textes neutres (écran verrouillé) : ni lieu, ni nom, ni entreprise
+const ZONE_TXT: Record<string, { tNew: string; tChg: string; deny: string; allow: string }> = {
+  fr: { tNew: 'Nouvelle zone d’exclusion', tChg: 'Zone d’exclusion modifiée', deny: 'Elle concerne votre entreprise : accès interdit. Touchez pour la voir sur le plan.', allow: 'Votre entreprise est autorisée à y entrer, avec l’accord du responsable. Touchez pour la voir.' },
+  en: { tNew: 'New exclusion zone', tChg: 'Exclusion zone changed', deny: 'It concerns your company: no entry. Tap to see it on the plan.', allow: 'Your company may enter, with the approval of the person in charge. Tap to see it.' },
+  nl: { tNew: 'Nieuwe uitsluitingszone', tChg: 'Uitsluitingszone gewijzigd', deny: 'Ze betreft uw bedrijf: geen toegang. Tik om ze op het plan te zien.', allow: 'Uw bedrijf mag ze betreden, met toestemming van de verantwoordelijke. Tik om ze te zien.' },
+  pt: { tNew: 'Nova zona de exclusão', tChg: 'Zona de exclusão alterada', deny: 'Diz respeito à sua empresa: acesso proibido. Toque para a ver na planta.', allow: 'A sua empresa pode entrar, com o acordo do responsável. Toque para ver.' },
+  pl: { tNew: 'Nowa strefa wykluczenia', tChg: 'Zmieniona strefa wykluczenia', deny: 'Dotyczy Twojej firmy: zakaz wstępu. Dotknij, aby zobaczyć ją na planie.', allow: 'Twoja firma może wejść za zgodą osoby odpowiedzialnej. Dotknij, aby zobaczyć.' },
+  ro: { tNew: 'Zonă de excludere nouă', tChg: 'Zonă de excludere modificată', deny: 'Privește firma dumneavoastră: acces interzis. Atingeți pentru a o vedea pe plan.', allow: 'Firma dumneavoastră poate intra, cu acordul responsabilului. Atingeți pentru a vedea.' },
+  tr: { tNew: 'Yeni yasak bölge', tChg: 'Yasak bölge değişti', deny: 'Şirketinizi ilgilendiriyor: giriş yasak. Planda görmek için dokunun.', allow: 'Şirketiniz sorumlunun onayıyla girebilir. Görmek için dokunun.' },
+};
+/** v5.27 (FS-PLAN-47) : zone d'exclusion créée ou changée → chaque compte d'une entreprise du projet, avec son statut (interdite / autorisée) */
+async function zoneMsgs(e: any): Promise<Msg[]> {
+  const n = e.new || {};
+  const now = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Brussels' }).replace(' ', 'T').slice(0, 16);
+  if (n.permanent !== true && (n.to || '') < now) return []; // zone déjà terminée : rien à dire
+  const acc = await companyAccounts(e.project); if (!acc.length) return [];
+  const allowed = new Set(Object.entries(n.companies || {}).filter(([, v]) => v === 'allow').map(([k]) => k));
+  const url = `#/map?view=today${n.planId ? `&plan=${encodeURIComponent(n.planId)}` : ''}&exz=${encodeURIComponent(e.id)}`;
+  const mk = (to: string[], ok: boolean): Msg => { const L = (l: string) => ({ title: e.op === 'INSERT' ? ZONE_TXT[l].tNew : ZONE_TXT[l].tChg, body: ok ? ZONE_TXT[l].allow : ZONE_TXT[l].deny });
+    return { to, ...L('fr'), url, cat: 'zone', own: true, i18n: Object.fromEntries(Object.keys(ZONE_TXT).filter(l => l !== 'fr').map(l => [l, L(l)])) }; };
+  return [mk(acc.filter(a => !allowed.has(a.comp)).map(a => a.id), false), mk(acc.filter(a => allowed.has(a.comp)).map(a => a.id), true)];
 }
 
 async function rules(e: any): Promise<Msg[]> {
@@ -59,6 +96,7 @@ async function rules(e: any): Promise<Msg[]> {
     const before = new Set(o.participants || []), added = (n.participants || []).filter((u: string) => !before.has(u));
     if (added.length && (n.date || '') >= new Date().toISOString().slice(0, 10)) out.push({ to: added, title: 'Invitation', body: '', url: `#/event/${e.id}`, cat: 'ev' });
   }
+  if (e.kind === 'exzone') out.push(...await zoneMsgs(e));
   if (e.kind === 'eqreq') { // v4.62 : demande de matériel → magasiniers ; décision → conducteur
     if (n.status === 'pending' && (e.op === 'INSERT' || o.status !== 'pending')) out.push({ to: await storekeepers(e.project), title: 'Demande de matériel', body: t, url: `#/eqreq/${e.id}`, cat: 'eq' });
     if (['approved', 'refused'].includes(n.status) && n.status !== o.status) out.push({ to: [e.owner], title: n.status === 'approved' ? 'Matériel attribué' : 'Demande de matériel refusée', body: t, url: `#/eqreq/${e.id}`, cat: 'eq' });
@@ -75,7 +113,7 @@ async function rules(e: any): Promise<Msg[]> {
   };
   const loc = (l: string, cat: string) => ({ title: NEUTRE[l]._t, body: NEUTRE[l][cat] || NEUTRE[l]._d });
   // on ne se notifie jamais soi-même
-  return out.map(m => ({ ...m, ...loc('fr', m.cat), i18n: Object.fromEntries(['en', 'nl', 'pt', 'pl', 'ro', 'tr'].map(l => [l, loc(l, m.cat)])), to: [...new Set(m.to.filter((u: string) => u && u !== e.by))] })).filter(m => m.to.length);
+  return out.map(m => ({ ...m, ...(m.own ? {} : { ...loc('fr', m.cat), i18n: Object.fromEntries(['en', 'nl', 'pt', 'pl', 'ro', 'tr'].map(l => [l, loc(l, m.cat)])) }), to: [...new Set(m.to.filter((u: string) => u && u !== e.by))] })).filter(m => m.to.length);
 }
 
 /** rappel du matin : à chaque personne, le nombre de ses actions en retard */
