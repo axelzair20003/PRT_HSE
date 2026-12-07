@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.32';
+export const APP_VERSION = '5.33';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1051,6 +1051,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.33', 'Décembre 2026', ['Circuits de signature contrôlés par le serveur à chaque étape : on ne confie une étape qu’à une personne qui a la fonction demandée, on ne signe ni sa propre demande ni deux fois le même document, et « qui peut demander » est vérifié à la création.', 'Remise d’un projet au choix : tout configuré pour la personne, rien de verrouillé, ou à la carte étape par étape. Les créateurs peuvent modifier les verrous ensuite ; le serveur les fait respecter.', 'Points de rassemblement : une liste de points, chacun placé sur le plan, tous affichés dans la carte Urgence.', 'Équipe du projet lisible à toute taille : postes clés à désigner, une ligne chiffrée par famille, liste au toucher avec filtre par entreprise et recherche, vue tableau et export Excel sur PC.']],
   ['5.32', 'Décembre 2026', ['Les comptes, invitations et droits se règlent directement dans l’étape « Personnes et accès ». ', 'Configuration du projet en 6 étapes, dans l’ordre où l’on règle un chantier : le projet, entreprises et organigramme, personnes et accès, modules, documents et circuits, plan et zones, plus un bloc Contrôle (propriétaire, verrous, historique, archivage). Chaque réglage n’est plus qu’à un seul endroit, chaque étape a son voyant, et une étape verrouillée par le créateur s’ouvre en lecture seule.']],
   ['5.31', 'Décembre 2026', ['Types de documents et circuits modulables : en plus des permis, RAMS et plans de levage, chaque projet crée ses propres types de documents (nom, couleur, icône, qui peut les demander). Chaque type a de 0 à 6 signatures dans l’ordre voulu, fixes ou relatives au demandeur (« du niveau au-dessus », « de l’entreprise qui demande »), avec un aperçu des vrais noms. 0 signature = valable dès le dépôt. Contrôlé par le serveur.', 'Le propriétaire d’un projet peut nommer d’autres admins sur son projet ; l’admin d’une entreprise règle les fonctions de son entreprise (ajouter, masquer, renommer) ; un lien de création peut démarrer un projet vierge.']],
   ['5.30', 'Décembre 2026', ['Propriétaire de projet : Atlas se donne à n’importe quel maillon. Un créateur envoie un lien à usage unique (ou un QR code) : la personne crée son projet, choisit sa place (client, entrepreneur général, sous-traitant) et en devient propriétaire. Elle règle tout son projet, organigramme et fonctions compris, et invite son équipe ; elle ne voit aucun autre projet. Le créateur choisit les réglages de départ et ce qui reste verrouillé.', 'Mode réunion : un créateur prépare le projet avec la personne puis le lui remet en un geste. Chaque passage d’un créateur dans un projet est noté et visible du propriétaire. Une carte « Mise en route » guide le propriétaire jusqu’à un projet complet.']],
@@ -1125,17 +1126,58 @@ function feedbackSheet(done) {
     };
   });
 }
+/** v5.33 : points de rassemblement — liste { id, name, planId, pin } ; l'ancien champ texte « assembly » reste lu */
+function musterOf(p) {
+  if (Array.isArray(p?.muster)) return p.muster.filter(m => m && typeof m === 'object');
+  return p?.assembly ? [{ id: 'm0', name: String(p.assembly) }] : [];
+}
+function setMuster(p, list) {
+  p.muster = list.slice(0, 8).map(m => ({ id: m.id, name: (m.name || '').slice(0, 60), ...(m.planId && m.pin ? { planId: m.planId, pin: { x: +m.pin.x, y: +m.pin.y } } : {}) }));
+  p.assembly = p.muster.map(m => m.name).filter(Boolean).join(' · ').slice(0, 80); // anciennes versions de l'app
+  if (PROJECT?.id === p.id) { PROJECT.muster = p.muster; PROJECT.assembly = p.assembly; }
+}
+function musterEditHTML(p, plans) {
+  const list = musterOf(p), pl = id => plans.find(x => x.id === id);
+  return `${list.map((m, i) => `<div class="mu-row"><span class="mu-n" aria-hidden="true">${i + 1}</span><input class="in" data-mu="${i}" value="${esc(m.name || '')}" placeholder="ex. Parking visiteurs, entrée nord" maxlength="60" autocomplete="off" aria-label="Nom du point ${i + 1}">
+    <button type="button" class="btn small-btn${m.pin ? ' mu-on' : ''}" data-mupin="${i}">${ic('pin', 16)} ${m.pin && pl(m.planId) ? 'Sur le plan' : 'Placer'}</button><button type="button" class="icon-btn" data-mudel="${i}" aria-label="Retirer ce point">${ic('trash', 16)}</button></div>`).join('')}
+    <button type="button" class="btn small-btn" id="mu-add">${ic('plus', 16)} Ajouter un point de rassemblement</button>`;
+}
+/** placer un point sur un plan du projet */
+async function musterPlace(m, plans, onDone) {
+  const list = plans.filter(x => !x.deleted && x.blobId);
+  if (!list.length) { toast('Ajoutez d’abord un plan du chantier (étape Plan et zones)', 4000); return; }
+  let planId = list.some(x => x.id === m?.planId) ? m.planId : list[0].id, pin = m?.planId === planId ? m.pin || null : null, pv = null;
+  openSheet(`<h3>Placer « ${esc(m?.name || 'Point de rassemblement')} »</h3><p class="muted small" style="margin-top:0">Touchez l’endroit exact sur le plan.</p>
+    ${list.length > 1 ? `<select class="in" id="mu-pl" aria-label="Plan">${list.map(x => `<option value="${esc(x.id)}" ${x.id === planId ? 'selected' : ''}>${esc(x.name || 'Plan')}</option>`).join('')}</select>` : ''}
+    <div class="plan-box mu-pv" id="mu-pv" style="margin-top:10px"></div>
+    <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="mu-ok" ${pin ? '' : 'disabled'}>Enregistrer l’emplacement</button><button class="btn block" data-close>Annuler</button></div>`, async (el, close) => {
+    const pins = () => pin ? [{ id: 'mu', ...pin, color: '#067647', label: 'R' }] : [];
+    const mount = async () => { pv?.destroy?.(); const pl = list.find(x => x.id === planId); pv = createPlanViewer(el.querySelector('#mu-pv'), { imageURL: await db.blobURL(pl.blobId), pins: pins(), focus: pin || undefined, onTap: (x, y) => { pin = { x, y }; pv.setPins(pins()); el.querySelector('#mu-ok').disabled = false; } }); };
+    await mount();
+    el.querySelector('#mu-pl')?.addEventListener('change', e => { planId = e.target.value; pin = null; el.querySelector('#mu-ok').disabled = true; mount(); });
+    el.querySelector('#mu-ok').onclick = () => { pv?.destroy?.(); close(); onDone({ planId, pin }); toast('Emplacement enregistré'); };
+  });
+}
+/** voir les points de rassemblement d'un plan (carte Urgence) */
+async function musterView(i) {
+  const all = musterOf(PROJECT), m = all[i]; if (!m?.planId) return;
+  const pl = await db.get('plans', m.planId); if (!pl?.blobId) { toast('Plan introuvable'); return; }
+  const on = all.filter(x => x.planId === m.planId && x.pin);
+  openSheet(`<h3>${esc(m.name)}</h3><p class="muted small" style="margin-top:0">${on.length > 1 ? `${on.length} points de rassemblement sur ce plan` : 'Point de rassemblement'} · ${esc(pl.name || 'Plan')}</p><div class="plan-box mu-pv" id="mu-pv"></div><button class="btn block" data-close style="margin-top:12px">Fermer</button>`, async el => {
+    createPlanViewer(el.querySelector('#mu-pv'), { imageURL: await db.blobURL(pl.blobId), focus: m.pin, pins: on.map(x => ({ id: x.id, ...x.pin, color: '#067647', label: String(all.indexOf(x) + 1) })) });
+  });
+}
 /** v4.95 : onglet Aide — urgence du chantier, guides, contact HSE, idées et problèmes, nouveautés */
 async function vHelp() {
   view.className = 'v-help';
   setTop({ title: 'Aide', sub: PROJECT?.name || '', back: '#/' });
   const em = (PROJECT?.emergency || []).filter(x => x && x.n), mine = (await db.all('feedback')).filter(f => !f.deleted && (!cloud.enabled || f.owner === cloud.uid())).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
-  const to = await helpTo(), guides = helpGuides();
+  const to = await helpTo(), guides = helpGuides(), mus = musterOf(PROJECT).map((m, i) => ({ ...m, i })).filter(m => m.name);
   view.innerHTML = `
     <section class="card sos"><div class="sos-h">${ic('siren', 22)}<b>En cas d’urgence</b></div>
       <div class="sos-n"><a class="sos-call main" href="tel:112"><b>112</b><span>Secours</span></a>${PROJECT?.onCallPhone ? `<a class="sos-call oncall" href="tel:${esc(String(PROJECT.onCallPhone).replace(/[^+\d]/g, ''))}"><b>${esc(PROJECT.onCallPhone)}</b><span>Astreinte${PROJECT.onCallName ? ' · ' + esc(PROJECT.onCallName) : ''}</span></a>` : ''}${em.map(x => `<a class="sos-call" href="tel:${esc(String(x.n).replace(/[^+\d]/g, ''))}"><b>${esc(x.n)}</b><span>${esc(x.l || 'Chantier')}</span></a>`).join('')}</div>
-      ${PROJECT?.assembly ? `<p class="sos-p">${ic('pin', 16)} Point de rassemblement : <b>${esc(PROJECT.assembly)}</b></p>` : ''}
-      ${!em.length && !PROJECT?.assembly && cloud.isAdmin() ? `<p class="sos-p muted">Ajoutez les numéros du chantier et le point de rassemblement dans <a href="#/project/${esc(PROJECT?.id || '')}">la configuration du projet</a>.</p>` : ''}</section>
+      ${mus.length ? `<div class="sos-mu"><p class="sos-p">${ic('pin', 16)} ${mus.length > 1 ? 'Points de rassemblement' : 'Point de rassemblement'}</p><ol class="mu-ul">${mus.map((m, i) => `<li><span class="mu-n">${i + 1}</span><b>${esc(m.name)}</b>${m.planId && m.pin ? `<button type="button" class="link-btn" data-muview="${i}">Voir sur le plan</button>` : ''}</li>`).join('')}</ol></div>` : ''}
+      ${!em.length && !mus.length && cloud.isAdmin() ? `<p class="sos-p muted">Ajoutez les numéros du chantier et le point de rassemblement dans <a href="#/project/${esc(PROJECT?.id || '')}">la configuration du projet</a>.</p>` : ''}</section>
     <div class="section-head"><span>Comment faire</span></div>
     <div class="card guides">${guides.map(([, icon, t, steps]) => `<details><summary><span class="set-ic">${ic(icon, 18)}</span><b>${esc(t)}</b>${ic('chevron', 18)}</summary><ol>${steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>`).join('')}</div>
     <div class="section-head"><span>Une question sur le chantier</span></div>
@@ -1147,6 +1189,7 @@ async function vHelp() {
     <div class="card news">${CHANGELOG.slice(0, 3).map(([v, d, lines]) => `<div class="nw"><b>Version ${v}</b><small>${d}</small><ul>${lines.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div>`;
   $('#h-mail').onclick = () => helpMail('help');
   $('#h-fb').onclick = () => feedbackSheet(() => render());
+  view.querySelectorAll('[data-muview]').forEach(b => b.onclick = () => musterView(+b.dataset.muview));
 }
 /** v4.95 : boîte des retours (créateurs) — chaque idée ou problème reçoit un statut et une réponse que l'auteur voit dans son Aide */
 async function vFeedback(q) {
@@ -3668,11 +3711,14 @@ function bindFields(root, obj, onChange) {
 }
 const shortRef = (prefix) => { const d = new Date(); return `${prefix}-${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${Array.from(crypto.getRandomValues(new Uint8Array(3)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('')}`; };
 /** Personnes d'une fonction donnée (étape d'approbation), sinon tout le monde au-dessus du demandeur */
-async function stepPicker(step, requester, onPick, steps = flowOf('permit'), what = 'ce permis') {
+async function stepPicker(step, requester, onPick, steps = flowOf('permit'), what = 'ce permis', signed = []) {
   const S = steps[step];
   if (S.rel) await loadSubNames();
   const rk = S.rel ? compKeyOfUid(requester) : null;
-  const match = S.lift ? (p => (PROJECT?.liftDirectors || []).includes(p.id)) : (p => jobsOf(p).some(j => (S.jobs || [S.job]).includes(j)) && relOk(S, rk, p.id));
+  // v5.33 : comme le serveur, jamais le demandeur, ni soi-même, ni quelqu'un qui a déjà signé ce document
+  const out = new Set([requester, cloud.uid(), ...signed].filter(Boolean)), free = p => !out.has(p.id);
+  const match0 = S.lift ? (p => (PROJECT?.liftDirectors || []).includes(p.id)) : (p => jobsOf(p).some(j => (S.jobs || [S.job]).includes(j)) && relOk(S, rk, p.id));
+  const match = p => free(p) && match0(p);
   const has = Object.entries(DIR).some(([id, p]) => match({ id, ...p }));
   const strict = !!(S.lift || S.jobs || S.rel) || step === steps.length - 1; // client, lift director ou dernière étape : jamais « quelqu'un au-dessus », seulement un admin en attendant
   const none = S.lift ? `Aucun lift director n’est défini pour ce projet (paramètres du projet) : en attendant, choisissez un administrateur.`
@@ -3680,7 +3726,7 @@ async function stepPicker(step, requester, onPick, steps = flowOf('permit'), wha
     : strict ? `Personne n’a encore la fonction « ${S.l} » : c’est la dernière signature, choisissez un administrateur en attendant.`
     : `Personne n’a encore la fonction « ${S.l} » dans l’équipe : choisissez une personne au-dessus du demandeur.`;
   personSheet({ title: steps.length > 1 ? `Étape ${step + 1} · ${S.l}` : `Approbation · ${S.l}`, hint: has ? `Choisissez le ${S.l.toLowerCase() === 'client' ? 'représentant du client' : S.l} qui approuvera ${what}.` : none,
-    only: has ? match : strict ? (p => p.role === 'admin') : (p => isAbove(p.id, requester)), onPick });
+    only: has ? match : strict ? (p => free(p) && p.role === 'admin') : (p => free(p) && isAbove(p.id, requester)), onPick });
 }
 /** v4.86 : depuis un plan de levage validé — permis de levage déjà relié au plan de levage (la RAMS reste à choisir) */
 async function newLiftPermit(l) {
@@ -3867,7 +3913,7 @@ async function permitGo(p, op) {
       await db.put('permits', p); render();
     };
     if (p.step >= flowOf(pfk(p)).length - 1) return done(null);
-    return stepPicker(p.step + 1, p.owner, id => id && done(id), flowOf(pfk(p)), T.custom ? 'ce document' : 'ce permis');
+    return stepPicker(p.step + 1, p.owner, id => id && done(id), flowOf(pfk(p)), T.custom ? 'ce document' : 'ce permis', (p.approvals || []).map(a => a.by));
   }
   if (op === 'refuse') {
     openSheet(`<h3>Refuser le permis</h3><p class="muted">Le demandeur verra votre raison. Le permis refusé est terminé : il pourra refaire une demande.</p>
@@ -4082,7 +4128,7 @@ async function ramsGo(r, op) {
       await db.put('rams', r); render();
     };
     if ((r.step || 0) >= flowOf('rams').length - 1) return done(null);
-    return stepPicker((r.step || 0) + 1, r.owner, id => id && done(id), flowOf('rams'), 'cette RAMS');
+    return stepPicker((r.step || 0) + 1, r.owner, id => id && done(id), flowOf('rams'), 'cette RAMS', (r.approvals || []).map(a => a.by));
   }
   if (op === 'refuse') {
     openSheet(`<h3>Refuser la RAMS</h3><p class="muted">L’auteur verra votre raison. La RAMS refusée est terminée : il pourra refaire une demande.</p><textarea class="in" id="rr-note" rows="3"></textarea>
@@ -7937,37 +7983,121 @@ async function vOrg(projId) {
   draw();
 }
 let SUBNAME = {};
-function projTeamCard(p) {
-  const ppl = projPeople(p), lvq = levelsOf(p), roles = rolesOf(p);
-  const need = id => ['permit', 'rams', 'lift'].some(kind => flowIds(kind, p).some(f => f === id || (f === '@client' && CLIENT_JOBS.includes(id))));
-  const custom = roles.filter(r => !Object.values(cloud.JOB_FAM).flat().includes(r.id)).map(r => r.id);
-  const T = teamFamOf(p), FIELDJ = cloud.JOB_FAM.field;
-  const famRows = fam => roles.map(r => r.id).filter(id => id !== 'firstaid' && famOf(p, id) === fam && !(fam === 'field' && FIELDJ.includes(id)))
-    .sort((a, b) => (lvq[b] || 1) - (lvq[a] || 1)).map(id => [id, jobName(id, p), need(id)]).filter(([id, , nd]) => nd || ppl.some(x => x.job === id));
-  const cell = ([j, l, nd]) => { const who = ppl.filter(x => x.job === j); return `<div class="tf ${who.length ? '' : nd ? 'todo' : 'none'}"><span>${esc(l)}</span><b>${who.length ? esc(who.slice(0, 3).map(x => x.name).join(', ')) + (who.length > 3 ? ` <small class="muted">+${who.length - 3}</small>` : '') : nd ? 'À désigner' : '—'}</b></div>`; };
-  const field = projFieldPeople(p), byJob = {};
-  for (const x of field) (byJob[x.job] ||= []).push(x);
-  const order = ['foreman', 'worker', 'crane', 'operator', 'rigger', 'store', 'firstaid', 'sub'];
-  const chips = order.filter(k => byJob[k]?.length && (!FIELDJ.includes(k) || famOf(p, k) === 'field')).map(k => `<button type="button" class="tm-chip" data-fj="${k}"><b>${byJob[k].length}</b> ${byJob[k].length > 1 ? FIELD_PL[k][1] : FIELD_PL[k][0]}</button>`).join('');
-  const nComp = new Set(field.map(x => x.company).filter(Boolean)).size, noInd = field.filter(x => x.noInd).length;
-  const fam = k => { const rows = famRows(k); return rows.length ? `<div class="tm-fam"><h4>${esc(T.names[k] || k)}</h4><div class="team-fn">${rows.map(cell).join('')}</div></div>` : ''; };
-  return `<div class="section-head" id="sec-team"><span>Équipe du projet</span><span class="muted small">${ppl.length} compte${ppl.length > 1 ? 's' : ''}${field.length ? ` · ${field.length} sur le terrain` : ''}</span></div>
-    <div class="card tm-card">${T.order.slice(0, T.order.indexOf('field')).map(fam).join('')}
-      <div class="tm-fam"><h4>${esc(T.names.field || FAM_L.field)}</h4>${(() => { const r = famRows('field'); return r.length ? `<div class="team-fn">${r.map(cell).join('')}</div>` : ''; })()}${chips ? `<div class="tm-chips">${chips}</div><p class="muted small tm-note">${nComp ? `${nComp} entreprise${nComp > 1 ? 's' : ''} · ` : ''}touchez un chiffre pour voir les noms. Les personnes sans compte viennent du personnel déclaré par entreprise.</p>${noInd ? `<p class="tm-warn">${ic('alert', 16)} ${noInd} personne${noInd > 1 ? 's' : ''} sans accueil sécurité noté</p>` : ''}`
-        : `<p class="muted small tm-note">Personne pour l’instant. Ajoutez le personnel de chaque entreprise dans <a href="#/subs">Sous-traitants</a> : chefs d’équipe, ouvriers, grutiers… même sans compte.</p>`}</div>
-      ${T.order.slice(T.order.indexOf('field') + 1).map(fam).join('')}</div>
-    <a class="btn block" href="#/team">${ic('users', 18)} Inviter et gérer les personnes</a>`;
+/** v5.33 : carte Équipe à toute taille (5 ou 500 personnes) — postes clés à pourvoir, une ligne chiffrée par famille, liste au toucher, tableau sur PC */
+let TEAM_P = null;
+const knownJob = (j, p) => !!j && (rolesOf(p).some(r => r.id === j) || !!FIELD_PL[j]);
+/** tout le monde du projet : comptes + personnel des entreprises sans compte */
+function projTeamAll(p) {
+  const out = projPeople(p).map(x => ({ id: x.id, name: x.name || x.email || '', job: x.job || '', company: x.company || '', account: true }));
+  for (const w of projFieldPeople(p)) if (!w.account) out.push({ name: w.name || '', job: w.job || '', jobTxt: w.jobTxt || '', company: w.company || '', account: false });
+  return out;
 }
-document.addEventListener('click', e => {
-  const b = e.target.closest('[data-fj]'); if (!b || !PROJECT) return;
-  const k = b.dataset.fj; db.get('projects', location.hash.split('/')[2] || PROJECT.id).then(p => {
-    const list = projFieldPeople(p || PROJECT).filter(x => x.job === k).sort((a, c) => natural(a.company + a.name, c.company + c.name)), by = {};
-    for (const x of list) (by[x.company || 'Sans entreprise'] ||= []).push(x);
-    openSheet(`<h3>${list.length} ${list.length > 1 ? FIELD_PL[k][1] : FIELD_PL[k][0]}</h3>${Object.entries(by).map(([c, l]) => `<div class="section-head"><span>${esc(c)}</span><span class="muted small">${l.length}</span></div>
-      <div class="card tm-list">${l.map(x => `<div class="tm-row"><span class="p-av">${initialsOf(x.name)}</span><span class="grow"><b>${esc(x.name || '—')}</b>${x.jobTxt || x.noInd ? `<small class="muted">${esc([x.jobTxt, x.noInd ? 'accueil sécurité non noté' : ''].filter(Boolean).join(' · '))}</small>` : ''}</span>${x.account ? '<span class="sm-tag">Compte</span>' : ''}</div>`).join('')}</div>`).join('')}
-      <button class="btn block" data-close style="margin-top:12px">Fermer</button>`);
-  });
+/** fonctions dont un circuit a besoin pour signer */
+function teamKeyPosts(p, ppl) {
+  const kinds = ['permit', 'rams', 'lift', ...docTypesOf(p).map(t => t.id)], seen = new Set(), out = [];
+  for (const k of kinds) for (const f of flowIds(k, p)) {
+    const id = f === '@client' || f === '@lift' ? f : f.replace(/^@(up|same):/, '');
+    if (!id || seen.has(id)) continue; seen.add(id);
+    const who = id === '@client' ? ppl.filter(x => jobsOf(x, p).some(j => CLIENT_JOBS.includes(j)))
+      : id === '@lift' ? ppl.filter(x => (p.liftDirectors || []).includes(x.id)) : ppl.filter(x => jobsOf(x, p).includes(id));
+    out.push({ id, l: id === '@client' ? 'Client (CM ou HSE)' : id === '@lift' ? 'Lift director' : jobName(id, p), who });
+  }
+  return out;
+}
+const canAccess = p => !cloud.enabled || cloud.isOwner() || (cloud.isAdmin() && cloud.canProject(p?.id) && !partLocked(p, 'acces'));
+function projTeamCard(p) {
+  TEAM_P = p;
+  const ppl = projPeople(p), T = teamFamOf(p), all = projTeamAll(p), posts = teamKeyPosts(p, ppl), edit = canAccess(p);
+  const famKey = x => knownJob(x.job, p) ? famOf(p, x.job) : '_none';
+  const by = {}; for (const x of all) (by[famKey(x)] ||= []).push(x);
+  const fams = [...T.order.filter(f => by[f]?.length), ...Object.keys(by).filter(f => f !== '_none' && !T.order.includes(f)), ...(by._none ? ['_none'] : [])];
+  const famName = f => f === '_none' ? 'Sans fonction' : T.names[f] || FAM_L[f] || 'Autres';
+  const empty = posts.filter(x => !x.who.length).length;
+  const noHse = (p.companyIds || []).filter(sid => !ppl.some(x => compKeyOfUid(x.id, p) === sid && jobsOf(x, p).includes('hse')));
+  const noFn = (by._none || []).length;
+  const warn = [empty && `${empty} poste${empty > 1 ? 's' : ''} à désigner`, noHse.length && `${noHse.length} entreprise${noHse.length > 1 ? 's' : ''} sans HSE`, noFn && `${noFn} personne${noFn > 1 ? 's' : ''} sans fonction`].filter(Boolean);
+  const names = w => esc(w.slice(0, 2).map(x => x.name || x.email).join(', ')) + (w.length > 2 ? ` <small class="muted">+${w.length - 2}</small>` : '');
+  const post = x => x.who.length ? `<div class="tf"><span>${esc(x.l)}</span><b>${names(x.who)}</b></div>`
+    : edit ? `<button type="button" class="tf todo tm-post" data-tmpost="${esc(x.id)}"><span>${esc(x.l)}</span><b>${ic('alert', 14)} À désigner</b></button>` : `<div class="tf todo"><span>${esc(x.l)}</span><b>${ic('alert', 14)} À désigner</b></div>`;
+  const line = f => { const l = by[f], nc = new Set(l.map(x => x.company).filter(Boolean)).size, na = l.filter(x => x.account).length;
+    return `<details class="tm-fl" data-fam="${esc(f)}"><summary><span class="grow"><b>${esc(famName(f))}</b><small>${l.length} personne${l.length > 1 ? 's' : ''}${nc ? ` · ${nc} entreprise${nc > 1 ? 's' : ''}` : ''} · ${na} avec compte</small></span>${ic('chevron', 18)}</summary><div class="tm-fd"></div></details>`; };
+  return `<div class="section-head" id="sec-team"><span>Équipe du projet</span><span class="muted small">${all.length} personne${all.length > 1 ? 's' : ''} · ${ppl.length} avec compte</span></div>
+    <div class="card tm-card">
+      ${warn.length ? `<div class="tm-warn" role="status">${warn.map(w => `<span>${ic('alert', 14)} ${w}</span>`).join('')}</div>` : ''}
+      ${posts.length ? `<div class="tm-fam"><h4>Postes clés des circuits</h4><div class="team-fn">${posts.map(post).join('')}</div></div>` : ''}
+      ${fams.length ? `<div class="tm-fls">${fams.map(line).join('')}</div>` : `<p class="muted small tm-note">Personne pour l’instant. Invitez les comptes, et ajoutez le personnel de chaque entreprise dans <a href="#/subs">Sous-traitants</a>, même sans compte.</p>`}
+    </div>
+    <div class="tm-acts">${all.length ? `<button type="button" class="btn tm-tablebtn" data-tmtable>${ic('list', 18)} Vue tableau</button>` : ''}<a class="btn" href="#/team">${ic('users', 18)} Inviter et gérer les personnes</a></div>`;
+}
+/** détail d'une famille : répartition par fonction, filtre entreprise, recherche */
+function teamFamDetail(d) {
+  const p = TEAM_P; if (!p) return;
+  const f = d.dataset.fam, list = projTeamAll(p).filter(x => (knownJob(x.job, p) ? famOf(p, x.job) : '_none') === f);
+  const jobs = {}; for (const x of list) jobs[x.job || ''] = (jobs[x.job || ''] || 0) + 1;
+  const comps = [...new Set(list.map(x => x.company).filter(Boolean))].sort(natural);
+  const jl = j => { const n = jobs[j]; return FIELD_PL[j] ? FIELD_PL[j][n > 1 ? 1 : 0].replace(/^./, c => c.toUpperCase()) : j ? jobName(j, p) : 'Sans fonction'; };
+  d.querySelector('.tm-fd').innerHTML = `<div class="tm-split" role="group" aria-label="Par fonction">${Object.keys(jobs).sort((a, b) => jobs[b] - jobs[a]).map(j => `<button type="button" class="tm-chip" data-tmj="${esc(j)}" aria-pressed="false">${esc(jl(j))} <b>${jobs[j]}</b></button>`).join('')}</div>
+    ${list.length > 8 ? `<div class="tm-filt"><input class="in" type="search" data-tmq placeholder="Rechercher un nom" aria-label="Rechercher un nom" autocomplete="off">${comps.length > 1 ? `<select class="in" data-tmc aria-label="Entreprise"><option value="">Toutes les entreprises</option>${comps.map(c => `<option>${esc(c)}</option>`).join('')}</select>` : ''}</div>` : ''}
+    <div class="tm-list" data-tml></div>`;
+  teamFamList(d);
+}
+function teamFamList(d) {
+  const p = TEAM_P, f = d.dataset.fam, q = normTxt(d.querySelector('[data-tmq]')?.value || ''), c = d.querySelector('[data-tmc]')?.value || '', j = d.dataset.tmj ?? null;
+  const list = projTeamAll(p).filter(x => (knownJob(x.job, p) ? famOf(p, x.job) : '_none') === f && (j === null || (x.job || '') === j) && (!c || x.company === c) && (!q || normTxt(x.name).includes(q)))
+    .sort((a, b) => natural(a.name, b.name)), MAX = 60;
+  d.querySelector('[data-tml]').innerHTML = list.length ? list.slice(0, MAX).map(x => `<div class="tm-row"><span class="p-av">${initialsOf(x.name)}</span><span class="grow"><b>${esc(x.name || '—')}</b><small class="muted">${esc([knownJob(x.job, p) ? (FIELD_PL[x.job]?.[0] || jobName(x.job, p)) : x.jobTxt || 'Sans fonction', x.company].filter(Boolean).join(' · '))}</small></span>${x.account ? '<span class="sm-tag">Compte</span>' : ''}</div>`).join('')
+    + (list.length > MAX ? `<p class="muted small tm-more">${list.length - MAX} de plus : précisez la recherche ou l’entreprise.</p>` : '') : '<p class="muted small tm-more">Personne pour ce filtre.</p>';
+}
+document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('.tm-fl') && d.open && !d.querySelector('[data-tml]')) teamFamDetail(d); }, true);
+document.addEventListener('input', e => { const d = e.target.closest?.('.tm-fl'); if (d && e.target.matches('[data-tmq], [data-tmc]')) teamFamList(d); });
+document.addEventListener('click', async e => {
+  const ch = e.target.closest('[data-tmj]');
+  if (ch) { const d = ch.closest('.tm-fl'), on = ch.getAttribute('aria-pressed') !== 'true'; d.querySelectorAll('[data-tmj]').forEach(x => x.setAttribute('aria-pressed', String(x === ch && on))); if (on) d.dataset.tmj = ch.dataset.tmj; else delete d.dataset.tmj; teamFamList(d); return; }
+  const po = e.target.closest('[data-tmpost]'), p = TEAM_P;
+  if (po && p) {
+    const id = po.dataset.tmpost;
+    if (id === '@lift') { document.getElementById('sec-lift')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    const role = id === '@client' ? 'client_cm' : id, inP = new Set(projPeople(p).map(x => x.id));
+    return personSheet({ title: `Désigner · ${id === '@client' ? 'Client' : jobName(role, p)}`, hint: 'La fonction s’ajoute à ses fonctions sur ce chantier : elle pourra signer à cette étape. Sa fonction principale ne change pas.', only: x => inP.has(x.id),
+      onPick: async uid => { if (!uid) return; const cur = p.extraJobs?.[uid] || []; if (!cur.includes(role)) p.extraJobs = { ...(p.extraJobs || {}), [uid]: [...cur, role].slice(0, 8) }; await db.put('projects', p); if (PROJECT?.id === p.id) PROJECT.extraJobs = p.extraJobs; toast(`${personFull(uid)} : ${jobName(role, p)}`); render(); } });
+  }
+  if (e.target.closest('[data-tmtable]') && p) teamTable(p);
 });
+/** PC : tableau pleine largeur, triable, filtres, export Excel */
+function teamTable(p) {
+  const T = teamFamOf(p), fam = x => knownJob(x.job, p) ? famOf(p, x.job) : '_none';
+  const rows = projTeamAll(p).map(x => ({ ...x, fn: knownJob(x.job, p) ? (FIELD_PL[x.job]?.[0]?.replace(/^./, c => c.toUpperCase()) || jobName(x.job, p)) : x.jobTxt || 'Sans fonction', fam: fam(x) }));
+  const comps = [...new Set(rows.map(x => x.company).filter(Boolean))].sort(natural), famsIn = [...new Set(rows.map(x => x.fam))];
+  const st = { k: 'name', d: 1, q: '', c: '', f: '' }, famName = f => f === '_none' ? 'Sans fonction' : T.names[f] || FAM_L[f] || 'Autres';
+  const cols = [['name', 'Nom'], ['fn', 'Fonction'], ['company', 'Entreprise'], ['account', 'Compte']];
+  const view = () => rows.filter(x => (!st.c || x.company === st.c) && (!st.f || x.fam === st.f) && (!st.q || normTxt(x.name + ' ' + x.fn).includes(normTxt(st.q))))
+    .sort((a, b) => { const A = st.k === 'account' ? +a.account : a[st.k] || '', B = st.k === 'account' ? +b.account : b[st.k] || ''; return (typeof A === 'number' ? A - B : natural(A, B)) * st.d; });
+  openSheet(`<div class="tt-head"><h3>Équipe · ${esc(p.name)}</h3><button type="button" class="btn small-btn" id="tt-x">${ic('download', 16)} Excel</button></div>
+    <div class="tm-filt tt-filt"><input class="in" type="search" id="tt-q" placeholder="Rechercher un nom ou une fonction" aria-label="Rechercher" autocomplete="off">
+      <select class="in" id="tt-f" aria-label="Famille"><option value="">Toutes les familles</option>${famsIn.map(f => `<option value="${esc(f)}">${esc(famName(f))}</option>`).join('')}</select>
+      <select class="in" id="tt-c" aria-label="Entreprise"><option value="">Toutes les entreprises</option>${comps.map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
+    <p class="muted small" id="tt-n" aria-live="polite"></p><div class="tt-wrap"><table class="tt"><thead><tr>${cols.map(([k, l]) => `<th scope="col"><button type="button" data-ts="${k}">${l}<span aria-hidden="true"></span></button></th>`).join('')}</tr></thead><tbody></tbody></table></div>
+    <button class="btn block" data-close style="margin-top:12px">Fermer</button>`, el => {
+    el.closest('.sheet')?.classList.add('sheet-wide');
+    const draw = () => { const v = view(); el.querySelector('#tt-n').textContent = `${v.length} personne${v.length > 1 ? 's' : ''}`;
+      el.querySelectorAll('[data-ts]').forEach(b => { const on = b.dataset.ts === st.k; b.closest('th').setAttribute('aria-sort', on ? (st.d > 0 ? 'ascending' : 'descending') : 'none'); b.querySelector('span').textContent = on ? (st.d > 0 ? ' ▲' : ' ▼') : ''; });
+      el.querySelector('tbody').innerHTML = v.map(x => `<tr><td>${esc(x.name || '—')}</td><td>${esc(x.fn)}</td><td>${esc(x.company || '—')}</td><td>${x.account ? 'Oui' : 'Non'}</td></tr>`).join(''); };
+    el.querySelector('thead').onclick = e => { const b = e.target.closest('[data-ts]'); if (!b) return; st.d = st.k === b.dataset.ts ? -st.d : 1; st.k = b.dataset.ts; draw(); };
+    el.querySelector('#tt-q').oninput = e => { st.q = e.target.value; draw(); };
+    el.querySelector('#tt-f').onchange = e => { st.f = e.target.value; draw(); };
+    el.querySelector('#tt-c').onchange = e => { st.c = e.target.value; draw(); };
+    el.querySelector('#tt-x').onclick = async () => {
+      const XLSX = await lib('xlsx'), wb = XLSX.utils.book_new(), v = view();
+      const ws = XLSX.utils.json_to_sheet(v.map(x => ({ Nom: x.name, Fonction: x.fn, Famille: famName(x.fam), Entreprise: x.company, Compte: x.account ? 'Oui' : 'Non' })));
+      ws['!cols'] = [{ wch: 28 }, { wch: 24 }, { wch: 18 }, { wch: 24 }, { wch: 8 }];
+      if (v.length) ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: v.length, c: 4 } }) };
+      XLSX.utils.book_append_sheet(wb, ws, 'Équipe');
+      const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true });
+      readySheet(new File([out], `Equipe-${(p.name || 'projet').replace(/[^\w-]+/g, '-')}-${todayISO()}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    };
+    draw();
+  });
+}
 /** v5.30 : carte « Propriétaire du projet » — remise (créateurs), verrous, passages des créateurs (FS-DIST-04, 08, 15, 16) */
 function ownerCardHTML(p) {
   const own = cloud.isOwner(), locks = Object.keys(p.locks || {}).filter(k => p.locks[k] === true), visits = (p.creatorLog || []).slice(0, 8);
@@ -7976,19 +8106,19 @@ function ownerCardHTML(p) {
       ${p.projOwnerEmail ? `<div class="po-who"><span class="p-av">${initialsOf(p.projOwnerEmail)}</span><span class="grow"><b>${esc(p.projOwnerEmail)}</b><small>${cloud.isProjOwner(p) ? 'C’est vous : vous réglez ce projet et invitez votre équipe' : 'Règle le projet et invite son équipe · ne voit aucun autre projet'}</small></span></div>`
         : `<p class="muted small" style="margin:0">Pas de propriétaire : le projet est géré par les créateurs et ses admins. Remettez-le à la personne avec qui vous l’avez préparé.</p>`}
       ${locks.length ? `<p class="small po-locks">${ic('lock', 14)} Non modifiable par le propriétaire : ${esc(locks.map(k => LOCK_TXT[k]).join(', '))}</p>` : ''}
-      ${own ? `<div class="po-acts">${p.projOwnerEmail ? '<button type="button" class="btn small-btn" id="p-unho">Reprendre le projet</button>' : `<button type="button" class="btn primary" id="p-ho">${ic('users', 18)} Remettre le projet à quelqu’un</button>`}</div>` : ''}
+      ${own ? `<div class="po-acts">${p.projOwnerEmail ? `<button type="button" class="btn small-btn" id="p-locks">${ic('lock', 16)} Modifier les verrous</button><button type="button" class="btn small-btn" id="p-unho">Reprendre le projet</button>` : `<button type="button" class="btn primary" id="p-ho">${ic('users', 18)} Remettre le projet à quelqu’un</button>`}</div>` : ''}
       ${p.projOwnerEmail ? `<div class="po-visits"><b class="small">Passages des créateurs</b>${visits.length ? visits.map(v => `<div class="po-v"><span>${esc(v.name || 'Créateur')}</span><small>${esc(dateFR(String(v.at).slice(0, 10)))} ${esc(String(v.at).slice(11, 16))}</small></div>`).join('') : '<p class="muted small" style="margin:4px 0 0">Aucun passage pour l’instant.</p>'}
         <p class="muted small" style="margin:6px 0 0">Chaque fois qu’un créateur de l’app ouvre ce projet, c’est noté ici. Ses modifications apparaissent dans l’historique ci-dessus.</p></div>` : ''}
     </div>`;
 }
 // ---------- v5.32 : configuration du projet en 6 étapes + contrôle (fiche 24) — chaque réglage à un seul endroit ----------
 const CFG_STEPS = [
-  { k: 'projet', n: 1, t: 'Le projet', d: 'Nom, site, dates, contact HSE, urgence, logos, couleurs', icon: 'building', secs: ['sec-id', 'sec-look', 'sec-sos'] },
+  { k: 'projet', n: 1, t: 'Le projet', d: 'Nom, site, dates, contact HSE, urgence, logos, couleurs', icon: 'building', secs: ['sec-id', 'sec-look', 'sec-sos'], lock: 'projet' },
   { k: 'org', n: 2, t: 'Entreprises et organigramme', d: 'Client, entrepreneur, sous-traitants, fonctions, hiérarchie', icon: 'users', secs: ['sec-comp', 'sec-org', 'sec-roles'], lock: 'org' },
-  { k: 'acces', n: 3, t: 'Personnes et accès', d: 'Qui fait partie du projet, avec quelle fonction et quels droits', icon: 'shield', secs: ['sec-team', 'sec-lift'] },
+  { k: 'acces', n: 3, t: 'Personnes et accès', d: 'Qui fait partie du projet, avec quelle fonction et quels droits', icon: 'shield', secs: ['sec-team', 'sec-lift'], lock: 'acces' },
   { k: 'modules', n: 4, t: 'Modules', d: 'Ce qui est actif, leurs noms, assistant IA', icon: 'grid', secs: ['sec-mods', 'sec-mnames'], lock: 'modules' },
   { k: 'docs', n: 5, t: 'Documents et circuits', d: 'Types de documents, qui les demande, qui signe', icon: 'permit', secs: ['sec-flow'], lock: 'flows' },
-  { k: 'plan', n: 6, t: 'Plan et zones', d: 'Plans du chantier et zones tracées', icon: 'map', secs: ['sec-plans'] },
+  { k: 'plan', n: 6, t: 'Plan et zones', d: 'Plans du chantier et zones tracées', icon: 'map', secs: ['sec-plans'], lock: 'plan' },
   { k: 'controle', n: 0, t: 'Contrôle', d: 'Propriétaire, verrous, historique, dossier Excel, archivage', icon: 'eye', secs: ['sec-log', 'sec-owner'] },
 ];
 /** état de chaque étape : ok / todo / lock — même règle partout (page du projet, mise en route, espace créateur) */
@@ -8030,7 +8160,7 @@ function cfgFilter(ST, p) {
     view.querySelectorAll('input, select, textarea, button:not([data-close])').forEach(x => { if (!x.closest('[hidden]')) x.disabled = true; });
     view.insertAdjacentHTML('afterbegin', `<p class="cfg-lock">${ic('lock', 16)} Réglé par le créateur de l’app : lecture seule.</p>`);
   }
-  if (ST.k === 'acces' && cloud.enabled) { const box = document.createElement('div'); box.id = 'acces-team'; box.className = 'acces-team'; root.append(box); vTeam(box, { projId: p.id }); }
+  if (ST.k === 'acces' && cloud.enabled && !(partLocked(p, 'acces') && !cloud.isOwner())) { const box = document.createElement('div'); box.id = 'acces-team'; box.className = 'acces-team'; root.append(box); vTeam(box, { projId: p.id }); }
   if (ST.k === 'acces' && !cloud.enabled) root.insertAdjacentHTML('beforeend', '<p class="muted small">Les comptes et invitations se gèrent en mode équipe.</p>');
   const i = CFG_STEPS.findIndex(x => x.k === ST.k), nx = CFG_STEPS[i + 1];
   view.insertAdjacentHTML('beforeend', `<div class="cfg-next">${nx ? `<a class="btn primary block" href="#/project/${esc(p.id)}/s/${nx.k}">${nx.n ? `Étape suivante : ${esc(nx.t)}` : 'Contrôle du projet'} ${ic('chevron', 18)}</a>` : ''}<a class="btn block" href="#/project/${esc(p.id)}">Retour aux étapes</a></div>`);
@@ -8059,7 +8189,7 @@ async function vProject(id, step) {
   const p = isNew ? { name: '', code: '', site: '', color: PALETTE[(await db.all('projects')).length % PALETTE.length], companyIds: [], archived: false } : await db.get('projects', id);
   if (!p) return vNotFound();
   if (!isNew && p.projOwnerEmail && cloud.isOwner()) cloud.logVisit(p.id);
-  if (!isNew && teamOn()) { await loadStaff(); SUBNAME = Object.fromEntries((await db.all('subs')).map(x => [x.id, x.name || ''])); } // v5.10 : personnel des entreprises compté dans l'équipe du projet
+  if (!isNew) { await loadStaff(); SUBNAME = Object.fromEntries((await db.all('subs')).map(x => [x.id, x.name || ''])); } // v5.10 : personnel des entreprises compté dans l'équipe du projet
   const ST = !isNew && step ? CFG_STEPS.find(x => x.k === step) : null;
   setTop({ title: isNew ? 'Nouveau projet' : ST ? ST.t : p.name, sub: isNew ? 'Donnez-lui un nom : vous réglerez le reste juste après' : ST ? p.name : 'Configuration du projet', back: isNew ? '#/studio' : `#/project/${p.id}` });
   view.className = 'v-cfg';
@@ -8151,7 +8281,7 @@ async function vProject(id, step) {
     <p class="muted small" style="margin:-4px 2px 8px">Affiché en haut de l’onglet Aide de toute l’équipe, avec le 112. Un toucher lance l’appel.</p>
     <div class="card">${[0, 1, 2].map(k => { const x = (p.emergency || [])[k] || {}; return `<div class="btns" style="margin:${k ? 10 : 0}px 0 0"><div><label class="f" style="margin-top:0">${k ? 'Autre contact' : 'Contact du chantier'}</label><input class="in" data-em="${k}:l" value="${esc(x.l || '')}" placeholder="${['Poste de garde', 'Secouriste', 'HSE de garde'][k]}" maxlength="30" autocomplete="off"></div>
         <div><label class="f" style="margin-top:0">Numéro</label><input class="in" data-em="${k}:n" value="${esc(x.n || '')}" type="tel" inputmode="tel" placeholder="Numéro de téléphone" maxlength="20" autocomplete="off"></div></div>`; }).join('')}
-      <label class="f">Point de rassemblement</label><input class="in" data-k="assembly" value="${esc(p.assembly || '')}" placeholder="ex. Parking visiteurs, entrée nord" maxlength="80" autocomplete="off">
+      <label class="f">Points de rassemblement</label><div id="mu-list">${musterEditHTML(p, plans)}</div>
       <div class="btns" style="margin:0"><div><label class="f">Astreinte cette semaine</label><input class="in" data-k="onCallName" value="${esc(p.onCallName || '')}" placeholder="ex. Marc, HSE" maxlength="60" autocomplete="off"></div>
         <div><label class="f">Téléphone d’astreinte</label><input class="in" data-k="onCallPhone" value="${esc(p.onCallPhone || '')}" type="tel" inputmode="tel" placeholder="Numéro" maxlength="20" autocomplete="off"></div></div>
       <p class="muted small" style="margin:6px 2px 0">La personne à prévenir en premier en dehors des heures (soir, week-end). Affichée dans l’onglet Aide.</p>
@@ -8198,6 +8328,8 @@ async function vProject(id, step) {
   view.addEventListener('input', e => {
     const k = e.target.dataset.k;
     if (k) { p[k] = k === 'code' ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : k === 'ramsDays' ? (e.target.value ? Math.min(365, Math.max(1, parseInt(e.target.value, 10) || 90)) : null) : e.target.value; if (PROJECT?.id === p.id) PROJECT[k] = p[k]; save(); drawRail(); }
+    const mu = e.target.dataset.mu;
+    if (mu != null) { const list = musterOf(p).map(m => ({ ...m })); list[+mu].name = e.target.value.trim().slice(0, 60); setMuster(p, list); save(); }
     const em = e.target.dataset.em;
     if (em) { const [k, f] = em.split(':'); const list = [0, 1, 2].map(n => ({ ...((p.emergency || [])[n] || {}) })); list[+k][f] = e.target.value.trim(); p.emergency = list; if (PROJECT?.id === p.id) PROJECT.emergency = list; save(); }
     const lb = e.target.dataset.lbl;
@@ -8224,6 +8356,13 @@ async function vProject(id, step) {
   view.querySelectorAll('[data-ldel]').forEach(b => b.onclick = () => { p[b.dataset.ldel] = null; save.flush(); render(); });
   // v4.93 : hiérarchie des fonctions, nouvelle fonction, couleurs du projet
   view.addEventListener('click', async e => {
+    // v5.33 : points de rassemblement (nom, place sur le plan)
+    const redrawMu = () => { const b = $('#mu-list'); if (b) b.innerHTML = musterEditHTML(p, plans); };
+    if (e.target.closest('#mu-add')) { const list = musterOf(p); if (list.length >= 8) { toast('8 points de rassemblement au maximum'); return; } setMuster(p, [...list, { id: 'm' + Date.now().toString(36), name: '' }]); save.flush(); redrawMu(); $(`[data-mu="${list.length}"]`)?.focus(); return; }
+    const md = e.target.closest('[data-mudel]');
+    if (md) { const list = musterOf(p), m = list[+md.dataset.mudel]; if (m?.name && !await confirmBox(`Retirer « ${m.name} » ?`, 'Il disparaîtra de la carte Urgence de toute l’équipe.', 'Retirer')) return; setMuster(p, list.filter((_, i) => i !== +md.dataset.mudel)); save.flush(); redrawMu(); return; }
+    const mp = e.target.closest('[data-mupin]');
+    if (mp) { const i = +mp.dataset.mupin; return musterPlace(musterOf(p)[i], plans, pin => { const list = musterOf(p).map(m => ({ ...m })); Object.assign(list[i], pin); setMuster(p, list); save.flush(); redrawMu(); }); }
     const st = e.target.closest('[data-rl]');
     if (st) { const lv = levelsOf(p), k = st.dataset.rl; p.levels = { ...lv, [k]: Math.min(9, Math.max(1, (lv[k] || 1) + +st.dataset.d)) }; if (PROJECT?.id === p.id) PROJECT.levels = p.levels; save.flush(); render(); return; }
     if (e.target.closest('#rl-add')) { p.roles = [...rolesOf(p)]; const id = 'r-' + Math.random().toString(36).slice(2, 8); p.roles.push({ id, name: 'Nouvelle fonction', perms: { ...cloud.JOB_PERMS.other } }); p.levels = { ...levelsOf(p), [id]: 2 };
@@ -8285,7 +8424,7 @@ async function vProject(id, step) {
   $('#p-dossier')?.addEventListener('click', () => projDossier(p).catch(e => toast('Export impossible : ' + (e?.message || e), 5000)));
   const LOGL = { name: 'Nom', code: 'Code', site: 'Site', client: 'Client', helpEmail: 'Contact HSE', companyIds: 'Entreprises', modulesOff: 'Modules', roles: 'Fonctions', removedRoles: 'Fonctions', levels: 'Hiérarchie', flows: 'Qui valide quoi',
     emergency: 'Numéros d’urgence', assembly: 'Point de rassemblement', onCallName: 'Astreinte', onCallPhone: 'Astreinte', look: 'Apparence', labels: 'Noms des modules', liftDirectors: 'Lift directors', archived: 'Archivage', jobs: 'Fonction par projet',
-    mainCompany: 'Entreprise générale', aiOff: 'Assistant IA', retainUntil: 'Conservation des données', ramsDays: 'Durée des RAMS', logoId: 'Logo', logo2Id: 'Logo', appName: 'Nom de l’app', appLogoId: 'Logo de l’app', color: 'Couleur' };
+    teamFam: 'Familles de l’équipe', mainCompany: 'Entreprise générale', aiOff: 'Assistant IA', retainUntil: 'Conservation des données', ramsDays: 'Durée des RAMS', logoId: 'Logo', logo2Id: 'Logo', appName: 'Nom de l’app', appLogoId: 'Logo de l’app', color: 'Couleur' };
   const drawLog = () => {
     const box = $('#p-log'); if (!box) return;
     const log = [...(p.log || [])].reverse().slice(0, 12);
@@ -8300,6 +8439,7 @@ async function vProject(id, step) {
   drawLog();
   if (ST) cfgFilter(ST, p);
   $('#p-ho')?.addEventListener('click', () => handOverSheet(p, () => render()));
+  $('#p-locks')?.addEventListener('click', () => locksSheet(p, () => render()));
   $('#p-unho')?.addEventListener('click', async () => {
     if (!await confirmBox('Reprendre le projet ?', 'La personne reste admin de ce projet mais n’en est plus propriétaire. Les comptes « tous les projets » y auront de nouveau accès.', 'Reprendre')) return;
     p.projOwnerEmail = ''; p.handedAt = null; await db.put('projects', p); toast('Projet repris'); render();
@@ -8714,6 +8854,34 @@ async function showLink(l) {
     el.querySelector('[data-c]').onclick = async () => { try { await navigator.clipboard.writeText(text); toast('Message copié'); } catch { toast('Copie impossible'); } };
   });
 }
+/** v5.33 : ce que la personne pourra régler — tout verrouillé, rien, ou à la carte (une case par étape) */
+function locksPickHTML(cur = {}) {
+  const on = Object.keys(LOCK_TXT).filter(k => cur?.[k] === true), mode = !on.length ? 'free' : on.length === Object.keys(LOCK_TXT).length ? 'all' : 'carte';
+  const M = [['all', 'Configuré pour lui', 'Tout est réglé : il utilise le projet et invite son équipe, sans rien modifier'], ['free', 'Il configure tout', 'Rien n’est verrouillé : il règle chaque étape lui-même'], ['carte', 'À la carte', 'Vous choisissez étape par étape ce qu’il peut modifier']];
+  return `<label class="f">Ce que la personne pourra modifier</label>
+    <div class="lk-modes" role="radiogroup" aria-label="Ce que la personne pourra modifier">${M.map(([k, l, d]) => `<button type="button" role="radio" class="lk-mode${mode === k ? ' on' : ''}" aria-checked="${mode === k}" data-lkm="${k}"><b>${l}</b><small>${d}</small></button>`).join('')}</div>
+    <div class="lk-carte" ${mode === 'carte' ? '' : 'hidden'}>${CFG_STEPS.filter(S => S.n).map(S => `<label class="check-item lk-step"><input type="checkbox" data-lk="${S.lock}" ${cur?.[S.lock] === true ? 'checked' : ''}><span><span class="lk-n">${S.n}</span>${esc(S.t)}</span><span class="lk-st" aria-hidden="true">${ic('lock', 14)}</span></label>`).join('')}
+      <p class="muted small" style="margin:4px 2px 0">Coché = réglé par vous, en lecture seule pour lui.</p></div>`;
+}
+function locksPicked(el) {
+  const m = el.querySelector('.lk-mode.on')?.dataset.lkm || 'free', out = {};
+  for (const k of Object.keys(LOCK_TXT)) if (m === 'all' || (m === 'carte' && el.querySelector(`[data-lk="${k}"]`)?.checked)) out[k] = true;
+  return out;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-lkm]'); if (!b) return;
+  const box = b.closest('.sheet, .card, form, body');
+  box.querySelectorAll('[data-lkm]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
+  const c = box.querySelector('.lk-carte'); if (c) c.hidden = b.dataset.lkm !== 'carte';
+});
+/** créateurs : changer les verrous d'un projet déjà remis */
+function locksSheet(p, done) {
+  openSheet(`<h3>Verrous de « ${esc(p.name)} »</h3><p class="muted small" style="margin-top:0">Une étape verrouillée reste en lecture seule pour le propriétaire et les administrateurs du projet. Le serveur le fait respecter.</p>
+    ${locksPickHTML(p.locks)}
+    <div style="display:grid;gap:10px;margin-top:14px"><button class="btn primary block" id="lk-go">Enregistrer</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+    el.querySelector('#lk-go').onclick = async () => { p.locks = locksPicked(el); await db.put('projects', p); if (PROJECT?.id === p.id) PROJECT.locks = p.locks; close(); toast('Verrous enregistrés'); done?.(); };
+  });
+}
 /** mode réunion : le créateur a tout réglé avec la personne, puis lui remet le projet */
 function handOverSheet(p, done) {
   openSheet(`<h3>Remettre « ${esc(p.name)} »</h3>
@@ -8721,12 +8889,14 @@ function handOverSheet(p, done) {
     <label class="f" for="ho-n">Nom et prénom</label><input class="in" id="ho-n" maxlength="80" autocomplete="off">
     <label class="f" for="ho-e">Adresse e-mail</label><input class="in" id="ho-e" type="email" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="off">
     <p class="muted small" style="margin:6px 2px 0">Si la personne a déjà un compte limité à ce projet, il devient propriétaire. Un compte qui travaille sur d’autres projets est refusé.</p>
+    ${locksPickHTML(p.locks)}
     <p class="login-err" id="ho-err"></p>
     <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="ho-go">Remettre le projet</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
     el.querySelector('#ho-go').onclick = async () => {
       const n = el.querySelector('#ho-n').value.trim(), e = el.querySelector('#ho-e').value.trim();
       if (!navigator.onLine) { el.querySelector('#ho-err').textContent = 'Connexion internet nécessaire.'; return; }
       try {
+        p.locks = locksPicked(el); await db.put('projects', p); if (PROJECT?.id === p.id) PROJECT.locks = p.locks; // v5.33 : verrous choisis à la remise (créateur)
         const r = await cloud.handOver(p.id, e, n); close();
         p.projOwnerEmail = r.email; await db.put('projects', p).catch(() => {}); done?.();
         if (r.code) shareInvite(r.email, n, r.code); else toast(`${n || r.email} est propriétaire du projet`, 4000);
@@ -9820,7 +9990,7 @@ async function vLift(id) {
     if (op === 'approve') {
       const stp = l.step || 0, mark = () => { l.approvals = [...(l.approvals || []).filter(a => a.step !== stp), { step: stp, by: cloud.uid(), at: new Date().toISOString() }]; };
       // v4.91 : 1) lift director → 2) client ; le levage n'est validé qu'après le client
-      if (stp < flowOf('lift').length - 1) return stepPicker(stp + 1, l.owner, async id => { if (!id) return; mark(); l.step = stp + 1; l.approver = id; l.participants = [...new Set([...(l.participants || []), id])]; await db.put('lifts', l); toast(`Validé · envoyé à ${personFull(id)}`); render(); }, flowOf('lift'), 'ce plan de levage');
+      if (stp < flowOf('lift').length - 1) return stepPicker(stp + 1, l.owner, async id => { if (!id) return; mark(); l.step = stp + 1; l.approver = id; l.participants = [...new Set([...(l.participants || []), id])]; await db.put('lifts', l); toast(`Validé · envoyé à ${personFull(id)}`); render(); }, flowOf('lift'), 'ce plan de levage', (l.approvals || []).map(a => a.by));
       mark(); l.status = 'approved'; l.approver = null; l.approval = { by: cloud.uid(), at: new Date().toISOString() }; await db.put('lifts', l); toast('Plan de levage validé'); render();
     }
     if (op === 'refuse') openSheet(`<h3>Refuser le plan de levage</h3><p class="muted small">Le conducteur verra votre raison et pourra corriger puis renvoyer.</p><textarea class="in" id="lr-n" rows="3" placeholder="ex. Capacité au rayon à vérifier, contrôle de la grue expiré…"></textarea><div class="btns" style="margin-top:10px"><button class="btn" data-close>Annuler</button><button class="btn danger" id="lr-ok">Refuser</button></div>`,
@@ -10357,7 +10527,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------- v5.30 : lien de création d'un projet (FS-DIST-01, 02, 14) — avant d'avoir un compte ----------
 const TIERS = [['client', 'Client', 'Le maître d’ouvrage : vous commandez les travaux'], ['eg', 'Entrepreneur général', 'Vous réalisez les travaux et gérez les sous-traitants'], ['sub', 'Sous-traitant', 'Vous travaillez pour un entrepreneur, avec votre propre équipe']];
-const LOCK_TXT = { org: 'Organigramme et fonctions', flows: 'Qui valide quoi', modules: 'Modules' };
+const LOCK_TXT = { projet: 'Le projet (nom, site, urgence, apparence)', org: 'Organigramme et fonctions', acces: 'Personnes et accès', modules: 'Modules', flows: 'Qui valide quoi', plan: 'Plan et zones' };
 async function showCreateLink(code) {
   setTop({ title: '' });
   view.innerHTML = `<div class="login"><div class="login-logo"><img src="icons/icon-192.png" alt=""></div><h1>${esc(BRAND.name)}</h1><p class="muted">Vérification du lien…</p></div>`;
