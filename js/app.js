@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.21.1';
+export const APP_VERSION = '5.22.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -5741,7 +5741,7 @@ async function vEqReq(id) {
   });
 }
 // ---------- Accueil : « Mes éléments à faire, vérifier ou suivre » (logique Oasis, un bloc par sujet) ----------
-async function homeInbox(acts, subs, prof) {
+async function homeInbox(acts, subs, prof, opt = {}) {
   await loadStaff();
   const u = cloud.uid(), L = myLists(acts), team = teamOn(), admin = cloud.isAdmin();
   const R = (href, ref, title, sub, date, badge, late) => ({ href, ref, title, sub, date, badge, late });
@@ -5792,9 +5792,9 @@ async function homeInbox(acts, subs, prof) {
     .sort((x, y) => (y.late ? 1 : 0) - (x.late ? 1 : 0) || String(x.date || '9').localeCompare(String(y.date || '9')));
   setTodoBadge(B.filter(b => !['assigned', 'req', 'mymat'].includes(b.k)).reduce((t, b) => t + n(b), 0));
   const head = b => `<div class="ib-h"><span class="ib-dot" style="--c:${b.c}">${ic(b.icon, 16)}</span><b>${esc(b.t)}</b><span class="ib-n">${n(b)}</span></div>`;
-  const row = r => `<a class="ib-row ${r.late ? 'late' : ''}" href="${r.href}"><span class="grow"><b class="ellip">${esc(r.title)}</b><small class="ellip">${esc([r.ref, r.sub].filter(Boolean).join(' · '))}</small></span>${r.date ? `<span class="ib-date">${dateFR(r.date)}</span>` : ''}${r.badge ? `<span class="stage-chip" style="--sc:${r.badge.c};--sf:${r.badge.fg || '#fff'}">${esc(r.badge.t)}</span>` : ''}</a>`;
+  const row = r => opt.todo ? todoRow(r, B.find(b => b.rows && b.rows.includes(r))) : `<a class="ib-row ${r.late ? 'late' : ''}" href="${r.href}"><span class="grow"><b class="ellip">${esc(r.title)}</b><small class="ellip">${esc([r.ref, r.sub].filter(Boolean).join(' · '))}</small></span>${r.date ? `<span class="ib-date">${dateFR(r.date)}</span>` : ''}${r.badge ? `<span class="stage-chip" style="--sc:${r.badge.c};--sf:${r.badge.fg || '#fff'}">${esc(r.badge.t)}</span>` : ''}</a>`;
   const block = b => `<section class="ib-block ${n(b) ? '' : 'ib-empty'}">${head(b)}
-    ${b.acts ? (b.acts.length ? `<div class="ib-phone">${b.acts.slice(0, 4).map(a => actionCard(a, subs)).join('')}${b.acts.length > 4 ? `<a class="ib-more" href="#/actions">Voir les ${b.acts.length}</a>` : ''}</div><div class="ib-pc">${itemsTable(b.acts.slice(0, 12), subs, prof)}${b.acts.length > 12 ? `<a class="ib-more" href="#/actions">Voir les ${b.acts.length}</a>` : ''}</div>` : '<p class="ib-none">Aucun élément</p>')
+    ${b.acts ? (b.acts.length ? `<div class="ib-phone">${b.acts.slice(0, 4).map(a => opt.todo ? todoActRow(a, subs) : actionCard(a, subs)).join('')}${b.acts.length > 4 ? `<a class="ib-more" href="#/actions">Voir les ${b.acts.length}</a>` : ''}</div><div class="ib-pc">${itemsTable(b.acts.slice(0, 12), subs, prof)}${b.acts.length > 12 ? `<a class="ib-more" href="#/actions">Voir les ${b.acts.length}</a>` : ''}</div>` : '<p class="ib-none">Aucun élément</p>')
       : (b.rows.length ? `<div class="ib-rows">${b.rows.slice(0, 6).map(row).join('')}</div>` : '<p class="ib-none">Aucun élément</p>')}</section>`;
   return `<div id="my-items"><h2 class="items-title">Mes éléments à faire, vérifier ou suivre</h2>
     ${any ? `<div class="ib-grid">${B.map(block).join('')}</div>` : '<p class="empty ib-allclear">Rien à faire pour l’instant</p>'}</div>`;
@@ -5819,11 +5819,40 @@ function setTodoBadge(n = lastTodoN) {
     b.textContent = n > 99 ? '99+' : n; t.setAttribute('aria-label', `À faire, ${n} éléments`);
   });
 }
+// ---------- À faire (style v5.22) : tuile neutre = le type, badge = le statut, rouge réservé au retard ----------
+function todoDue(a) {
+  if (a.status === 'Closed' || !a.dueDate) return '';
+  const n = daysTo(a.dueDate);
+  if (n < 0) return `<span class="t-badge late">${ic('clock', 14)}${-n} j de retard</span>`;
+  if (n === 0) return `<span class="t-badge soon">${ic('clock', 14)}Aujourd’hui</span>`;
+  if (n === 1) return `<span class="t-badge soon">${ic('clock', 14)}Demain</span>`;
+  return `<span class="t-badge">${ic('clock', 14)}Dans ${n} j</span>`;
+}
+function todoActRow(a, subs) {
+  const team = teamOn();
+  const who = !team ? '' : a.status === 'To verify'
+    ? `<small class="t-who">${ic('shield', 14)} À vérifier par ${esc(personName(a.verifier) || 'l’admin')}</small>`
+    : a.assignee && a.assignee !== cloud.uid() ? `<small class="t-who">${ic('user', 14)} ${esc(personName(a.assignee))}</small>` : '';
+  const meta = [a.zone ? 'Zone ' + String(a.zone).replace(/^zone\s+/i, '') : '', subs[a.subId]?.name || '', actionRef(a) || (a.obsId ? 'Depuis une observation' : a.incidentId ? 'Incident ' + (a.incidentRef || '') : ''), a.status === 'In progress' ? 'En cours' : ''].filter(Boolean).join(' · ');
+  return `<a class="t-row" href="#/action/${a.id}"><span class="t-tile">${ic('action', 20)}</span><span class="t-body">
+    <span class="t-top">${todoDue(a)}<span class="t-prio p-${a.priority}">${prioIc(a.priority)}${esc(PRIO_FR[a.priority] || a.priority || '')}</span></span>
+    <b class="t-title">${esc(a.observation || a.corrective || 'Observation à compléter')}</b>
+    ${a.refusal && a.status !== 'Closed' && a.status !== 'To verify' ? `<small class="t-refused">${ic('alert', 14)} Refusée : ${esc(a.refusal.note || '')}</small>` : ''}
+    ${meta ? `<small class="t-meta">${esc(meta)}</small>` : ''}${who}</span><span class="t-chev">${ic('chevron', 18)}</span></a>`;
+}
+function todoRow(r, b) {
+  const badge = r.late ? `<span class="t-badge late">${ic('clock', 14)}${esc(r.badge?.t || 'En retard')}</span>`
+    : r.badge ? `<span class="stage-chip" style="--sc:${r.badge.c};--sf:${r.badge.fg || '#fff'}">${esc(r.badge.t)}</span>` : '';
+  return `<a class="t-row" href="${r.href}"><span class="t-tile">${ic(b?.icon || 'file', 20)}</span><span class="t-body">
+    ${badge || r.date ? `<span class="t-top">${badge}${r.date ? `<span class="t-date">${dateFR(String(r.date).slice(0, 10))}</span>` : ''}</span>` : ''}
+    <b class="t-title">${esc(r.title || '—')}</b>${[r.ref, r.sub].filter(Boolean).length ? `<small class="t-meta">${esc([r.ref, r.sub].filter(Boolean).join(' · '))}</small>` : ''}</span><span class="t-chev">${ic('chevron', 18)}</span></a>`;
+}
 async function vTodo() {
   setTop({ title: 'À faire', sub: PROJECT?.name || '' });
   const [{ subs }, acts] = await Promise.all([maps(), pAll('actions')]);
   const prof = cloud.enabled ? await db.getMeta('profiles', {}) : {};
-  view.innerHTML = (await homeInbox(acts, subs, prof)).replace('<h2 class="items-title">Mes éléments à faire, vérifier ou suivre</h2>', '');
+  view.classList.add('v-todo');
+  view.innerHTML = (await homeInbox(acts, subs, prof, { todo: true })).replace('<h2 class="items-title">Mes éléments à faire, vérifier ou suivre</h2>', '');
 }
 async function vMenu() {
   setTop({ title: 'Suivi', sub: PROJECT?.name || '', actions: [{ icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }] });
