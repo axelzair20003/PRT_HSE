@@ -1051,7 +1051,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
-  ['5.32', 'Décembre 2026', ['Configuration du projet en 6 étapes, dans l’ordre où l’on règle un chantier : le projet, entreprises et organigramme, personnes et accès, modules, documents et circuits, plan et zones, plus un bloc Contrôle (propriétaire, verrous, historique, archivage). Chaque réglage n’est plus qu’à un seul endroit, chaque étape a son voyant, et une étape verrouillée par le créateur s’ouvre en lecture seule.']],
+  ['5.32', 'Décembre 2026', ['Les comptes, invitations et droits se règlent directement dans l’étape « Personnes et accès ». ', 'Configuration du projet en 6 étapes, dans l’ordre où l’on règle un chantier : le projet, entreprises et organigramme, personnes et accès, modules, documents et circuits, plan et zones, plus un bloc Contrôle (propriétaire, verrous, historique, archivage). Chaque réglage n’est plus qu’à un seul endroit, chaque étape a son voyant, et une étape verrouillée par le créateur s’ouvre en lecture seule.']],
   ['5.31', 'Décembre 2026', ['Types de documents et circuits modulables : en plus des permis, RAMS et plans de levage, chaque projet crée ses propres types de documents (nom, couleur, icône, qui peut les demander). Chaque type a de 0 à 6 signatures dans l’ordre voulu, fixes ou relatives au demandeur (« du niveau au-dessus », « de l’entreprise qui demande »), avec un aperçu des vrais noms. 0 signature = valable dès le dépôt. Contrôlé par le serveur.', 'Le propriétaire d’un projet peut nommer d’autres admins sur son projet ; l’admin d’une entreprise règle les fonctions de son entreprise (ajouter, masquer, renommer) ; un lien de création peut démarrer un projet vierge.']],
   ['5.30', 'Décembre 2026', ['Propriétaire de projet : Atlas se donne à n’importe quel maillon. Un créateur envoie un lien à usage unique (ou un QR code) : la personne crée son projet, choisit sa place (client, entrepreneur général, sous-traitant) et en devient propriétaire. Elle règle tout son projet, organigramme et fonctions compris, et invite son équipe ; elle ne voit aucun autre projet. Le créateur choisit les réglages de départ et ce qui reste verrouillé.', 'Mode réunion : un créateur prépare le projet avec la personne puis le lui remet en un geste. Chaque passage d’un créateur dans un projet est noté et visible du propriétaire. Une carte « Mise en route » guide le propriétaire jusqu’à un projet complet.']],
   ['5.28', 'Décembre 2026', ['Admin d’entreprise : un compte limité à une entreprise peut être nommé admin de son entreprise. Dans « Mon entreprise », il invite ses personnes, crée des accès QR, tient la liste de son personnel et choisit leurs fonctions, sans jamais donner plus de droits que les siens. Tout est contrôlé par le serveur.', 'Une personne peut tenir plusieurs fonctions sur un chantier (ex. conducteur et lift director) : elle peut signer aux étapes de chacune, ses accès restent ceux de sa fonction principale. Contrôlé par le serveur.', 'Organigramme : chaque personne est reliée à son entreprise de l’annuaire ; les comptes sans entreprise reconnue sont signalés avec un bouton pour les relier.', 'Organigramme : toucher une fonction montre qui l’occupe, permet de la donner à quelqu’un et de voir l’app comme cette fonction ; bouton « Hiérarchie » par entreprise, du plus haut au plus bas.', 'Organigramme du projet : client, entrepreneur général et sous-traitants empilés, chaque entreprise avec ses familles et ses fonctions, repliées par défaut ; les fonctions qui signent un circuit et sans personne sont marquées « à désigner ».', 'Organigramme : filtres (occupées, dans un circuit, à désigner), recherche, et vue tableau des fonctions par entreprise.', 'Créateurs : chaque niveau se renomme, avec ses fonctions et leur nom à ce niveau (ex. EHS Lead chez le client) ; chaque entreprise hérite des fonctions de son niveau et peut en masquer ou en ajouter ; un rang de sous-traitants en plus si besoin.']],
@@ -8030,7 +8030,8 @@ function cfgFilter(ST, p) {
     view.querySelectorAll('input, select, textarea, button:not([data-close])').forEach(x => { if (!x.closest('[hidden]')) x.disabled = true; });
     view.insertAdjacentHTML('afterbegin', `<p class="cfg-lock">${ic('lock', 16)} Réglé par le créateur de l’app : lecture seule.</p>`);
   }
-  if (ST.k === 'acces') view.insertAdjacentHTML('beforeend', `<a class="card org-entry" href="#/team">${ic('users', 22)}<span class="grow"><b>Inviter et régler les accès</b><small>Comptes, invitations, droits, admins du projet, admins d’entreprise</small></span>${ic('chevron', 18)}</a>`);
+  if (ST.k === 'acces' && cloud.enabled) { const box = document.createElement('div'); box.id = 'acces-team'; box.className = 'acces-team'; root.append(box); vTeam(box, { projId: p.id }); }
+  if (ST.k === 'acces' && !cloud.enabled) root.insertAdjacentHTML('beforeend', '<p class="muted small">Les comptes et invitations se gèrent en mode équipe.</p>');
   const i = CFG_STEPS.findIndex(x => x.k === ST.k), nx = CFG_STEPS[i + 1];
   view.insertAdjacentHTML('beforeend', `<div class="cfg-next">${nx ? `<a class="btn primary block" href="#/project/${esc(p.id)}/s/${nx.k}">${nx.n ? `Étape suivante : ${esc(nx.t)}` : 'Contrôle du projet'} ${ic('chevron', 18)}</a>` : ''}<a class="btn block" href="#/project/${esc(p.id)}">Retour aux étapes</a></div>`);
 }
@@ -8127,7 +8128,7 @@ async function vProject(id, step) {
     <a class="card org-entry" href="#/project/${esc(p.id)}/doctypes">${ic('file', 22)}<span class="grow"><b>Types de documents et circuits</b><small>${dtList(p).length} types · créer un type, qui le demande, 0 à 6 signatures, étapes relatives au demandeur</small></span>${ic('chevron', 18)}</a>
     <p class="muted small" style="margin:-4px 2px 8px">${canFlows(p) ? 'Les signatures se suivent de haut en bas : l’étape 1 signe en premier. Changez l’ordre avec les flèches ou en glissant la poignée. La signature finale est donnée par la direction, la sécurité ou le client.' : 'Les circuits sont réglés par les créateurs de l’app et l’administrateur du chantier.'}</p>
     ${flowsHTML(p, canFlows(p))}
-    ${canFlows(p) ? famEditHTML(p) : ''}
+    ${!cloud.enabled || cloud.isOwner() || (cloud.isAdmin() && cloud.canProject(p.id) && !partLocked(p, 'org')) ? famEditHTML(p) : ''}
     ${teamOn() ? `<div class="section-head"><span>Lift director du projet</span><span class="muted small">${(p.liftDirectors || []).length || 'aucun'}</span></div>
     <p class="muted small" style="margin:-4px 2px 8px">Il valide chaque plan de levage avant le client. Sans lift director, seul un administrateur peut valider.</p>
     <div class="card" id="ld-box">${(p.liftDirectors || []).map(id => `<div class="row" style="gap:10px;padding:6px 0"><span class="p-av">${initialsOf(personFull(id, '?'))}</span><b class="grow">${esc(personFull(id, 'Personne inconnue'))}</b><button class="btn small-btn" data-ldx="${esc(id)}" aria-label="Retirer">${ic('x', 16)}</button></div>`).join('') || '<p class="muted small" style="margin:0">Personne pour le moment.</p>'}
@@ -8965,20 +8966,24 @@ async function vMyCompany() {
   view.addEventListener('change', e => { if (e.target.id === 'mc-xl' && e.target.files?.[0]) importStaff(s, e.target.files[0], draw); });
   draw(); reload();
 }
-async function vTeam() {
+async function vTeam(target, opts) {
+  if (!(target instanceof HTMLElement)) { target = null; opts = {}; } // le routeur peut passer d'autres arguments
+  opts = opts || {};
+  const V = target || view; // v5.32 : aussi affichée dans l'étape « Personnes et accès » de la configuration
   if (!cloud.isAdmin()) return vNotFound();
-  setTop({ title: 'Équipe et accès', sub: 'Qui peut utiliser l’application', back: '#/settings', actions: [{ icon: 'plus', aria: 'Inviter', onClick: () => location.hash = '#/invite' }] });
-  view.innerHTML = '<div class="empty">Chargement…</div>';
+  if (!target) setTop({ title: 'Équipe et accès', sub: 'Qui peut utiliser l’application', back: '#/settings', actions: [{ icon: 'plus', aria: 'Inviter', onClick: () => location.hash = '#/invite' }] });
+  V.innerHTML = '<div class="empty">Chargement…</div>';
   let t;
-  try { t = await cloud.team(); } catch (e) { console.error('team', e); view.innerHTML = `<div class="card empty-state">${ic('users', 32)}<b>Connexion nécessaire</b><span class="small">La gestion de l’équipe se fait en ligne. Vérifiez la connexion puis rouvrez cet écran.</span></div>`; return; }
+  try { t = await cloud.team(); } catch (e) { console.error('team', e); V.innerHTML = `<div class="card empty-state">${ic('users', 32)}<b>Connexion nécessaire</b><span class="small">La gestion de l’équipe se fait en ligne. Vérifiez la connexion puis rouvrez cet écran.</span></div>`; return; }
   const [insps, projects] = await Promise.all([db.all('inspections'), db.all('projects')]);
+  if (opts.projId) { const inP = x => !x.projects?.length || x.projects.includes(opts.projId); t = { ...t, profiles: t.profiles.filter(inP), invites: t.invites.filter(inP) }; }
   const pending = t.invites.filter(i => !t.profiles.some(p => p.email === i.email));
   const initials = n => esc((n || '?').split(/[\s.@]+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase());
   // v5.7 : équipe nombreuse — audits rangés par personne une seule fois, liste par 50 avec recherche
   const byOwner = new Map(); insps.forEach(i => { if (!byOwner.has(i.owner)) byOwner.set(i.owner, []); byOwner.get(i.owner).push(i); });
-  view.innerHTML = `
+  V.innerHTML = `
     <a class="btn primary big" href="#/invite">${ic('plus')} Inviter une personne</a>
-    <a class="card link levels-link" href="${PROJECT ? `#/project/${esc(PROJECT.id)}/org` : "#/levels"}"><span class="help-ic" style="--mc:#4C2FA8">${ic('shield', 22)}</span><span class="grow"><b>Hiérarchie d’approbation</b><small class="muted">Qui est au-dessus de qui pour vérifier et approuver</small></span>${ic('chevron', 18)}</a>
+    ${target ? '' : `<a class="card link levels-link" href="${PROJECT ? `#/project/${esc(PROJECT.id)}/org` : "#/levels"}"><span class="help-ic" style="--mc:#4C2FA8">${ic('shield', 22)}</span><span class="grow"><b>Hiérarchie d’approbation</b><small class="muted">Qui est au-dessus de qui pour vérifier et approuver</small></span>${ic('chevron', 18)}</a>`}
     <div class="section-head"><span>Membres</span><span class="muted small">${t.profiles.length}</span></div>
     ${t.profiles.length > 12 ? `<div class="a-search tm-search">${ic('search', 18)}<input class="in" id="tm-q" type="search" placeholder="Rechercher un nom, une fonction, une entreprise…" aria-label="Rechercher un membre" autocomplete="off" enterkeyhint="search"></div>` : ''}
     <div id="tm-list">${t.profiles.map(p => {
@@ -8999,12 +9004,12 @@ async function vTeam() {
         <span class="col-btns"><button class="btn small-btn" data-resend="${esc(i.email)}" data-name="${esc(i.name || '')}" data-code="${esc(i.code || '')}">${ic('share', 18)}</button>
         <button class="btn small-btn danger" data-del="${esc(i.email)}" aria-label="Annuler">${ic('x', 18)}</button></span></div>`).join('')}` : ''}`;
   { const norm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const cards = [...view.querySelectorAll('#tm-list .member-card')], keys = cards.map(c => norm(c.textContent)); let max = 50;
+    const cards = [...V.querySelectorAll('#tm-list .member-card')], keys = cards.map(c => norm(c.textContent)); let max = 50;
     const drawM = () => { const q = norm($('#tm-q')?.value).split(/\s+/).filter(Boolean); let n = 0, rest = 0; cards.forEach((c, k) => { const ok = q.every(w => keys[k].includes(w)); c.hidden = !(ok && n < max); if (ok) { n++; if (n > max) rest++; } }); const b = $('#tm-more'); if (b) b.hidden = !rest; };
     let qt; $('#tm-q')?.addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(() => { max = 50; drawM(); }, 150); });
     $('#tm-more').onclick = () => { max += 50; drawM(); };
     drawM(); }
-  view.addEventListener('click', async e => {
+  V.addEventListener('click', async e => {
     const r = e.target.closest('[data-resend]'); if (r) return shareInvite(r.dataset.resend, r.dataset.name, r.dataset.code);
     const d = e.target.closest('[data-del]');
     if (d && await confirmBox('Annuler cette invitation ?', esc(d.dataset.del), 'Annuler l’invitation')) {
