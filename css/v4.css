@@ -2998,3 +2998,32 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
   main.v-home > .section-head:has(+ .reg-grid) { order: -5; display: none; }
   main.v-home > .reg-grid { order: -4; margin: 0 0 24px; }
 }
+/* v5.23.3 : accueil téléphone — plus de bouton flottant (il cachait les chiffres) ; la fin de page ne garde que la place de la barre du bas */
+@media (max-width: 1023px) {
+  .home-report { display: none !important; }
+  main.v-home { padding-bottom: calc(var(--safe-b) + 96px); }
+  .todo-banner .tb-row b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb-meta small { font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+}
+@media (max-width: 1023px) { .reg-grid .reg-tile { justify-content: flex-start; padding-top: 18px; } .reg-grid .reg-tile .reg-ic { flex: none; } }
+/* v5.23.3 : la cinématique revient — le trait ambre de l'onglet actif glisse d'un onglet à l'autre (avec un léger étirement), les tuiles se soulèvent au survol sur PC */
+@media (max-width: 1023px) {
+  #tab-lens, #tab-lens.on { display: block !important; }
+  #tab-lens { top: -1px; height: 4px; border-radius: 0; background: transparent; box-shadow: none; z-index: 2; }
+  #tab-lens::before { content: ""; position: absolute; top: 0; left: 50%; width: 40px; margin-left: -20px; height: 4px; border-radius: 0 0 4px 4px; background: #F5A300; }
+  :root[data-theme="dark"] #tab-lens { background: transparent; }
+  #tab-lens.move { animation: lens-bar 380ms cubic-bezier(.32,.72,0,1); }
+  @keyframes lens-bar { 0% { scale: 1 1; } 45% { scale: 1.9 1; } 100% { scale: 1 1; } }
+  #tabbar a.on::after { display: none; }
+  #tabbar a .ic { transition: transform 160ms var(--ease-out, ease-out); }
+  #tabbar a:active .ic { transform: scale(.88); }
+  #tabbar a.on .ic { animation: tab-ic-pop 300ms cubic-bezier(.32,.72,0,1); }
+  @keyframes tab-ic-pop { 0% { transform: scale(.86); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
+}
+@media (max-width: 1023px) and (prefers-reduced-motion: reduce) { #tab-lens.move, #tabbar a.on .ic { animation: none; } }
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  main.v-home > .reg-grid .reg-tile:hover { transform: translateY(-3px); box-shadow: 0 0 0 1px var(--line-2), 0 12px 28px rgba(11,45,91,.12); }
+  main.v-home > .reg-grid .reg-tile:hover .reg-ic { transform: scale(1.06); }
+  main.v-home > .reg-grid .reg-tile .reg-ic { transition: transform 200ms var(--ease-out, ease-out); }
+}
+@media (min-width: 1024px) and (prefers-reduced-motion: reduce) { main.v-home > .reg-grid .reg-tile:hover, main.v-home > .reg-grid .reg-tile:hover .reg-ic { transform: none; } }

@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.23.2';
+export const APP_VERSION = '5.23.3';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1020,7 +1020,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
-  ['5.23', 'Décembre 2026', ['À faire sur téléphone : une seule liste rangée par urgence, avec des filtres par sujet.', 'Accueil sur téléphone : le nombre de choses à faire et les plus urgentes en premier, bouton « Signaler une observation » sous le pouce.', 'Barre du bas plus nette : onglet actif marqué d’un trait ambre.', 'Accueil sur PC : les raccourcis de création reviennent tout en haut de la page, avec leur icône illustrée.']],
+  ['5.23', 'Décembre 2026', ['À faire sur téléphone : une seule liste rangée par urgence, avec des filtres par sujet.', 'Accueil sur téléphone : le nombre de choses à faire et les plus urgentes en premier, bouton « Signaler une observation » sous le pouce.', 'Barre du bas plus nette : onglet actif marqué d’un trait ambre.', 'Accueil sur PC : les raccourcis de création reviennent tout en haut de la page, avec leur icône illustrée.', 'Accueil sur téléphone : le gros bouton jaune « Signaler une observation » est retiré (doublon de la tuile Observation, il cachait le contenu) ; lignes « À faire » plus nettes.']],
   ['5.21', 'Décembre 2026', ['Plan : la photo est légèrement adoucie pour que les pastilles ressortent.', 'Équipement : « Demandes » rejoint les onglets, au lieu d’un bouton isolé.', 'Incident grave : carte cerclée de rouge, comme les actions en retard.', 'Fiche d’incident : « Annuler » devient discret, « Valider » reste le seul bouton principal.', 'Titres en français : Plans de levage, Base documentaire, Indicateurs HSE.', 'Nouveau permis : le nom français en premier.', 'RAMS : barre « Encore N champs » et bouton d’envoi sous le pouce, comme le permis.', 'Accueil sur PC : raccourcis de création avec pastille de couleur par module et une ligne d’explication.']],
   ['5.20', 'Décembre 2026', ['Tableau des actions sur PC : les colonnes vides ne s’affichent plus.', 'Accueil : toutes les tuiles ont la même hauteur.', 'Plan sur téléphone : un fondu au bord montre que les filtres défilent.']],
   ['5.19', 'Décembre 2026', ['Nouveau style : cartes plus nettes posées sur le fond, et le bandeau bleu marine qui passe sous une feuille arrondie sur téléphone.', 'Retard beaucoup plus visible (pastille rouge pleine avec horloge, carte cerclée) ; la priorité se lit par un chevron et un mot, pas seulement par la couleur.', 'Un seul style d’onglets dans toute l’app ; un seul bouton principal sur la fiche action.', 'Accueil sur PC : les chiffres du jour et les éléments à traiter d’abord, les raccourcis de création ensuite, plus discrets.', 'Plan sur PC : chaque ligne de la liste commence par ce qui a été constaté.', 'Nettoyage : plus de « — » ni de « Action libre » sur les cartes.']],
@@ -1266,7 +1266,6 @@ async function vHome() {
       return `<nav class="home-kpi" aria-label="Chantier en bref">${modOff('incident') ? '' : k('#/incidents', incO.length, grave ? `incident${incO.length > 1 ? 's' : ''} · ${grave} grave${grave > 1 ? 's' : ''}` : `incident${incO.length > 1 ? 's' : ''} ouvert${incO.length > 1 ? 's' : ''}`, grave)}${modOff('action') ? '' : k('#/actions', late.length, `action${late.length > 1 ? 's' : ''} en retard`, true)}${modOff('permit') ? '' : k('#/permits', permP, 'permis à approuver', false)}${eqDue && !modOff('equipment') ? `<a class="hk pc-block ${eqLateN ? 'warn' : ''}" href="#/equipment"><b>${eqDue}</b><span>équipement${eqDue > 1 ? 's' : ''} à contrôler${eqLateN ? ` · ${eqLateN} en retard` : ''}</span></a>` : ''}</nav>`; })()}
     <a class="lift-banner" id="lift-banner" href="#/map?view=lift" hidden></a>
     <a class="todo-banner" id="todo-banner" href="#/todo" hidden></a>
-    ${modOff('observation') ? '' : `<button type="button" class="home-report" data-mod="observation">${ic('camera', 24)}Signaler une observation</button>`}
     ${notices}
     <section class="home-hero">
       <div class="hero-id">
@@ -5801,7 +5800,7 @@ async function homeInbox(acts, subs, prof, opt = {}) {
   const n = b => (b.acts || b.rows).length;
   const any = B.some(n);
   // aperçu de l'accueil : les premiers éléments à traiter (les plus urgents d'abord)
-  TODO_TOP = B.filter(b => !['assigned', 'req', 'mymat'].includes(b.k)).flatMap(b => b.acts ? b.acts.map(a => ({ href: '#/action/' + a.id, title: a.observation || a.corrective || 'Action', sub: [b.t, actionRef(a)].filter(Boolean).join(' · '), date: a.dueDate, late: isLate(a), c: b.c, icon: b.icon }))
+  TODO_TOP = B.filter(b => !['assigned', 'req', 'mymat'].includes(b.k)).flatMap(b => b.acts ? b.acts.map(a => ({ href: '#/action/' + a.id, title: a.observation || a.corrective || 'Action', ref: actionRef(a) || (a.zone ? 'Zone ' + String(a.zone).replace(/^zone\s+/i, '') : ''), sub: [b.t, actionRef(a)].filter(Boolean).join(' · '), date: a.dueDate, late: isLate(a), c: b.c, icon: b.icon }))
     : (b.rows || []).map(r => ({ ...r, sub: [b.t, r.ref].filter(Boolean).join(' · '), c: b.c, icon: b.icon })))
     .sort((x, y) => (y.late ? 1 : 0) - (x.late ? 1 : 0) || String(x.date || '9').localeCompare(String(y.date || '9')));
   setTodoBadge(B.filter(b => !['assigned', 'req', 'mymat'].includes(b.k)).reduce((t, b) => t + n(b), 0));
@@ -5826,7 +5825,7 @@ function setTodoBadge(n = lastTodoN) {
     const due = r => { if (!r.date) return ''; const d = String(r.date).slice(0, 10), k = daysTo(d);
       return r.late ? `<span class="t-badge late">${ic('clock', 14)}${k < 0 ? `${-k} j de retard` : 'En retard'}</span>` : k === 0 ? `<span class="t-badge soon">${ic('clock', 14)}Aujourd’hui</span>` : `<span class="tb-date">${dateFR(d).slice(0, 5)}</span>`; };
     tb.innerHTML = `<div class="tb-head"><span><span class="tb-k">À faire</span><span class="tb-big"><b>${n}</b><span>${n > 1 ? 'éléments' : 'élément'}</span></span></span><span class="tb-all">Tout voir ${ic('chevron', 16)}</span></div>
-      ${TODO_TOP.slice(0, 2).map(r => `<span class="tb-row" data-go="${esc(r.href)}"><span class="t-tile">${ic(r.icon, 20)}</span><span class="grow"><b class="ellip">${esc(r.title || '—')}</b><span class="tb-meta">${due(r)}<small class="ellip">${esc(r.sub || '')}</small></span></span><span class="t-chev">${ic('chevron', 18)}</span></span>`).join('')}`;
+      ${TODO_TOP.slice(0, 2).map(r => `<span class="tb-row" data-go="${esc(r.href)}"><span class="t-tile">${ic(r.icon, 20)}</span><span class="grow"><b class="ellip">${esc(r.title || '—')}</b><span class="tb-meta">${due(r)}<small class="ellip">${esc(r.ref || '')}</small></span></span><span class="t-chev">${ic('chevron', 18)}</span></span>`).join('')}`;
     tb.onclick = e => { const g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); location.hash = g.dataset.go; } };
   }
   document.querySelectorAll('#tabbar a[data-tab="todo"]').forEach(t => {
