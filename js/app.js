@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.31';
+export const APP_VERSION = '5.32';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1051,6 +1051,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.32', 'Décembre 2026', ['Configuration du projet en 6 étapes, dans l’ordre où l’on règle un chantier : le projet, entreprises et organigramme, personnes et accès, modules, documents et circuits, plan et zones, plus un bloc Contrôle (propriétaire, verrous, historique, archivage). Chaque réglage n’est plus qu’à un seul endroit, chaque étape a son voyant, et une étape verrouillée par le créateur s’ouvre en lecture seule.']],
   ['5.31', 'Décembre 2026', ['Types de documents et circuits modulables : en plus des permis, RAMS et plans de levage, chaque projet crée ses propres types de documents (nom, couleur, icône, qui peut les demander). Chaque type a de 0 à 6 signatures dans l’ordre voulu, fixes ou relatives au demandeur (« du niveau au-dessus », « de l’entreprise qui demande »), avec un aperçu des vrais noms. 0 signature = valable dès le dépôt. Contrôlé par le serveur.', 'Le propriétaire d’un projet peut nommer d’autres admins sur son projet ; l’admin d’une entreprise règle les fonctions de son entreprise (ajouter, masquer, renommer) ; un lien de création peut démarrer un projet vierge.']],
   ['5.30', 'Décembre 2026', ['Propriétaire de projet : Atlas se donne à n’importe quel maillon. Un créateur envoie un lien à usage unique (ou un QR code) : la personne crée son projet, choisit sa place (client, entrepreneur général, sous-traitant) et en devient propriétaire. Elle règle tout son projet, organigramme et fonctions compris, et invite son équipe ; elle ne voit aucun autre projet. Le créateur choisit les réglages de départ et ce qui reste verrouillé.', 'Mode réunion : un créateur prépare le projet avec la personne puis le lui remet en un geste. Chaque passage d’un créateur dans un projet est noté et visible du propriétaire. Une carte « Mise en route » guide le propriétaire jusqu’à un projet complet.']],
   ['5.28', 'Décembre 2026', ['Admin d’entreprise : un compte limité à une entreprise peut être nommé admin de son entreprise. Dans « Mon entreprise », il invite ses personnes, crée des accès QR, tient la liste de son personnel et choisit leurs fonctions, sans jamais donner plus de droits que les siens. Tout est contrôlé par le serveur.', 'Une personne peut tenir plusieurs fonctions sur un chantier (ex. conducteur et lift director) : elle peut signer aux étapes de chacune, ses accès restent ceux de sa fonction principale. Contrôlé par le serveur.', 'Organigramme : chaque personne est reliée à son entreprise de l’annuaire ; les comptes sans entreprise reconnue sont signalés avec un bouton pour les relier.', 'Organigramme : toucher une fonction montre qui l’occupe, permet de la donner à quelqu’un et de voir l’app comme cette fonction ; bouton « Hiérarchie » par entreprise, du plus haut au plus bas.', 'Organigramme du projet : client, entrepreneur général et sous-traitants empilés, chaque entreprise avec ses familles et ses fonctions, repliées par défaut ; les fonctions qui signent un circuit et sans personne sont marquées « à désigner ».', 'Organigramme : filtres (occupées, dans un circuit, à désigner), recherche, et vue tableau des fonctions par entreprise.', 'Créateurs : chaque niveau se renomme, avec ses fonctions et leur nom à ce niveau (ex. EHS Lead chez le client) ; chaque entreprise hérite des fonctions de son niveau et peut en masquer ou en ajouter ; un rang de sous-traitants en plus si besoin.']],
@@ -1274,13 +1275,8 @@ async function firstName() {
 async function setupCard() {
   if (!PROJECT || !cloud.isProjOwner(PROJECT)) return '';
   try { await loadDir(); } catch { /* hors ligne */ }
-  const plans = await db.all('plans'), L = projLamps(PROJECT, plans), todo = L.filter(x => !x.ok);
-  const orgOk = !!(PROJECT.org && Object.keys(PROJECT.org).length) || (PROJECT.companyIds || []).length > 1;
-  const steps = [
-    ['Organigramme et fonctions', orgOk, `#/project/${PROJECT.id}/org`, 'Niveaux, entreprises, qui occupe quelle fonction'],
-    ...L.map(x => [x.l, x.ok, `#/project/${PROJECT.id}`, x.hint || '']),
-    ['Inviter son équipe', teamOn() && projPeople(PROJECT).length > 1, '#/team', 'Chacun reçoit un lien ou un QR code'],
-  ];
+  const plans = (await db.all('plans')).filter(x => pid(x) === PROJECT.id);
+  const steps = cfgState(PROJECT, plans).filter(x => x.n).map(x => [`${x.n} · ${x.t}`, x.ok || x.locked, `#/project/${PROJECT.id}/s/${x.k}`, x.locked ? 'Réglé par le créateur' : x.hint || x.d]);
   const left = steps.filter(x => !x[1]).length;
   if (!left) return '';
   return `<section class="card setup-card"><div class="setup-h"><span class="set-ic">${ic('gear', 20)}</span><span class="grow"><b>Mise en route de votre projet</b><small>${left} réglage${left > 1 ? 's' : ''} sur ${steps.length} à faire · vous pouvez le faire à votre rythme</small></span></div>
@@ -7374,7 +7370,7 @@ async function vStudio() {
         ${own ? tool('href="#/feedback"', 'bulb', 'Retours et idées', nFb ? `${nFb} à traiter` : 'Ce que l’équipe propose ou signale') : ''}</div>
       <div class="ck-tg"><h4>Chantier</h4>
         ${tool('href="#/companies"', 'building', 'Annuaire des entreprises', `${nComp} entreprise${nComp > 1 ? 's' : ''} · à cocher projet par projet`)}
-        ${tool('data-tool="rules"', 'permit', 'Qui valide quoi', 'Permis, RAMS et plans de levage')}</div>
+        ${PROJECT ? tool(`href="#/project/${esc(PROJECT.id)}/s/docs"`, 'permit', 'Documents et circuits', 'Qui demande, qui signe : un seul endroit') : ''}</div>
       <div class="ck-tg"><h4>Application</h4>
         ${teamOn() && own ? tool('data-tool="backup"', 'download', 'Sauvegarde complète', 'Toutes les données et les photos') : ''}
         ${tool('href="#/settings"', 'gear', 'Réglages de l’app', 'Nom, logo, langue, sécurité')}</div>
@@ -7985,8 +7981,77 @@ function ownerCardHTML(p) {
         <p class="muted small" style="margin:6px 0 0">Chaque fois qu’un créateur de l’app ouvre ce projet, c’est noté ici. Ses modifications apparaissent dans l’historique ci-dessus.</p></div>` : ''}
     </div>`;
 }
-async function vProject(id) {
-  if (!cloud.isAdmin()) return vNotFound();
+// ---------- v5.32 : configuration du projet en 6 étapes + contrôle (fiche 24) — chaque réglage à un seul endroit ----------
+const CFG_STEPS = [
+  { k: 'projet', n: 1, t: 'Le projet', d: 'Nom, site, dates, contact HSE, urgence, logos, couleurs', icon: 'building', secs: ['sec-id', 'sec-look', 'sec-sos'] },
+  { k: 'org', n: 2, t: 'Entreprises et organigramme', d: 'Client, entrepreneur, sous-traitants, fonctions, hiérarchie', icon: 'users', secs: ['sec-comp', 'sec-org', 'sec-roles'], lock: 'org' },
+  { k: 'acces', n: 3, t: 'Personnes et accès', d: 'Qui fait partie du projet, avec quelle fonction et quels droits', icon: 'shield', secs: ['sec-team', 'sec-lift'] },
+  { k: 'modules', n: 4, t: 'Modules', d: 'Ce qui est actif, leurs noms, assistant IA', icon: 'grid', secs: ['sec-mods', 'sec-mnames'], lock: 'modules' },
+  { k: 'docs', n: 5, t: 'Documents et circuits', d: 'Types de documents, qui les demande, qui signe', icon: 'permit', secs: ['sec-flow'], lock: 'flows' },
+  { k: 'plan', n: 6, t: 'Plan et zones', d: 'Plans du chantier et zones tracées', icon: 'map', secs: ['sec-plans'] },
+  { k: 'controle', n: 0, t: 'Contrôle', d: 'Propriétaire, verrous, historique, dossier Excel, archivage', icon: 'eye', secs: ['sec-log', 'sec-owner'] },
+];
+/** état de chaque étape : ok / todo / lock — même règle partout (page du projet, mise en route, espace créateur) */
+function cfgState(p, plans) {
+  const L = Object.fromEntries(projLamps(p, plans).map(x => [x.k, x]));
+  const ok = { projet: !!(p.name && p.site && p.helpEmail), org: (p.companyIds || []).length > 0 || !!(p.mainCompany || p.client),
+    acces: !teamOn() || (L.admin?.ok !== false && projPeople(p).length > 1), modules: true, docs: L.flow ? L.flow.ok : true, plan: !!(L.plan?.ok && L.zones?.ok), controle: true };
+  const hint = { projet: !p.site ? 'Site à préciser' : !p.helpEmail ? 'Contact HSE à préciser' : '', org: '', acces: L.admin && !L.admin.ok ? L.admin.hint : teamOn() && projPeople(p).length < 2 ? 'Invitez votre équipe' : '',
+    docs: L.flow && !L.flow.ok ? L.flow.hint : '', plan: !L.plan?.ok ? 'Aucun plan pour l’instant' : !L.zones?.ok ? 'Zones à tracer' : '' };
+  return CFG_STEPS.map(S => ({ ...S, ok: ok[S.k], hint: hint[S.k] || '', locked: !!S.lock && partLocked(p, S.lock) && !cloud.isOwner() }));
+}
+/** page d'une étape : on garde seulement ses blocs (les autres sont masqués, rien n'est perdu) et on déplace les champs mélangés */
+function cfgFilter(ST, p) {
+  const root = view.querySelector('#sec-id')?.parentElement || view; // la page du projet est dans un conteneur
+  const rail = view.querySelector('.cfg-rail'); if (rail) rail.style.display = 'none'; view.querySelector('.cfg')?.classList.add('cfg-step'); // les voyants sont sur la page des étapes
+  const kids = [...root.children]; let cur = 'sec-id';
+  const textKey = { 'Lift director du projet': 'sec-lift', 'Noms des modules': 'sec-mnames' };
+  for (const el of kids) {
+    if (el.classList.contains('section-head')) cur = el.id || textKey[el.querySelector('span')?.textContent?.trim()] || cur;
+    else if (el.id === 'sec-org') cur = 'sec-org';
+    else if (el.classList.contains('team-card') || el.id === 'sec-team') cur = 'sec-team';
+    el.dataset.sec = cur;
+  }
+  // champs mélangés de « Réglages du projet » : chacun dans son étape
+  const set = kids.filter(el => el.dataset.sec === 'sec-set');
+  const box = document.createElement('div'); box.className = 'card cfg-moved';
+  const take = sel => { const n = view.querySelector(sel); return n ? (n.closest('.btns > div') || n.closest('label') || n) : null; };
+  const moves = { projet: ['[data-k="startDate"]', '[data-k="endDate"]'], org: ['[data-k="client"]', '[data-k="mainCompany"]'], modules: ['[data-pflag="aiOff"]'], docs: ['[data-k="ramsDays"]'] }[ST.k] || [];
+  for (const sel of moves) { const n = take(sel); if (n) box.append(n); }
+  const hide = el => { el.hidden = true; el.style.display = 'none'; }, show = el => { el.hidden = false; el.style.display = ''; };
+  const famHead = kids.find(el => el.classList.contains('section-head') && /Familles/.test(el.textContent));
+  let inFam = false;
+  for (const el of kids) { if (el === famHead) inFam = true; else if (el.classList.contains('section-head')) inFam = false; if (inFam) el.dataset.sec = 'sec-fam'; }
+  for (const el of kids) (ST.secs.includes(el.dataset.sec) || (ST.k === 'org' && el.dataset.sec === 'sec-fam')) ? show(el) : hide(el);
+  if (ST.k === 'org') kids.filter(el => el.dataset.sec === 'sec-fam').forEach(el => root.append(el));
+  if (ST.k === 'docs') kids.filter(el => el.dataset.sec === 'sec-flow' && !el.classList.contains('section-head') && !el.classList.contains('org-entry')).forEach(hide);
+  if (box.children.length) { const first = kids.find(el => el.style.display !== 'none'); if (first) (first.classList.contains('section-head') ? first : first).after(box); else root.prepend(box); }
+  if (ST.locked || (ST.lock && partLocked(p, ST.lock) && !cloud.isOwner())) {
+    view.querySelectorAll('input, select, textarea, button:not([data-close])').forEach(x => { if (!x.closest('[hidden]')) x.disabled = true; });
+    view.insertAdjacentHTML('afterbegin', `<p class="cfg-lock">${ic('lock', 16)} Réglé par le créateur de l’app : lecture seule.</p>`);
+  }
+  if (ST.k === 'acces') view.insertAdjacentHTML('beforeend', `<a class="card org-entry" href="#/team">${ic('users', 22)}<span class="grow"><b>Inviter et régler les accès</b><small>Comptes, invitations, droits, admins du projet, admins d’entreprise</small></span>${ic('chevron', 18)}</a>`);
+  const i = CFG_STEPS.findIndex(x => x.k === ST.k), nx = CFG_STEPS[i + 1];
+  view.insertAdjacentHTML('beforeend', `<div class="cfg-next">${nx ? `<a class="btn primary block" href="#/project/${esc(p.id)}/s/${nx.k}">${nx.n ? `Étape suivante : ${esc(nx.t)}` : 'Contrôle du projet'} ${ic('chevron', 18)}</a>` : ''}<a class="btn block" href="#/project/${esc(p.id)}">Retour aux étapes</a></div>`);
+}
+async function vProjectHub(id) {
+  if (!cloud.isAdmin() && cloud.enabled) return vNotFound();
+  const p = await db.get('projects', id); if (!p) return vNotFound();
+  if (p.projOwnerEmail && cloud.isOwner()) cloud.logVisit(p.id);
+  if (teamOn()) { await loadDir(); await loadStaff(); }
+  const plans = (await db.all('plans')).filter(x => pid(x) === p.id), st = cfgState(p, plans), steps = st.filter(x => x.n), done = steps.filter(x => x.ok || x.locked).length;
+  const own = cloud.isOwner(), showCtl = own || cloud.isProjOwner(p) || cloud.isAdmin() || !cloud.enabled;
+  setTop({ title: 'Configuration du projet', sub: [p.name, p.projOwnerEmail ? 'propriétaire : ' + p.projOwnerEmail : ''].filter(Boolean).join(' · '), back: '#/studio' });
+  view.className = 'v-cfg v-hub';
+  const row = S => `<a class="hub-step ${S.locked ? 'lock' : S.ok ? 'ok' : 'todo'}" href="#/project/${esc(p.id)}/s/${S.k}"><span class="hub-dot">${S.locked ? ic('lock', 15) : S.ok && S.n ? ic('check', 15) : S.n || ic(S.icon, 15)}</span>
+    <span class="grow"><b>${S.n ? S.n + ' · ' : ''}${esc(S.t)}</b><small>${esc(S.locked ? 'Réglé par le créateur · lecture seule' : S.hint || S.d)}</small></span>${ic('chevron', 18)}</a>`;
+  view.innerHTML = `<div class="hub-head"><div class="st-bar" role="img" aria-label="${done} étapes sur ${steps.length}">${steps.map((x, k) => `<i class="${x.ok || x.locked ? 'ok' : ''}" style="--i:${k}"></i>`).join('')}</div>
+      <p class="muted small" style="margin:6px 2px 0">${done === steps.length ? `${ic('check', 14)} Projet prêt pour l’équipe` : `${done} étape${done > 1 ? 's' : ''} sur ${steps.length} · prêt pour l’équipe quand tout est vert`}</p></div>
+    <div class="hub-list">${steps.map(row).join('')}</div>
+    ${showCtl ? `<div class="section-head"><span>Contrôle</span></div><div class="hub-list">${row({ ...st.find(x => x.k === 'controle'), t: 'Propriétaire, verrous et historique', d: 'Passages des créateurs, dossier Excel, archivage' })}</div>` : ''}`;
+}
+async function vProject(id, step) {
+  if (!cloud.isAdmin() && cloud.enabled) return vNotFound();
   const isNew = id === 'new';
   if (isNew && !cloud.isOwner()) return vNotFound();
   const others = isNew ? (await db.all('projects')).filter(x => !x.archived).sort((a, b) => a.name.localeCompare(b.name)) : [];
@@ -7994,7 +8059,8 @@ async function vProject(id) {
   if (!p) return vNotFound();
   if (!isNew && p.projOwnerEmail && cloud.isOwner()) cloud.logVisit(p.id);
   if (!isNew && teamOn()) { await loadStaff(); SUBNAME = Object.fromEntries((await db.all('subs')).map(x => [x.id, x.name || ''])); } // v5.10 : personnel des entreprises compté dans l'équipe du projet
-  setTop({ title: isNew ? 'Nouveau projet' : p.name, sub: isNew ? 'Donnez-lui un nom : vous réglerez le reste juste après' : 'Configuration du projet', back: '#/studio' });
+  const ST = !isNew && step ? CFG_STEPS.find(x => x.k === step) : null;
+  setTop({ title: isNew ? 'Nouveau projet' : ST ? ST.t : p.name, sub: isNew ? 'Donnez-lui un nom : vous réglerez le reste juste après' : ST ? p.name : 'Configuration du projet', back: isNew ? '#/studio' : `#/project/${p.id}` });
   view.className = 'v-cfg';
   const { allSubs } = await maps();
   const plans = isNew ? [] : (await db.all('plans')).filter(x => pid(x) === p.id);
@@ -8231,6 +8297,7 @@ async function vProject(id) {
     });
   };
   drawLog();
+  if (ST) cfgFilter(ST, p);
   $('#p-ho')?.addEventListener('click', () => handOverSheet(p, () => render()));
   $('#p-unho')?.addEventListener('click', async () => {
     if (!await confirmBox('Reprendre le projet ?', 'La personne reste admin de ce projet mais n’en est plus propriétaire. Les comptes « tous les projets » y auront de nouveau accès.', 'Reprendre')) return;
@@ -8911,7 +8978,7 @@ async function vTeam() {
   const byOwner = new Map(); insps.forEach(i => { if (!byOwner.has(i.owner)) byOwner.set(i.owner, []); byOwner.get(i.owner).push(i); });
   view.innerHTML = `
     <a class="btn primary big" href="#/invite">${ic('plus')} Inviter une personne</a>
-    <a class="card link levels-link" href="#/levels"><span class="help-ic" style="--mc:#4C2FA8">${ic('shield', 22)}</span><span class="grow"><b>Hiérarchie d’approbation</b><small class="muted">Qui est au-dessus de qui pour vérifier et approuver</small></span>${ic('chevron', 18)}</a>
+    <a class="card link levels-link" href="${PROJECT ? `#/project/${esc(PROJECT.id)}/org` : "#/levels"}"><span class="help-ic" style="--mc:#4C2FA8">${ic('shield', 22)}</span><span class="grow"><b>Hiérarchie d’approbation</b><small class="muted">Qui est au-dessus de qui pour vérifier et approuver</small></span>${ic('chevron', 18)}</a>
     <div class="section-head"><span>Membres</span><span class="muted small">${t.profiles.length}</span></div>
     ${t.profiles.length > 12 ? `<div class="a-search tm-search">${ic('search', 18)}<input class="in" id="tm-q" type="search" placeholder="Rechercher un nom, une fonction, une entreprise…" aria-label="Rechercher un membre" autocomplete="off" enterkeyhint="search"></div>` : ''}
     <div id="tm-list">${t.profiles.map(p => {
@@ -8948,6 +9015,7 @@ async function vTeam() {
 
 /** Hiérarchie d'approbation du projet : un niveau par fonction (plus haut = peut approuver les niveaux en dessous) */
 async function vLevels() {
+  if (PROJECT?.id) { location.replace(`#/project/${PROJECT.id}/org`); return; } // v5.32 : la hiérarchie se règle dans l'organigramme
   if (!canSet(PROJECT, 'org')) return vNotFound();
   setTop({ title: 'Hiérarchie d’approbation', sub: PROJECT?.name || '', back: '#/team' });
   const p = await db.get('projects', PROJECT.id);
@@ -9798,7 +9866,9 @@ const routes = [
   [/^\/project\/([^/]+)\/org$/, vOrg, 'studio'],
   [/^\/project\/([^/]+)\/doctypes$/, vDocTypes, 'studio'],
   [/^\/project\/([^/]+)\/doctype\/([^/]+)$/, vDocType, 'studio'],
-  [/^\/project\/([^/]+)$/, vProject, 'studio'],
+  [/^\/project\/new$/, () => vProject('new'), 'studio'],
+  [/^\/project\/([^/]+)\/s\/([a-z]+)$/, vProject, 'studio'],
+  [/^\/project\/([^/]+)$/, vProjectHub, 'studio'],
   [/^\/plan\/([^/]+)\/zones$/, vZones, 'home'],
   [/^\/companies$/, vCompanies, 'more'],
   [/^\/team$/, vTeam, 'more'],

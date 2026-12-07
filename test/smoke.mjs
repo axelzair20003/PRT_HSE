@@ -39,7 +39,7 @@ for (const vp of [{ name: 'téléphone', width: 390, height: 844, isMobile: true
     };
   });
   const routes = ['', 'todo', 'menu', 'map', 'audits', 'subs', 'observations', `obs/${ids.o}`, 'actions', `action/${ids.a}`, 'incidents', `incident/${ids.i}`, 'permits', `permit/${ids.p}`,
-    'rams', `rams/${ids.r}`, 'events', `event/${ids.e}`, 'equipment', `equip/${ids.q}`, 'chemicals', `chem/${ids.c}`, 'metrics', `metric/${ids.m}`, 'kb', 'stats', 'settings', 'privacy', 'projects', 'companies', 'team', 'start', 'project/proj-sam2a/org', 'project/proj-sam2a/doctypes', 'project/proj-sam2a/doctype/permit'];
+    'rams', `rams/${ids.r}`, 'events', `event/${ids.e}`, 'equipment', `equip/${ids.q}`, 'chemicals', `chem/${ids.c}`, 'metrics', `metric/${ids.m}`, 'kb', 'stats', 'settings', 'privacy', 'projects', 'companies', 'team', 'start', 'project/proj-sam2a/org', 'project/proj-sam2a/doctypes', 'project/proj-sam2a/doctype/permit', 'project/proj-sam2a/s/projet', 'project/proj-sam2a/s/org', 'project/proj-sam2a/s/acces', 'project/proj-sam2a/s/modules', 'project/proj-sam2a/s/docs', 'project/proj-sam2a/s/plan', 'project/proj-sam2a/s/controle'];
   for (const r of routes) {
     cur = r; await page.goto(URL0 + '#/' + r, { waitUntil: 'networkidle0' }); await new Promise(x => setTimeout(x, 400));
     await page.waitForFunction(() => (document.querySelector('#view')?.innerText || '').trim().length >= 5, { timeout: 3000 }).catch(() => {}); // premier affichage parfois plus lent (machine de test chargée)
@@ -83,4 +83,4 @@ for (const vp of [{ name: 'téléphone', width: 390, height: 844, isMobile: true
 }
 await browser.close(); server.close();
 if (fails.length) { console.error('ÉCHEC\n' + fails.join('\n')); process.exit(1); }
-console.log('Test de fumée OK : 34 écrans × téléphone et PC + 4 parcours clés, aucune erreur');
+console.log('Test de fumée OK : 41 écrans × téléphone et PC + 4 parcours clés, aucune erreur');

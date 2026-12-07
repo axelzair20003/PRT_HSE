@@ -3457,3 +3457,19 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; c
 .cr-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; }
 .cr-on { display: flex; gap: 8px; align-items: center; min-height: 44px; font-size: 14px; }
 .cr-name { min-height: 40px; font-size: 15px; }
+/* v5.32 — configuration du projet en 6 étapes */
+.v-hub { display: grid; gap: 10px; align-content: start; }
+.hub-list { display: grid; gap: 8px; }
+.hub-step { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 14px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--ink); text-decoration: none; }
+.hub-step b { display: block; font-size: 15.5px; } .hub-step small { color: var(--muted); font-size: 13px; }
+.hub-dot { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; font-weight: 700; font-size: 14px; background: #FAEEDA; color: #633806; }
+.hub-step.ok .hub-dot { background: #E7F5EC; color: #1E6B3A; }
+.hub-step.lock .hub-dot { background: var(--surface-2); color: var(--muted); }
+:root[data-theme="dark"] .hub-dot { background: #3A2A10; color: #F5C46B; }
+:root[data-theme="dark"] .hub-step.ok .hub-dot { background: #173524; color: #9BE0B3; }
+.cfg-lock { display: flex; gap: 8px; align-items: center; margin: 0 2px 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); color: var(--muted); font-size: 14px; }
+.cfg-next { display: grid; gap: 8px; margin-top: 18px; }
+.cfg-next .btn.primary { display: flex; justify-content: center; align-items: center; gap: 6px; }
+.cfg-moved .btns > div, .cfg-moved > label { margin-bottom: 8px; }
+.cfg.cfg-step { display: block; max-width: 860px; margin: 0 auto; }
+.v-hub { max-width: 860px; margin: 0 auto; width: 100%; }
