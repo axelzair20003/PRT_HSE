@@ -39,7 +39,7 @@ for (const vp of [{ name: 'téléphone', width: 390, height: 844, isMobile: true
     };
   });
   const routes = ['', 'todo', 'menu', 'map', 'audits', 'subs', 'observations', `obs/${ids.o}`, 'actions', `action/${ids.a}`, 'incidents', `incident/${ids.i}`, 'permits', `permit/${ids.p}`,
-    'rams', `rams/${ids.r}`, 'events', `event/${ids.e}`, 'equipment', `equip/${ids.q}`, 'chemicals', `chem/${ids.c}`, 'metrics', `metric/${ids.m}`, 'kb', 'stats', 'settings', 'privacy', 'projects', 'companies', 'team', 'start'];
+    'rams', `rams/${ids.r}`, 'events', `event/${ids.e}`, 'equipment', `equip/${ids.q}`, 'chemicals', `chem/${ids.c}`, 'metrics', `metric/${ids.m}`, 'kb', 'stats', 'settings', 'privacy', 'projects', 'companies', 'team', 'start', 'project/proj-sam2a/org'];
   for (const r of routes) {
     cur = r; await page.goto(URL0 + '#/' + r, { waitUntil: 'networkidle0' }); await new Promise(x => setTimeout(x, 400));
     await page.waitForFunction(() => (document.querySelector('#view')?.innerText || '').trim().length >= 5, { timeout: 3000 }).catch(() => {}); // premier affichage parfois plus lent (machine de test chargée)
