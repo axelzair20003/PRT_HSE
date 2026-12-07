@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.22.0';
+export const APP_VERSION = '5.22.1';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -5791,6 +5791,7 @@ async function homeInbox(acts, subs, prof, opt = {}) {
     : (b.rows || []).map(r => ({ ...r, sub: [b.t, r.ref].filter(Boolean).join(' · '), c: b.c, icon: b.icon })))
     .sort((x, y) => (y.late ? 1 : 0) - (x.late ? 1 : 0) || String(x.date || '9').localeCompare(String(y.date || '9')));
   setTodoBadge(B.filter(b => !['assigned', 'req', 'mymat'].includes(b.k)).reduce((t, b) => t + n(b), 0));
+  if (opt.todo) return todoLayout(B, subs);
   const head = b => `<div class="ib-h"><span class="ib-dot" style="--c:${b.c}">${ic(b.icon, 16)}</span><b>${esc(b.t)}</b><span class="ib-n">${n(b)}</span></div>`;
   const row = r => opt.todo ? todoRow(r, B.find(b => b.rows && b.rows.includes(r))) : `<a class="ib-row ${r.late ? 'late' : ''}" href="${r.href}"><span class="grow"><b class="ellip">${esc(r.title)}</b><small class="ellip">${esc([r.ref, r.sub].filter(Boolean).join(' · '))}</small></span>${r.date ? `<span class="ib-date">${dateFR(r.date)}</span>` : ''}${r.badge ? `<span class="stage-chip" style="--sc:${r.badge.c};--sf:${r.badge.fg || '#fff'}">${esc(r.badge.t)}</span>` : ''}</a>`;
   const block = b => `<section class="ib-block ${n(b) ? '' : 'ib-empty'}">${head(b)}
@@ -5841,18 +5842,53 @@ function todoActRow(a, subs) {
     ${meta ? `<small class="t-meta">${esc(meta)}</small>` : ''}${who}</span><span class="t-chev">${ic('chevron', 18)}</span></a>`;
 }
 function todoRow(r, b) {
-  const badge = r.late ? `<span class="t-badge late">${ic('clock', 14)}${esc(r.badge?.t || 'En retard')}</span>`
+  const d = r.date ? dateFR(String(r.date).slice(0, 10)).slice(0, 5) : '';
+  const lateTxt = b?.k === 'eq' ? (d ? `Contrôle dû le ${d}` : 'Contrôle en retard') : ['mret', 'mymat'].includes(b?.k) ? (d ? `Retour dû le ${d}` : 'Retour en retard') : (r.badge?.t || 'En retard');
+  const badge = r.late ? `<span class="t-badge late">${ic('clock', 14)}${esc(lateTxt)}</span>`
     : r.badge ? `<span class="stage-chip" style="--sc:${r.badge.c};--sf:${r.badge.fg || '#fff'}">${esc(r.badge.t)}</span>` : '';
+  const date = d && !r.late ? `<span class="t-date">${dateFR(String(r.date).slice(0, 10))}</span>` : '';
+  const sub = b?.k === 'eq' && /Zone /.test(r.sub || '') ? r.sub.slice(r.sub.lastIndexOf('Zone ')) : r.sub; // équipement : référence + zone, comme sur le terrain
+  const meta = `${r.ref ? `<span class="t-ref">${esc(r.ref)}</span>` : ''}${r.ref && sub ? ' · ' : ''}${esc(sub || '')}`;
   return `<a class="t-row" href="${r.href}"><span class="t-tile">${ic(b?.icon || 'file', 20)}</span><span class="t-body">
-    ${badge || r.date ? `<span class="t-top">${badge}${r.date ? `<span class="t-date">${dateFR(String(r.date).slice(0, 10))}</span>` : ''}</span>` : ''}
-    <b class="t-title">${esc(r.title || '—')}</b>${[r.ref, r.sub].filter(Boolean).length ? `<small class="t-meta">${esc([r.ref, r.sub].filter(Boolean).join(' · '))}</small>` : ''}</span><span class="t-chev">${ic('chevron', 18)}</span></a>`;
+    ${badge || date ? `<span class="t-top">${badge}${date}</span>` : ''}
+    <b class="t-title">${esc(r.title || '—')}</b>${r.ref || sub ? `<small class="t-meta">${meta}</small>` : ''}</span><span class="t-chev">${ic('chevron', 18)}</span></a>`;
+}
+// Écran À faire : filtres + sections par urgence (En retard → À valider → À faire → À suivre), tous sujets mélangés
+const T_CAT = { todo: 'act', verify: 'act', assigned: 'act', inc: 'inc', appr: 'perm', req: 'perm', eq: 'eq', mreq: 'eq', gate: 'eq', mret: 'eq', mlow: 'eq', mymat: 'eq' };
+const T_CAT_L = [['act', 'Mes actions'], ['inc', 'Incidents'], ['perm', 'Permis et RAMS'], ['eq', 'Équipements'], ['other', 'Autres']];
+const T_SEC = { verify: 'valid', inc: 'valid', appr: 'valid', met: 'valid', gate: 'valid', mreq: 'valid', assigned: 'follow', req: 'follow', mymat: 'follow' };
+function todoLayout(B, subs) {
+  const items = B.flatMap(b => b.acts
+    ? b.acts.map(a => ({ k: b.k, late: isLate(a), date: a.dueDate || '9999', html: todoActRow(a, subs) }))
+    : (b.rows || []).map(r => ({ k: b.k, late: !!r.late, date: String(r.date || '9999').slice(0, 10), html: todoRow(r, b) })))
+    .map(i => ({ ...i, cat: T_CAT[i.k] || 'other', sec: T_SEC[i.k] || 'todo' }));
+  const byDate = (x, y) => x.date.localeCompare(y.date);
+  const counted = items.filter(i => i.sec !== 'follow');
+  const late = counted.filter(i => i.late).sort(byDate), valid = counted.filter(i => !i.late && i.sec === 'valid').sort(byDate),
+    todo = counted.filter(i => !i.late && i.sec === 'todo').sort(byDate), follow = items.filter(i => i.sec === 'follow').sort(byDate);
+  const row = i => i.html.replace('<a class="t-row"', `<a class="t-row" data-cat="${i.cat}"`);
+  const sec = (cls, icon, title, note, list) => list.length ? `<section class="t-sec ${cls}"><div class="t-sec-h"><h2>${ic(icon, 20)}${title}</h2><span>${note}</span></div><div class="t-list">${list.map(row).join('')}</div></section>` : '';
+  const chips = [['all', 'Tout', counted.length], ...T_CAT_L.map(([k, l]) => [k, l, counted.filter(i => i.cat === k).length]).filter(c => c[2])]
+    .map(([k, l, n], j) => `<button type="button" class="t-chip ${j ? '' : 'on'}" data-f="${k}" aria-pressed="${j ? 'false' : 'true'}">${l} <b>${n}</b></button>`).join('');
+  if (!items.length) return `<div id="my-items" class="t-page"><div class="t-empty">${ic('check', 28)}<b>Rien à faire pour l’instant</b><span>Les actions, incidents et contrôles qui vous attendent apparaîtront ici.</span></div></div>`;
+  return `<div id="my-items" class="t-page"><div class="t-chips" role="group" aria-label="Filtrer la liste">${chips}</div>
+    ${sec('late', 'clock', 'En retard', 'Du plus ancien au plus récent', late)}
+    ${sec('', 'alert', 'À valider', valid.length, valid)}
+    ${sec('', 'action', 'À faire', 'Par échéance', todo)}
+    ${sec('follow', 'users', 'À suivre', 'Assignés ou demandés par moi', follow)}</div>`;
 }
 async function vTodo() {
   setTop({ title: 'À faire', sub: PROJECT?.name || '' });
   const [{ subs }, acts] = await Promise.all([maps(), pAll('actions')]);
   const prof = cloud.enabled ? await db.getMeta('profiles', {}) : {};
   view.classList.add('v-todo');
-  view.innerHTML = (await homeInbox(acts, subs, prof, { todo: true })).replace('<h2 class="items-title">Mes éléments à faire, vérifier ou suivre</h2>', '');
+  view.innerHTML = await homeInbox(acts, subs, prof, { todo: true });
+  view.querySelector('.t-chips')?.addEventListener('click', e => {
+    const c = e.target.closest('[data-f]'); if (!c) return;
+    view.querySelectorAll('.t-chip').forEach(x => { x.classList.toggle('on', x === c); x.setAttribute('aria-pressed', x === c ? 'true' : 'false'); });
+    view.querySelectorAll('.t-row').forEach(r => { r.hidden = c.dataset.f !== 'all' && r.dataset.cat !== c.dataset.f; });
+    view.querySelectorAll('.t-sec').forEach(x => { x.hidden = !x.querySelector('.t-row:not([hidden])'); });
+  });
 }
 async function vMenu() {
   setTop({ title: 'Suivi', sub: PROJECT?.name || '', actions: [{ icon: 'gear', aria: 'Réglages', onClick: () => location.hash = '#/settings' }] });
