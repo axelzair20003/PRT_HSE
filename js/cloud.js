@@ -625,3 +625,4 @@ export async function createLink(row) { const { data, error } = await sb.from('p
 export async function revokeLink(id) { const { error } = await sb.from('project_links').update({ revoked: true }).eq('id', id); if (error) throw error; }
 export const handOver = (pid, email, name) => anonRpc('hand_over', { pid, mail: email, person: name });
 export async function logVisit(pid) { if (!enabled || !isOwner() || !navigator.onLine) return; try { await sb.rpc('log_creator_visit', { pid }); } catch { /* sans gravité */ } }
+export async function setCompRoles(pid, add, hide, names) { const { error } = await sb.rpc('set_comp_roles', { pid, add_roles: add, hide_roles: hide, names }); if (error) throw new Error(error.message); }
