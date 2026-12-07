@@ -3047,3 +3047,12 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
 :root[data-theme="dark"] .lift-banner:not(.soon) .lb-ic { background: color-mix(in srgb, #F5A300 18%, var(--surface)); color: #FFC94D; }
 :root[data-theme="dark"] .lift-banner:not(.soon) small, :root[data-theme="dark"] .lift-banner:not(.soon) > svg:last-child { color: var(--muted); }
 @media (hover: hover) and (pointer: fine) { .lift-banner:not(.soon):hover { border-color: color-mix(in srgb, #F5A300 50%, var(--line)); } }
+
+/* ===== v5.24.2 (7 déc. 2026) : plan sur PC — la page ne défile plus, la barre du haut reste au-dessus des filtres, seule la liste « Sur le plan » défile ===== */
+@media (min-width: 1024px) {
+  html:has(main.map-page), body:has(main.map-page) { overflow: hidden; height: 100dvh; }
+  body:has(main.map-page) #topbar { z-index: 30; }
+  main.map-page .map-bar { position: relative; z-index: 1; }
+  main.map-page .map-side { max-height: calc(100dvh - 210px); overscroll-behavior: contain; }
+  body:has(main.map-page) #topbar { padding-left: 12px; padding-right: 24px; }
+}
