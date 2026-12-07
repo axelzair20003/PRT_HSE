@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.25.0';
+export const APP_VERSION = '5.25.1';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1020,7 +1020,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
-  ['5.25', 'Décembre 2026', ['Plan : nouvelle vue « Aujourd’hui » avec les levages, les permis actifs et les zones d’exclusion du jour, et un sélecteur hier / aujourd’hui / demain.', 'Zones d’exclusion : rectangle ou forme libre, motif, période ou permanente, responsable et balisage confirmé sur place ; tout le chantier les voit.', 'Sur ordinateur, la liste et le plan se répondent : survoler une ligne fait ressortir son épingle, et l’inverse.']],
+  ['5.25', 'Décembre 2026', ['Zones d’exclusion : on trace, puis on ajuste chaque coin avant de valider ; on peut aussi reprendre la forme d’une zone du plan, et remodeler une zone existante.', 'Les zones d’exclusion du jour restent visibles sur toutes les vues du plan.', 'Beaucoup de zones : bandes plus légères, zone prévue plus tard en pointillé, zone terminée masquée, mise en avant au survol.', 'Traductions anglais et néerlandais du plan du jour.', 'Plan : nouvelle vue « Aujourd’hui » avec les levages, les permis actifs et les zones d’exclusion du jour, et un sélecteur hier / aujourd’hui / demain.', 'Zones d’exclusion : rectangle ou forme libre, motif, période ou permanente, responsable et balisage confirmé sur place ; tout le chantier les voit.', 'Sur ordinateur, la liste et le plan se répondent : survoler une ligne fait ressortir son épingle, et l’inverse.']],
   ['5.24', 'Décembre 2026', ['Plan sur ordinateur : les filtres ne passent plus par-dessus le titre, seule la liste « Sur le plan » défile, en clair comme en sombre.', 'Accueil : le bandeau « Levage aujourd’hui » devient une carte sobre avec un liseré orange, sans rayures ni fond jaune.', 'Matériel : le conducteur peut annoncer « Je le rapporte », avec l’état et un mot pour le magasin.', 'Magasinier : les retours annoncés arrivent dans À faire ; le retour reste validé au comptoir avec la signature.']],
   ['5.23', 'Décembre 2026', ['À faire sur téléphone : une seule liste rangée par urgence, avec des filtres par sujet.', 'Accueil sur téléphone : le nombre de choses à faire et les plus urgentes en premier, bouton « Signaler une observation » sous le pouce.', 'Barre du bas plus nette : onglet actif marqué d’un trait ambre.', 'Accueil sur PC : les raccourcis de création reviennent tout en haut de la page, avec leur icône illustrée.', 'Accueil sur téléphone : le gros bouton jaune « Signaler une observation » est retiré (doublon de la tuile Observation, il cachait le contenu) ; lignes « À faire » plus nettes.']],
   ['5.21', 'Décembre 2026', ['Plan : la photo est légèrement adoucie pour que les pastilles ressortent.', 'Équipement : « Demandes » rejoint les onglets, au lieu d’un bouton isolé.', 'Incident grave : carte cerclée de rouge, comme les actions en retard.', 'Fiche d’incident : « Annuler » devient discret, « Valider » reste le seul bouton principal.', 'Titres en français : Plans de levage, Base documentaire, Indicateurs HSE.', 'Nouveau permis : le nom français en premier.', 'RAMS : barre « Encore N champs » et bouton d’envoi sous le pouce, comme le permis.', 'Accueil sur PC : raccourcis de création avec pastille de couleur par module et une ligne d’explication.']],
@@ -5981,7 +5981,10 @@ async function vMap(q) {
   const liftCol = l => LIFT_COLORS[(liftIdx.get(l.id) ?? 0) % LIFT_COLORS.length];
   // v5.25 : plan du jour — levages, permis actifs et zones d'exclusion du jour choisi (hier, aujourd'hui, demain)
   const dayISO = () => todayISO(mapF.day || 0);
-  const exzOn = z => !z.deleted && (z.planId || '') === planId && (z.permanent || ((z.from || '').slice(0, 10) <= dayISO() && (z.to || '').slice(0, 10) >= dayISO()));
+  const nowS = () => { const d = new Date(), pad = n => String(n).padStart(2, '0'); return `${todayISO()}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  /** v5.25.1 : aujourd'hui, une zone terminée disparaît et une zone prévue plus tard est en pointillé */
+  const exzLater = z => !z.permanent && !(mapF.day || 0) && (z.from || '') > nowS();
+  const exzOn = z => !z.deleted && (z.planId || '') === planId && (z.permanent || ((z.from || '').slice(0, 10) <= dayISO() && (z.to || '').slice(0, 10) >= dayISO() && ((mapF.day || 0) || (z.to || '') >= nowS())));
   const permDay = p => !p.deleted && p.status === 'approved' && p.type !== 'lifting' && p.pin && (p.startDate || '') <= dayISO() && (p.endDate || p.startDate || '') >= dayISO();
   const liftDay = l => l.pin && liftActive(l, dayISO()) && (!seePerms || perms.some(p => !p.deleted && p.liftId === l.id && p.status === 'approved'));
   const canExz = () => !cloud.enabled || cloud.isAdmin() || cloud.can('permit');
@@ -6111,7 +6114,14 @@ async function vMap(q) {
       <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="rk-new">${ic('plus', 18)} Ajouter ici</button><button class="btn block" data-close>Fermer</button></div>`,
     (el, close) => { el.querySelector('#rk-new').onclick = () => { close(); const p = at || centroid(e.z.pts); setTimeout(() => newObservationHere(planId, p, subList, e.z.name, 'obs', ''), 220); }; });
   };
+  /** v5.25.1 : les zones d'exclusion du jour restent visibles sur toutes les vues du plan (information de sécurité) */
+  const exzToday = z => !z.deleted && (z.planId || '') === planId && (z.permanent || ((z.from || '').slice(0, 10) <= todayISO() && (z.to || '').slice(0, 10) >= todayISO() && (z.to || '') >= nowS()));
   const computeAreas = () => {
+    const out = computeAreas0();
+    if (mapF.view !== 'today' && !onlyInsp && !onlyTeam) for (const z of exzs.filter(exzToday)) out.push({ id: 'x:' + z.id, ...(z.shape === 'circle' ? { circle: { ...z.circle } } : { pts: z.pts }), kind: !z.permanent && (z.from || '') > nowS() ? 'exzl' : 'exz', color: '#D92D20', tap: true, label: `${EXZ_R[z.reason] || 'Zone'}${z.permanent ? ' · permanente' : ' · ' + hm(z.from) + '–' + hm(z.to)}` });
+    return out;
+  };
+  const computeAreas0 = () => {
     const ps = places(), used = new Set(ps.map(e => e.area?.zoneId).filter(Boolean));
     const zonesView = V() === 'zones';
     const out = planZones().filter(z => !used.has(z.id)).map(z => ({ id: 'z:' + z.id, pts: z.pts, kind: 'zone', label: z.name, color: '#FFFFFF', dim: !!mapF.sec && z.sector !== mapF.sec, on: !!mapF.sec && z.sector === mapF.sec }));
@@ -6129,7 +6139,7 @@ async function vMap(q) {
     }
     if (mapF.view === 'today' && !onlyInsp) {
       for (const l of lifts.filter(liftDay)) if (liftReach(l, plans[planId])) out.push({ id: 'lc:' + l.id, circle: { x: l.pin.x, y: l.pin.y, r: liftReach(l, plans[planId]) }, kind: 'lift', color: liftCol(l), label: (l.ref ? l.ref + ' · ' : '') + (l.startTime && l.endTime ? l.startTime + '–' + l.endTime : l.crane?.model || 'Grue') });
-      for (const z of exzs.filter(exzOn)) out.push({ id: 'x:' + z.id, ...(z.shape === 'circle' ? { circle: { ...z.circle } } : { pts: z.pts }), kind: 'exz', color: '#D92D20', tap: true,
+      for (const z of exzs.filter(exzOn)) out.push({ id: 'x:' + z.id, ...(z.shape === 'circle' ? { circle: { ...z.circle } } : { pts: z.pts }), kind: exzLater(z) ? 'exzl' : 'exz', color: '#D92D20', tap: true,
         label: `${EXZ_R[z.reason] || 'Zone'}${z.permanent ? ' · permanente' : ' · ' + hm(z.from) + '–' + hm(z.to)}` });
       return out;
     }
@@ -6296,8 +6306,9 @@ async function vMap(q) {
     openSheet(`<div class="exz-h"><span class="exz-ic">${ic('ban', 22)}</span><span class="grow"><h3>Zone d’exclusion · ${esc(EXZ_R[z.reason] || 'Autre')}</h3><p class="muted small">${esc(exzFmt(z))}</p></span></div>
       <div class="exz-dl">${z.resp ? `<div><span>Responsable</span><b>${esc(z.resp)}</b></div>` : ''}<div><span>Balisage sur place</span><b class="exz-ok">${ic('check', 16)} Posé</b></div>${z.note ? `<div><span>Consigne</span><b>${esc(z.note)}</b></div>` : ''}<div><span>Créée par</span><b>${esc(personFull(z.owner, '—'))}</b></div></div>
       <p class="muted small">Personne n’entre dans la zone sans l’accord du responsable.</p>
-      <div style="display:grid;gap:10px;margin-top:12px">${exzCanEdit(z) ? `<button class="btn primary block" id="exz-lift">${ic('check', 18)} Lever la zone maintenant</button><button class="btn block danger-txt" id="exz-del">${ic('trash', 18)} Supprimer</button>` : ''}<button class="btn block" data-close>Fermer</button></div>`,
+      <div style="display:grid;gap:10px;margin-top:12px">${exzCanEdit(z) ? `<button class="btn primary block" id="exz-lift">${ic('check', 18)} Lever la zone maintenant</button>${z.shape !== 'circle' ? `<button class="btn block" id="exz-shape">${ic('edit', 18)} Modifier la forme</button>` : ''}<button class="btn block danger-txt" id="exz-del">${ic('trash', 18)} Supprimer</button>` : ''}<button class="btn block" data-close>Fermer</button></div>`,
     (el, close) => {
+      el.querySelector('#exz-shape')?.addEventListener('click', () => { close(); setTimeout(() => exzDraw(z), 200); });
       el.querySelector('#exz-lift')?.addEventListener('click', async () => { const d = new Date(), pad = n => String(n).padStart(2, '0'); z.to = `${todayISO()}T${pad(d.getHours())}:${pad(d.getMinutes())}`; if (z.permanent) { z.permanent = false; z.from ||= z.to; } if (z.to < (z.from || '')) z.from = z.to; await db.put('exzones', z); close(); redraw(); toast('Zone levée'); });
       el.querySelector('#exz-del')?.addEventListener('click', async () => { if (!await confirmBox('Supprimer la zone d’exclusion ?', 'Elle disparaît du plan pour tout le chantier.', 'Supprimer')) return; z.deleted = true; await db.put('exzones', z); close(); redraw(); toast('Zone supprimée'); });
     });
@@ -6332,31 +6343,54 @@ async function vMap(q) {
     const mo = new MutationObserver(() => { if (sheetEl && !document.body.contains(sheetEl)) { mo.disconnect(); redraw(); } });
     mo.observe($('#sheet-root'), { childList: true });
   };
-  let exzBar = null;
-  const exzDraw = () => {
+  let exzBar = null, exzPick = null;
+  /** dessin en deux temps : 1) tracer (rectangle, forme libre, ou forme d'une zone du plan) ; 2) ajuster les coins. `existing` = remodeler une zone déjà créée */
+  const exzDraw = (existing = null) => {
     if (exzBar) return;
     const bar = exzBar = document.createElement('div'); bar.className = 'exz-bar'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Dessiner une zone d’exclusion');
-    bar.innerHTML = `<div class="exz-tools"><button type="button" data-sh="rect">${ic('fit', 16)} Rectangle</button><button type="button" data-sh="poly">${ic('map', 16)} Polygone</button></div><span class="exz-hint" id="exz-hint" aria-live="polite"></span><button type="button" class="btn primary" id="exz-ok" hidden>Fermer la zone</button><button type="button" class="btn" id="exz-cancel">Annuler</button>`;
+    bar.innerHTML = `<div class="exz-tools" id="exz-tools"><button type="button" data-sh="rect">${ic('fit', 16)} Rectangle</button><button type="button" data-sh="poly">${ic('edit', 16)} Forme libre</button>${planZones().length ? `<button type="button" data-sh="pick">${ic('map', 16)} Zone du plan</button>` : ''}</div>
+      <span class="exz-hint" id="exz-hint" aria-live="polite"></span><span class="exz-act" id="exz-act"></span><button type="button" class="btn" id="exz-cancel">Annuler</button>`;
     $('#map').append(bar);
-    const onKey = e => { if (e.key === 'Escape') done(); };
-    const done = () => { pv.setDrawMode(false); bar.remove(); exzBar = null; document.removeEventListener('keydown', onKey); };
+    // la barre est posée dans le plan : ses boutons ne doivent pas déclencher le déplacement ou le dessin du plan
+    ['pointerdown', 'touchstart', 'mousedown', 'wheel', 'dblclick'].forEach(ev => bar.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
     const hint = t => { const h = bar.querySelector('#exz-hint'); if (h) h.textContent = t; };
+    const act = html => { bar.querySelector('#exz-act').innerHTML = html; };
+    const onKey = e => { if (e.key === 'Escape') done(); };
+    const done = () => { pv.setDrawMode(false); pv.setEditArea(null); exzPick = null; bar.remove(); exzBar = null; document.removeEventListener('keydown', onKey); redraw(); };
+    const round = q => ({ x: +Math.min(1, Math.max(0, q.x)).toFixed(5), y: +Math.min(1, Math.max(0, q.y)).toFixed(5) });
+    const adjust = (pts, sh) => {
+      pv.setDrawMode(false); exzPick = null; let cur = pts.map(q => ({ ...q }));
+      bar.querySelector('#exz-tools').hidden = true; bar.classList.add('adjust');
+      hint('Glissez un coin pour le déplacer · touchez le milieu d’un côté pour ajouter un coin · glissez l’intérieur pour déplacer la zone');
+      act(`<button type="button" class="btn" id="exz-redo">${existing ? 'Annuler les changements' : 'Recommencer'}</button><button type="button" class="btn primary" id="exz-valid">${existing ? 'Enregistrer la forme' : 'Valider la forme'}</button>`);
+      pv.setEditArea(cur, q => { cur = q; });
+      bar.querySelector('#exz-redo').onclick = () => { if (existing) { cur = existing.pts.map(q => ({ ...q })); pv.setEditArea(cur, q => { cur = q; }); return; } pv.setEditArea(null); bar.querySelector('#exz-tools').hidden = false; bar.classList.remove('adjust'); start('rect'); };
+      bar.querySelector('#exz-valid').onclick = async () => {
+        if (cur.length < 3) { toast('Il faut au moins 3 coins'); return; }
+        const pts2 = cur.map(round), shp = sh === 'rect' && pts2.length === 4 ? 'rect' : 'poly';
+        if (existing) { existing.pts = pts2; existing.shape = shp; await db.put('exzones', existing); done(); toast('Forme enregistrée'); }
+        else { done(); exzForm(pts2, shp); }
+      };
+    };
     const start = sh => {
       bar.querySelectorAll('[data-sh]').forEach(b => { b.classList.toggle('on', b.dataset.sh === sh); b.setAttribute('aria-pressed', b.dataset.sh === sh); });
-      bar.querySelector('#exz-ok').hidden = sh !== 'poly';
-      hint(sh === 'rect' ? 'Tracez le rectangle sur le plan' : 'Touchez le plan pour placer les coins');
-      pv.setDrawMode(true, p => { done(); exzForm(p, sh); }, sh, n => hint(n < 3 ? `Placez les coins · ${n} point${n > 1 ? 's' : ''}` : `${n} points · « Fermer la zone » pour finir`));
+      pv.setEditArea(null); exzPick = null;
+      if (sh === 'pick') { pv.setDrawMode(false); act(''); hint('Touchez une zone du plan : sa forme est reprise, puis vous l’ajustez'); exzPick = q => adjust(q, 'poly'); return; }
+      act(sh === 'poly' ? `<button type="button" class="btn" id="exz-undo">${ic('undo', 16)} Dernier point</button><button type="button" class="btn primary" id="exz-ok">Fermer la forme</button>` : '');
+      hint(sh === 'rect' ? 'Glissez sur le plan pour tracer le rectangle' : 'Touchez le plan pour placer chaque coin');
+      pv.setDrawMode(true, q => adjust(q, sh), sh, n => hint(n < 3 ? `Placez les coins · ${n} point${n > 1 ? 's' : ''}` : `${n} points · touchez le premier point ou « Fermer la forme »`));
+      if (sh === 'poly') { bar.querySelector('#exz-undo').onclick = () => pv.undoPoly(); bar.querySelector('#exz-ok').onclick = () => { if (!pv.finishPoly()) toast('Placez au moins 3 coins'); }; }
     };
-    bar.addEventListener('click', e => { const b = e.target.closest('[data-sh]'); if (b) return start(b.dataset.sh); if (e.target.closest('#exz-cancel')) return done(); if (e.target.closest('#exz-ok') && !pv.finishPoly()) toast('Placez au moins 3 coins'); });
+    bar.addEventListener('click', e => { const b = e.target.closest('[data-sh]'); if (b) return start(b.dataset.sh); if (e.target.closest('#exz-cancel')) done(); });
     document.addEventListener('keydown', onKey); onCleanup(() => { if (exzBar) done(); });
-    start('rect');
+    if (existing) { pv.focusArea(existing.pts); adjust(existing.pts, existing.shape); } else start('rect');
   };
   $('#map')?.classList.toggle('risk-view', mapF.view === 'risk');
   const pv = createPlanViewer($('#map'), {
     imageURL: await db.blobURL(plans[planId].blobId), pins: computePins(), areas: computeAreas(), cover: mapF.view === 'risk' && matchMedia('(min-width: 1024px)').matches ? false : 6, cluster: !onlyInsp,
     focus: onlyInsp ? (insps.find(i => i.id === onlyInsp)?.pin) : onlyTeam ? team.find(a => a.id === onlyTeam)?.pin : null,
     onPinTap: p => p.id.startsWith('g:') ? genSheet(p.id) : p.id.startsWith('t:') ? teamSheet(team.find(a => a.id === p.id.slice(2)), subs) : p.id.startsWith('p:') ? placeSheet(p.id.slice(2)) : p.id.startsWith('o:') ? obsPinSheet(p.id.slice(2)) : pinSheet(p.id, { subs, insps, acts }),
-    onZoneTap: (z, x, y) => z.id.startsWith('x:') ? exzSheet(z.id.slice(2)) : z.id.startsWith('p:') ? placeSheet(z.id.slice(2)) : z.id.startsWith('ta:') ? teamSheet(team.find(a => a.id === z.id.slice(3)), subs) : (z.id.startsWith('z:') ? (mapF.view === 'risk' ? riskSheet(z.id.slice(2), { x, y }) : zoneSheet(z.id.slice(2), x, y)) : newObservationHere(planId, { x, y }, subList)),
+    onZoneTap: (z, x, y) => exzBar ? (exzPick && z.id.startsWith('z:') ? exzPick(planZones().find(q => q.id === z.id.slice(2))?.pts || []) : null) : z.id.startsWith('x:') ? exzSheet(z.id.slice(2)) : z.id.startsWith('p:') ? placeSheet(z.id.slice(2)) : z.id.startsWith('ta:') ? teamSheet(team.find(a => a.id === z.id.slice(3)), subs) : (z.id.startsWith('z:') ? (mapF.view === 'risk' ? riskSheet(z.id.slice(2), { x, y }) : zoneSheet(z.id.slice(2), x, y)) : newObservationHere(planId, { x, y }, subList)),
     // appui long sur une épingle puis glisser : on la déplace
     onPinMove: cloud.can('actions') ? async (p, x, y) => {
       const [kind, id] = p.id.split(':');
@@ -6366,7 +6400,7 @@ async function vMap(q) {
       rec.pin = { x, y }; await db.put(store, rec);
       toast('Épingle déplacée');
     } : null,
-    onTap: (x, y) => newObservationHere(planId, { x, y }, subList, zoneName(x, y), mapF.view, mapF.el),
+    onTap: (x, y) => exzBar ? (exzPick ? toast('Touchez à l’intérieur d’une zone du plan') : null) : newObservationHere(planId, { x, y }, subList, zoneName(x, y), mapF.view, mapF.el),
   });
   MAP_PV = pv;
   // v4.55 : aide au premier passage — les zones apparaissent en zoomant
