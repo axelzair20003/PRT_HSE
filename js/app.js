@@ -7748,11 +7748,37 @@ async function vDocTypes(projId) {
   const edit = canFlows(p);
   setTop({ title: 'Types de documents', sub: p.name, back: `#/project/${projId}` });
   view.className = 'v-cfg';
-  view.innerHTML = `<p class="muted small" style="margin:0 2px 10px">Ce qui se demande sur ce projet, qui peut le demander et qui signe, dans l’ordre.${edit ? '' : partLocked(p, 'flows') ? ' ' + ic('lock', 13) + ' Réglé par le créateur de l’app : non modifiable ici.' : ''}</p>
-    <div class="card dt-list">${dtList(p).map(t => `<a class="dt-row" href="#/project/${esc(projId)}/doctype/${esc(t.id)}"><span class="dt-ic" style="--c:${esc(t.color || '#534AB7')}">${ic(t.icon || 'file', 18)}</span>
+  // v5.34 : sélection pour supprimer plusieurs types d'un coup
+  let sel = null;
+  const draw = () => {
+    const list = dtList(p), n = sel ? sel.size : 0;
+    view.innerHTML = `<div class="dt-top"><p class="muted small">Ce qui se demande sur ce projet, qui peut le demander et qui signe, dans l’ordre.${edit ? '' : partLocked(p, 'flows') ? ' ' + ic('lock', 13) + ' Réglé par le créateur de l’app : non modifiable ici.' : ''}</p>
+      ${edit && list.some(t => !t.builtin) ? `<button type="button" class="btn small-btn" id="dt-sel">${sel ? 'Terminé' : 'Sélectionner'}</button>` : ''}</div>
+    <div class="card dt-list${sel ? ' dt-selecting' : ''}">${list.map(t => sel && !t.builtin
+      ? `<label class="dt-row dt-pick"><input type="checkbox" data-dts="${esc(t.id)}" ${sel.has(t.id) ? 'checked' : ''}><span class="dt-ic" style="--c:${esc(t.color || '#534AB7')}">${ic(t.icon || 'file', 18)}</span><span class="grow"><b>${esc(t.name)}</b><small>${esc(dtFlowTxt(t.id, p))}</small></span></label>`
+      : `<a class="dt-row${sel ? ' dt-dim' : ''}" href="#/project/${esc(projId)}/doctype/${esc(t.id)}" ${sel ? 'tabindex="-1" aria-disabled="true"' : ''}><span class="dt-ic" style="--c:${esc(t.color || '#534AB7')}">${ic(t.icon || 'file', 18)}</span>
       <span class="grow"><b>${esc(t.name)}</b><small>${esc(dtFlowTxt(t.id, p))}</small></span>${ic('chevron', 18)}</a>`).join('')}</div>
-    ${edit ? `<button class="btn primary block" id="dt-new" style="margin-top:12px">${ic('plus', 18)} Nouveau type de document</button>` : ''}`;
-  $('#dt-new')?.addEventListener('click', () => {
+    ${sel ? `<div class="dt-bar"><button type="button" class="btn small-btn" id="dt-all">${n === list.filter(t => !t.builtin).length ? 'Tout désélectionner' : 'Tout sélectionner'}</button><button type="button" class="btn danger" id="dt-rm" ${n ? '' : 'disabled'}>${ic('trash', 18)} Supprimer${n ? ` (${n})` : ''}</button></div>`
+      : edit ? `<button class="btn primary block" id="dt-new" style="margin-top:12px">${ic('plus', 18)} Nouveau type de document</button>` : ''}`;
+    bindNew();
+  };
+  view.addEventListener('click', async e => {
+    if (e.target.closest('#dt-sel')) { sel = sel ? null : new Set(); draw(); return; }
+    if (sel && e.target.closest('.dt-dim')) { e.preventDefault(); return; }
+    if (e.target.closest('#dt-all')) { const all = dtList(p).filter(t => !t.builtin).map(t => t.id); sel = sel.size === all.length ? new Set() : new Set(all); draw(); return; }
+    if (e.target.closest('#dt-rm') && sel?.size) {
+      const ids = [...sel], names = ids.map(id => docTypeOf(id, p)?.name).filter(Boolean);
+      if (!await confirmBox(ids.length > 1 ? `Supprimer ${ids.length} types de documents ?` : `Supprimer « ${names[0]} » ?`, `${names.length > 1 ? names.slice(0, 4).join(', ') + (names.length > 4 ? '…' : '') + '. ' : ''}On ne pourra plus en créer. Les documents déjà créés restent consultables.`, 'Supprimer')) return;
+      // un type jamais utilisé disparaît complètement (il libère sa place dans les 30) ; sinon il est masqué et ses documents restent lisibles
+      const used = new Set((await db.all('permits')).filter(x => x.flowKey && (x.projectId || '') === p.id).map(x => x.flowKey));
+      p.docTypes = (p.docTypes || []).filter(x => !(sel.has(x.id) && !used.has(x.id))).map(x => sel.has(x.id) ? { ...x, off: true } : x);
+      p.flows = Object.fromEntries(Object.entries(p.flows || {}).filter(([k]) => !(sel.has(k) && !used.has(k))));
+      await db.put('projects', p); if (PROJECT?.id === p.id) Object.assign(PROJECT, { docTypes: p.docTypes, flows: p.flows });
+      toast(ids.length > 1 ? `${ids.length} types supprimés` : 'Type supprimé'); sel = null; draw(); return;
+    }
+  });
+  view.addEventListener('change', e => { const c = e.target.closest('[data-dts]'); if (!c || !sel) return; c.checked ? sel.add(c.dataset.dts) : sel.delete(c.dataset.dts); draw(); });
+  const bindNew = () => $('#dt-new')?.addEventListener('click', () => {
     openSheet(`<h3>Nouveau type de document</h3><label class="f" for="dt-n" style="margin-top:0">Nom</label><input class="in" id="dt-n" maxlength="60" placeholder="ex. Réception d’échafaudage">
       <label class="f" for="dt-from">Partir de</label><select class="in" id="dt-from"><option value="">Vierge (aucune signature)</option>${dtList(p).map(t => `<option value="${esc(t.id)}">Copie du circuit « ${esc(t.name)} »</option>`).join('')}</select>
       <div style="display:grid;gap:10px;margin-top:14px"><button class="btn primary block" id="dt-go">Créer</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
@@ -7767,6 +7793,7 @@ async function vDocTypes(projId) {
       };
     });
   });
+  draw();
 }
 async function vDocType(projId, key) {
   if (!cloud.isAdmin() && cloud.enabled) return vNotFound();
@@ -7833,7 +7860,10 @@ async function vDocType(projId, key) {
       steps = [...steps, id].slice(0, 6); await save(); draw(); toast('Étape ajoutée'); return; }
     if (b.id === 'st-none' && await confirmBox('Aucune signature ?', 'Les documents de ce type seront valables dès leur dépôt. Les documents en cours gardent leur circuit.', 'Confirmer')) { steps = []; await save(); draw(); return; }
     if (b.id === 'dt-del' && await confirmBox(`Supprimer « ${t.name} » ?`, 'On ne pourra plus en créer. Les documents déjà créés restent consultables.', 'Supprimer')) {
-      p.docTypes = (p.docTypes || []).map(x => x.id === key ? { ...x, off: true } : x); await db.put('projects', p); if (PROJECT?.id === p.id) PROJECT.docTypes = p.docTypes;
+      const used = (await db.all('permits')).some(x => x.flowKey === key && (x.projectId || '') === p.id);
+      p.docTypes = used ? (p.docTypes || []).map(x => x.id === key ? { ...x, off: true } : x) : (p.docTypes || []).filter(x => x.id !== key);
+      if (!used) p.flows = Object.fromEntries(Object.entries(p.flows || {}).filter(([k]) => k !== key));
+      await db.put('projects', p); if (PROJECT?.id === p.id) Object.assign(PROJECT, { docTypes: p.docTypes, flows: p.flows }); toast('Type supprimé');
       location.hash = `#/project/${projId}/doctypes`;
     }
   });
