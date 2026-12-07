@@ -67,7 +67,7 @@ export function t(s) {
   }
   if (r === undefined) {
     // textes composés « A · B » ou « A | B » : chaque morceau est traduit séparément
-    for (const sep of [' · ', ' | ']) if (core.includes(sep)) {
+    for (const sep of [' · ', ' | ', ' → ']) if (core.includes(sep)) {
       const parts = core.split(sep), tr = parts.map(x => tPart(x));
       if (tr.some((x, i) => x !== parts[i])) { r = tr.join(sep); break; }
     }
