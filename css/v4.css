@@ -3109,3 +3109,8 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
 .pv-alabel.k-exzl { background: #fff; color: #B42318; box-shadow: inset 0 0 0 1.5px #D92D20; font-weight: 600; }
 .pv-area.k-exz.pv-hl, .pv-area.k-exzl.pv-hl { fill: url(#pv-hatch2); stroke-width: 4px; stroke-dasharray: none; }
 .pv-alabel.k-exz, .pv-alabel.k-exzl { font-size: 11px; padding: 1px 6px; }
+/* v5.25.2 : la zone d'exclusion se voit nettement sur la photo — bandes marquées, contour épais avec liseré blanc */
+.pv-area.k-exz, .pv-area.k-exzl { stroke: #D92D20; stroke-width: 3.5px; stroke-opacity: 1; fill-opacity: 1; filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #fff); }
+.pv-area.k-exzl { stroke-dasharray: 9 6; }
+.pv-area.k-exz.pv-hl, .pv-area.k-exzl.pv-hl { stroke-width: 5px; }
+.pv-alabel.k-exz, .pv-alabel.k-exzl { font-size: 12px; padding: 2px 8px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
