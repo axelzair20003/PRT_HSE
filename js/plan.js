@@ -106,7 +106,7 @@ export function createPlanViewer(container, opts) {
   // le plan ne peut jamais quitter le cadre : plus grand que le cadre, il le couvre toujours ; plus petit, il reste entièrement visible
   const clampView = () => {
     if (W <= 1) return;
-    const r = container.getBoundingClientRect(), w = W * s, h = H * s, pad = 24;
+    const r = box(), w = W * s, h = H * s, pad = 24;
     tx = w >= r.width ? Math.min(pad, Math.max(r.width - w - pad, tx)) : Math.min(r.width - w + pad, Math.max(-pad, tx));
     ty = h >= r.height ? Math.min(pad, Math.max(r.height - h - pad, ty)) : Math.min(r.height - h + pad, Math.max(-pad, ty));
   };
@@ -120,7 +120,7 @@ export function createPlanViewer(container, opts) {
   };
   // cover = le plan remplit tout l'écran (on se déplace au doigt) ; sinon il est entièrement visible
   const fit = (cover = false) => {
-    const r = container.getBoundingClientRect();
+    const r = box();
     const contain = Math.min(r.width / W, r.height / H) || 1;
     s = cover ? Math.min(Math.max(r.width / W, r.height / H), contain * (typeof cover === 'number' ? cover : 1.7)) : contain;
     minS = contain * 0.8;
@@ -132,7 +132,7 @@ export function createPlanViewer(container, opts) {
     tx = cx - (cx - tx) * (ns / s); ty = cy - (cy - ty) * (ns / s); s = ns; apply();
   };
   const focus = (x, y, zoom = 3) => {
-    const r = container.getBoundingClientRect();
+    const r = box();
     fit(); s = s * zoom;
     tx = r.width / 2 - x * W * s; ty = r.height / 2 - y * H * s; apply();
   };
@@ -178,7 +178,10 @@ export function createPlanViewer(container, opts) {
   const pts = new Map();
   let holdTimer = null, dragPin = null;
   let start = null, last = null, multi = false, panning = false, draftStart = null;
-  const rel = e => { const r = container.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  // v5.25.3 : la taille du texte de l'app agrandit la page (zoom CSS) — on ramène le clic dans l'échelle du plan pour que le point tombe sous le curseur
+  /** taille du cadre dans l'échelle du plan (indépendante du zoom de la page) */
+  const box = () => ({ width: container.offsetWidth || container.getBoundingClientRect().width, height: container.offsetHeight || container.getBoundingClientRect().height });
+  const rel = e => { const r = container.getBoundingClientRect(), k = (container.offsetWidth && r.width) ? r.width / container.offsetWidth : 1; return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k }; };
 
   container.addEventListener('pointerdown', e => {
     if (e.target.closest('.pv-ctrl')) return;
@@ -272,7 +275,7 @@ export function createPlanViewer(container, opts) {
         if (hit?.cluster) {
           const xs = hit.members.map(m => m.x), ys = hit.members.map(m => m.y);
           const span = Math.max((Math.max(...xs) - Math.min(...xs)) * W, (Math.max(...ys) - Math.min(...ys)) * H, 1);
-          const r = container.getBoundingClientRect(), target = Math.min(minS * 40, Math.max(s * 1.8, Math.min(r.width, r.height) * 0.5 / span));
+          const r = box(), target = Math.min(minS * 40, Math.max(s * 1.8, Math.min(r.width, r.height) * 0.5 / span));
           const cx = hit.x * W, cy = hit.y * H; s = target; tx = r.width / 2 - cx * s; ty = r.height / 2 - cy * s; apply();
         } else if (pinEl && onPinTap) { onPinTap(hit || pins.find(q => q.id === pinEl.dataset.pid)); }
         else {
@@ -290,12 +293,12 @@ export function createPlanViewer(container, opts) {
   container.addEventListener('wheel', e => { e.preventDefault(); const p = rel(e); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, p.x, p.y); }, { passive: false });
   container.querySelector('.pv-ctrl').addEventListener('click', e => {
     const z = e.target.closest('button')?.dataset.z; if (!z) return;
-    const r = container.getBoundingClientRect();
+    const r = box();
     if (z === 'fit') fit(); else zoomAt(z === 'in' ? 1.6 : 1 / 1.6, r.width / 2, r.height / 2);
   });
   let lastW = 0;
   const ro = new ResizeObserver(() => {
-    const w = Math.round(container.getBoundingClientRect().width);
+    const w = Math.round(box().width);
     // 1re mesure : on la note seulement (sinon un plan déjà en cache perdait son zoom de départ)
     if (W > 1 && lastW && Math.abs(w - lastW) > 2) { lastW = w; fit(opts.cover); } else { lastW = w; clampView(); apply(); }
   });
@@ -321,7 +324,7 @@ export function createPlanViewer(container, opts) {
     /** cadre une forme entière (ex. un secteur) dans l'écran */
     fitArea(pts) {
       if (!pts?.length || W <= 1) return;
-      const b = bbox(pts), r = container.getBoundingClientRect();
+      const b = bbox(pts), r = box();
       s = Math.min(Math.max(Math.min(r.width / (b.w * W), r.height / (b.h * H)) * 0.9, baseS, minS), minS * 40); // jamais plus petit que la vue d'ensemble (pas de bandes vides)
       tx = r.width / 2 - (b.x + b.w / 2) * W * s; ty = r.height / 2 - (b.y + b.h / 2) * H * s;
       stage.style.transition = 'transform .35s cubic-bezier(.2,.8,.2,1)'; apply(); setTimeout(() => { stage.style.transition = ''; }, 380);
