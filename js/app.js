@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.25.4';
+export const APP_VERSION = '5.26';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1020,6 +1020,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.26', 'Décembre 2026', ['Plan sur ordinateur : le plan remplit l’écran sous les filtres, les boutons de zoom restent toujours visibles, quelle que soit la taille de la fenêtre.', 'Qui valide quoi : on change l’ordre des signatures en glissant une étape, ou avec les flèches avant / après ; l’administrateur du chantier peut le faire, contrôlé par le serveur.', 'Équipe du projet : chaque fonction se range dans la famille voulue (ex. conducteur de chantier dans Terrain), en glissant ou avec « Déplacer vers… » ; familles renommables, ajout d’une famille, retour au rangement par défaut.', 'Zones d’exclusion : interdites à tous par défaut ; on peut autoriser les entreprises qui travaillent dedans (toujours avec l’accord du responsable). La fiche dit à chacun si son entreprise est autorisée.']],
   ['5.25', 'Décembre 2026', ['Beaucoup de zones d’exclusion : par défaut, fines hachures rouges et contour net, on voit le plan dessous ; étiquettes au survol, au toucher ou en zoomant ; la zone ouverte ressort en bandes pleines. Choix « Pleines · Légères · Contour » dans la légende.', 'Plan : le point se pose exactement sous le curseur, même avec le texte agrandi (Réglages → Taille du texte).', 'Zone d’exclusion : bouton « Déplacer ou redessiner la zone » sur sa fiche — on glisse la zone, ou un coin.', 'Zones d’exclusion bien visibles sur le plan : bandes rouge et blanc marquées, contour épais avec liseré blanc, aussi sur iPhone.', 'Zones d’exclusion : on trace, puis on ajuste chaque coin avant de valider ; on peut aussi reprendre la forme d’une zone du plan, et remodeler une zone existante.', 'Les zones d’exclusion du jour restent visibles sur toutes les vues du plan.', 'Beaucoup de zones : bandes plus légères, zone prévue plus tard en pointillé, zone terminée masquée, mise en avant au survol.', 'Traductions anglais et néerlandais du plan du jour.', 'Plan : nouvelle vue « Aujourd’hui » avec les levages, les permis actifs et les zones d’exclusion du jour, et un sélecteur hier / aujourd’hui / demain.', 'Zones d’exclusion : rectangle ou forme libre, motif, période ou permanente, responsable et balisage confirmé sur place ; tout le chantier les voit.', 'Sur ordinateur, la liste et le plan se répondent : survoler une ligne fait ressortir son épingle, et l’inverse.']],
   ['5.24', 'Décembre 2026', ['Plan sur ordinateur : les filtres ne passent plus par-dessus le titre, seule la liste « Sur le plan » défile, en clair comme en sombre.', 'Accueil : le bandeau « Levage aujourd’hui » devient une carte sobre avec un liseré orange, sans rayures ni fond jaune.', 'Matériel : le conducteur peut annoncer « Je le rapporte », avec l’état et un mot pour le magasin.', 'Magasinier : les retours annoncés arrivent dans À faire ; le retour reste validé au comptoir avec la signature.']],
   ['5.23', 'Décembre 2026', ['À faire sur téléphone : une seule liste rangée par urgence, avec des filtres par sujet.', 'Accueil sur téléphone : le nombre de choses à faire et les plus urgentes en premier, bouton « Signaler une observation » sous le pouce.', 'Barre du bas plus nette : onglet actif marqué d’un trait ambre.', 'Accueil sur PC : les raccourcis de création reviennent tout en haut de la page, avec leur icône illustrée.', 'Accueil sur téléphone : le gros bouton jaune « Signaler une observation » est retiré (doublon de la tuile Observation, il cachait le contenu) ; lignes « À faire » plus nettes.']],
@@ -6306,33 +6307,58 @@ async function vMap(q) {
   };
   // ---- v5.25 : zones d'exclusion (dessin, fiche, levée) — le balisage physique reste obligatoire sur place (Code, livre III, titre 6)
   const exzFmt = z => z.permanent ? 'Permanente' : (z.from || '').slice(0, 10) === (z.to || '').slice(0, 10) ? `${dateFR((z.from || '').slice(0, 10))} · ${hm(z.from)} → ${hm(z.to)}` : `${dateFR((z.from || '').slice(0, 10))} ${hm(z.from)} → ${dateFR((z.to || '').slice(0, 10))} ${hm(z.to)}`;
+  // v5.26 : entreprises autorisées / interdites dans une zone (FS-PLAN-46..48) — seules les entreprises du projet, contrôlé au serveur
+  const projComps = () => (PROJECT?.companyIds || []).map(id => subs[id]).filter(Boolean).sort((a, b) => natural(a.name, b.name));
+  const myCompId = () => { const n = normTxt(cloud.profile?.company || ''); return n ? (projComps().find(c => normTxt(c.name) === n)?.id || null) : null; };
+  // une zone d'exclusion est interdite à tous : on ne fait qu'autoriser des entreprises (celles qui travaillent dedans), toujours avec l'accord du responsable
+  const EXZ_CST = { allow: ['Autorisée', 'check'], '': ['Non autorisée', 'ban'] };
+  const exzCompHTML = (cm, id = 'ez-comp') => `<div class="exz-comp" id="${id}">${projComps().map(c => { const st = cm[c.id] === 'allow' ? 'allow' : ''; return `<button type="button" class="exz-c st-${st || 'none'}" data-cid="${esc(c.id)}" aria-label="${esc(c.name)} : ${EXZ_CST[st][0]}. Toucher pour changer"><i style="background:${esc(c.color || '#888')}"></i><b>${esc(c.name)}</b><span>${ic(EXZ_CST[st][1], 14)} ${EXZ_CST[st][0]}</span></button>`; }).join('')}</div>
+    <p class="muted small exz-chelp">Par défaut, personne n’entre. Touchez une entreprise qui travaille dans la zone pour l’autoriser ; elle entre seulement avec l’accord du responsable.</p>`;
+  const exzCompBind = (root, cm, sel = '#ez-comp') => root.querySelector(sel)?.addEventListener('click', e => { const b = e.target.closest('[data-cid]'); if (!b) return; const k = b.dataset.cid; if (cm[k] === 'allow') delete cm[k]; else cm[k] = 'allow';
+    const st = cm[k] === 'allow' ? 'allow' : ''; b.className = `exz-c st-${st || 'none'}`; b.querySelector('span').innerHTML = `${ic(EXZ_CST[st][1], 14)} ${EXZ_CST[st][0]}`; b.setAttribute('aria-label', `${b.querySelector('b').textContent} : ${EXZ_CST[st][0]}. Toucher pour changer`); });
+  const exzCompNames = (z, st) => Object.entries(z.companies || {}).filter(([, v]) => v === st).map(([k]) => subs[k]?.name).filter(Boolean).sort(natural);
   const exzCanEdit = z => canExz() && (!cloud.enabled || cloud.isAdmin() || z.owner === cloud.uid() || cloud.level('permit') === 'all');
   const exzSheet = id => {
     const z = exzs.find(x => x.id === id); if (!z) return;
     const pts = z.shape === 'circle' ? null : z.pts; if (pts) pv.focusArea(pts);
     pv.hl?.('x:' + id); // v5.25.4 : la zone ouverte ressort en bandes pleines tant que sa fiche est ouverte
+    const mine = myCompId(), mySt = mine ? (z.companies?.[mine] === 'allow' ? 'allow' : 'deny') : null, al = exzCompNames(z, 'allow');
     openSheet(`<div class="exz-h"><span class="exz-ic">${ic('ban', 22)}</span><span class="grow"><h3>Zone d’exclusion · ${esc(EXZ_R[z.reason] || 'Autre')}</h3><p class="muted small">${esc(exzFmt(z))}</p></span></div>
-      <div class="exz-dl">${z.resp ? `<div><span>Responsable</span><b>${esc(z.resp)}</b></div>` : ''}<div><span>Balisage sur place</span><b class="exz-ok">${ic('check', 16)} Posé</b></div>${z.note ? `<div><span>Consigne</span><b>${esc(z.note)}</b></div>` : ''}<div><span>Créée par</span><b>${esc(personFull(z.owner, '—'))}</b></div></div>
+      ${mySt === 'deny' ? `<p class="exz-me deny">${ic('ban', 18)} Accès interdit à ${esc(subs[mine]?.name || '')} (votre entreprise)</p>` : mySt === 'allow' ? `<p class="exz-me allow">${ic('check', 18)} Autorisée pour ${esc(subs[mine]?.name || '')} (votre entreprise), avec l’accord du responsable</p>` : ''}
+      <div class="exz-dl">${z.resp ? `<div><span>Responsable</span><b>${esc(z.resp)}</b></div>` : ''}<div><span>Balisage sur place</span><b class="exz-ok">${ic('check', 16)} Posé</b></div>${z.note ? `<div><span>Consigne</span><b>${esc(z.note)}</b></div>` : ''}<div><span>Créée par</span><b>${esc(personFull(z.owner, '—'))}</b></div>${projComps().length ? `<div><span>Entreprises autorisées</span><b>${al.length ? esc(al.join(', ')) : 'Aucune'}</b></div>` : ''}</div>
       <p class="muted small">Personne n’entre dans la zone sans l’accord du responsable.</p>
-      <div style="display:grid;gap:10px;margin-top:12px">${exzCanEdit(z) && z.shape !== 'circle' ? `<button class="btn primary block" id="exz-shape">${ic('fit', 18)} Déplacer ou redessiner la zone</button>` : ''}${exzCanEdit(z) ? `<button class="btn block" id="exz-lift">${ic('check', 18)} Lever la zone maintenant</button><button class="btn block danger-txt" id="exz-del">${ic('trash', 18)} Supprimer</button>` : ''}<button class="btn block" data-close>Fermer</button></div>`,
+      <div style="display:grid;gap:10px;margin-top:12px">${exzCanEdit(z) && z.shape !== 'circle' ? `<button class="btn primary block" id="exz-shape">${ic('fit', 18)} Déplacer ou redessiner la zone</button>` : ''}${exzCanEdit(z) && projComps().length ? `<button class="btn block" id="exz-comp-ed">${ic('users', 18)} Entreprises autorisées</button>` : ''}${exzCanEdit(z) ? `<button class="btn block" id="exz-lift">${ic('check', 18)} Lever la zone maintenant</button><button class="btn block danger-txt" id="exz-del">${ic('trash', 18)} Supprimer</button>` : ''}<button class="btn block" data-close>Fermer</button></div>`,
     (el, close) => {
       const mo = new MutationObserver(() => { if (!el.isConnected) { mo.disconnect(); pv.hl?.(null); } }); mo.observe($('#sheet-root'), { childList: true });
       el.querySelector('#exz-shape')?.addEventListener('click', () => { close(); setTimeout(() => exzDraw(z), 200); });
+      el.querySelector('#exz-comp-ed')?.addEventListener('click', () => { close(); setTimeout(() => exzCompSheet(z), 200); });
       el.querySelector('#exz-lift')?.addEventListener('click', async () => { const d = new Date(), pad = n => String(n).padStart(2, '0'); z.to = `${todayISO()}T${pad(d.getHours())}:${pad(d.getMinutes())}`; if (z.permanent) { z.permanent = false; z.from ||= z.to; } if (z.to < (z.from || '')) z.from = z.to; await db.put('exzones', z); close(); redraw(); toast('Zone levée'); });
       el.querySelector('#exz-del')?.addEventListener('click', async () => { if (!await confirmBox('Supprimer la zone d’exclusion ?', 'Elle disparaît du plan pour tout le chantier.', 'Supprimer')) return; z.deleted = true; await db.put('exzones', z); close(); redraw(); toast('Zone supprimée'); });
+    });
+  };
+  const exzCompSheet = z => {
+    const cm = { ...(z.companies || {}) };
+    openSheet(`<h3>Entreprises autorisées · ${esc(EXZ_R[z.reason] || 'Zone')}</h3><p class="muted small" style="margin-top:0">La zone reste interdite à tous les autres.</p>${exzCompHTML(cm, 'ec-comp')}
+      <div class="btns" style="margin-top:14px"><button class="btn" id="ec-all">Aucune</button><button class="btn primary" id="ec-ok">Enregistrer</button></div>`,
+    (el, close) => {
+      exzCompBind(el, cm, '#ec-comp');
+      const fin = async c => { const a = Object.fromEntries(Object.entries(c).filter(([, v]) => v === 'allow')); z.companies = Object.keys(a).length ? a : null; await db.put('exzones', z); close(); redraw(); toast('Entreprises enregistrées'); setTimeout(() => exzSheet(z.id), 250); };
+      el.querySelector('#ec-ok').onclick = () => fin(cm);
+      el.querySelector('#ec-all').onclick = () => fin({});
     });
   };
   const exzForm = (pts, shape) => {
     const pad = n => String(n).padStart(2, '0'), now = new Date(), day = todayISO(mapF.day || 0);
     const from = `${day}T${mapF.day ? '07:00' : pad(now.getHours()) + ':' + pad(now.getMinutes())}`, to = `${day}T${mapF.day || now.getHours() < 15 ? '17:00' : '23:59'}`;
     pv.setAreas([...computeAreas(), { id: '_exz', pts, kind: 'exz', color: '#D92D20' }]);
-    let sheetEl = null;
+    let sheetEl = null; const EZ_CM = {};
     openSheet(`<div class="exz-h"><span class="exz-ic">${ic('ban', 22)}</span><span class="grow"><h3>Nouvelle zone d’exclusion</h3><p class="muted small">${pts.length} points</p></span></div>
       <label class="f">Motif <span class="req">*</span></label><div class="chips-wrap" id="ez-r">${Object.entries(EXZ_R).map(([k, l], i) => `<button type="button" class="pchip ${i === 0 ? 'on' : ''}" data-r="${k}" aria-pressed="${i === 0}">${l}</button>`).join('')}</div>
       <label class="f">Durée</label><div class="seg" id="ez-p"><button type="button" class="on" data-p="0">Temporaire</button><button type="button" data-p="1">Permanente</button></div>
       <div class="btns" id="ez-dates" style="margin:0"><div><label class="f" for="ez-from">Du</label><input class="in" type="datetime-local" id="ez-from" value="${from}"></div><div><label class="f" for="ez-to">Au</label><input class="in" type="datetime-local" id="ez-to" value="${to}"></div></div>
       <label class="f" for="ez-resp">Responsable</label><input class="in" id="ez-resp" maxlength="80" autocomplete="off" placeholder="ex. P. Martin (Alphaco)" enterkeyhint="next">
       <label class="f" for="ez-note">Consigne</label><input class="in" id="ez-note" maxlength="200" autocomplete="off" placeholder="ex. Fouille ouverte, accès interdit aux engins" enterkeyhint="done">
+      ${projComps().length ? `<label class="f">Entreprises autorisées à entrer <span class="muted small">(facultatif)</span></label>${exzCompHTML(EZ_CM)}` : ''}
       <label class="chk exz-mk"><input type="checkbox" id="ez-mk"><span><b>Balisage posé sur place</b><small>Bandes rouge et blanc ou barrières : la zone dans l’app ne remplace pas le balisage.</small></span></label>
       <div class="btns" style="margin-top:14px"><button class="btn" data-close>Annuler</button><button class="btn primary" id="ez-ok">Créer la zone</button></div>`,
     (el, close) => {
@@ -6340,12 +6366,13 @@ async function vMap(q) {
       let reason = 'lift', perm = false;
       el.querySelector('#ez-r').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; reason = b.dataset.r; el.querySelectorAll('#ez-r [data-r]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); });
       el.querySelector('#ez-p').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (!b) return; perm = b.dataset.p === '1'; el.querySelectorAll('#ez-p [data-p]').forEach(x => x.classList.toggle('on', x === b)); el.querySelector('#ez-dates').hidden = perm; });
+      exzCompBind(el, EZ_CM);
       el.querySelector('#ez-ok').onclick = async () => {
         const f = el.querySelector('#ez-from').value, t = el.querySelector('#ez-to').value;
         if (!el.querySelector('#ez-mk').checked) { toast('Confirmez que le balisage est posé sur place'); return; }
         if (!perm && (!f || !t || t < f)) { toast('Vérifiez les dates : la fin doit suivre le début'); return; }
         const rec = { owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, planId, shape: shape === 'poly' ? 'poly' : 'rect', pts: pts.map(p => ({ x: +p.x.toFixed(5), y: +p.y.toFixed(5) })), reason, permanent: perm,
-          from: perm ? null : f, to: perm ? null : t, resp: el.querySelector('#ez-resp').value.trim().slice(0, 80), note: el.querySelector('#ez-note').value.trim().slice(0, 200), marked: true };
+          from: perm ? null : f, to: perm ? null : t, resp: el.querySelector('#ez-resp').value.trim().slice(0, 80), note: el.querySelector('#ez-note').value.trim().slice(0, 200), marked: true, companies: Object.keys(EZ_CM).length ? { ...EZ_CM } : null };
         const saved = await db.put('exzones', rec); exzs.push(saved || rec); close(); if (!perm && (f.slice(0, 10) > dayISO() || t.slice(0, 10) < dayISO())) toast('Zone créée pour une autre date'); else toast('Zone d’exclusion créée'); redraw();
       };
     });
@@ -7113,11 +7140,14 @@ function flowHolders(p, id, ppl) { return id === '@lift' ? ppl.filter(x => (p.li
 function flowsHTML(p, edit = false) {
   const ppl = teamOn() ? projPeople(p) : [];
   const step = (kind, id, k, n) => { const S = flowStep(id, p), who = flowHolders(p, id, ppl).map(x => (x.name || '').split(' ')[0]).filter(Boolean);
-    return `<li class="${!teamOn() || who.length ? 'ok' : 'todo'}"><span>${esc(S.l)}</span>${teamOn() ? `<small>${who.length ? esc(who.slice(0, 3).join(', ') + (who.length > 3 ? ` +${who.length - 3}` : '')) : 'À désigner'}</small>` : ''}${edit && n > 1 ? `<button type="button" class="fl-x" data-fdel="${kind}:${k}" aria-label="Retirer l’étape ${esc(S.l)}">${ic('x', 14)}</button>` : ''}</li>`; };
-  return `<div class="card flows">${FLOW_KINDS.map(([kind, icon, t]) => { const ids = flowIds(kind, p), custom = Array.isArray(p.flows?.[kind]) && p.flows[kind].length;
+    // v5.26 : étapes réordonnables — poignée à glisser + boutons avant / après (FS-ADM-20, 21)
+    const mv = edit && n > 1 ? `<span class="fl-mv"><button type="button" class="fl-arr" data-fmv="${kind}:${k}:-1" aria-label="Avancer ${esc(S.l)} (étape ${k + 1} sur ${n})" ${k === 0 ? 'disabled' : ''}>${ic('chevronLeft', 16)}</button><button type="button" class="fl-arr" data-fmv="${kind}:${k}:1" aria-label="Reculer ${esc(S.l)} (étape ${k + 1} sur ${n})" ${k === n - 1 ? 'disabled' : ''}>${ic('chevronRight', 16)}</button></span>` : '';
+    const lab = `<span>${esc(S.l)}</span>${teamOn() ? `<small>${who.length ? esc(who.slice(0, 3).join(', ') + (who.length > 3 ? ` +${who.length - 3}` : '')) : 'À désigner'}</small>` : ''}`;
+    return `<li class="${!teamOn() || who.length ? 'ok' : 'todo'}${mv ? ' fl-dr' : ''}" data-fk="${kind}" data-fi="${k}">${mv ? `<span class="fl-grip" aria-hidden="true" title="Glisser pour changer l’ordre">${ic('grip', 16)}</span><span class="fl-t">${lab}</span>` : lab}${mv}${edit && n > 1 ? `<button type="button" class="fl-x" data-fdel="${kind}:${k}" aria-label="Retirer l’étape ${esc(S.l)}">${ic('x', 14)}</button>` : ''}</li>`; };
+  return `<p class="sr-only" aria-live="polite" id="fl-live"></p><div class="card flows">${FLOW_KINDS.map(([kind, icon, t]) => { const ids = flowIds(kind, p), custom = Array.isArray(p.flows?.[kind]) && p.flows[kind].length;
     const d = kind === 'rams' ? `${ids.length} signature${ids.length > 1 ? 's' : ''} · valable ${Math.min(365, Math.max(7, +p.ramsDays || 90))} jours` : `${ids.length} signature${ids.length > 1 ? 's' : ''}, dans cet ordre`;
     return `<div class="fl"><div class="fl-h"><span class="set-ic">${ic(icon, 20)}</span><span class="grow"><b>${t}</b><small>${d}</small></span>${edit && custom ? `<button type="button" class="btn small-btn" data-freset="${kind}">Circuit d’origine</button>` : ''}</div>
-      <ol class="fl-steps">${ids.map((id, k) => step(kind, id, k, ids.length)).join('')}</ol>
+      <ol class="fl-steps" data-fl="${kind}">${ids.map((id, k) => step(kind, id, k, ids.length)).join('')}</ol>
       ${edit && ids.length < 6 ? `<select class="in fl-add" data-fadd="${kind}" aria-label="Ajouter une étape au circuit ${t}"><option value="">+ Ajouter une étape…</option>${rolesOf(p).map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}<option value="@client">Client (Construction Manager ou HSE Manager du client)</option>${kind === 'lift' ? '<option value="@lift">Lift director du projet</option>' : ''}</select>` : ''}</div>`; }).join('')}</div>`;
 }
 /** v4.93 : une fonction du projet — nom, niveau, accès par module, aperçu « voir comme » (créateurs de l'app) */
@@ -7441,6 +7471,89 @@ const FIELD_KW = [['foreman', /chef d.?[ée]quipe|brigadier|contrema[iî]tre|for
   ['store', /magasin|store|magazijn/i], ['firstaid', /secouris|first.?aid|EHBO/i]];
 const fieldJob = txt => (FIELD_KW.find(([, re]) => re.test(txt || '')) || ['worker'])[0];
 const FAM_L = { dir: 'Direction', safe: 'Sécurité', field: 'Terrain', ext: 'Client et extérieurs' };
+// v5.26 : familles de l'équipe réglables par projet (FS-ADM-24..27) — data.teamFam = { order, names, map: { fonction: famille } }
+const FAM_BASE = ['dir', 'safe', 'field', 'ext'];
+const famDefault = id => Object.entries(cloud.JOB_FAM).find(([, ids]) => ids.includes(id))?.[0] || 'ext';
+function teamFamOf(p) {
+  const t = p?.teamFam && typeof p.teamFam === 'object' ? p.teamFam : {};
+  const order = (Array.isArray(t.order) && t.order.length ? t.order : FAM_BASE).filter(x => typeof x === 'string').slice(0, 8);
+  if (!order.includes('field')) order.push('field');
+  return { order, names: { ...FAM_L, ...(t.names || {}) }, map: t.map && typeof t.map === 'object' ? t.map : {} };
+}
+const famOf = (p, id) => { const t = teamFamOf(p), f = t.map[id]; return f && t.order.includes(f) ? f : famDefault(id); };
+/** créateurs de l'app, ou administrateur de CE chantier (vérifié aussi au serveur) */
+const canFlows = p => cloud.isOwner() || !cloud.enabled || (cloud.isAdmin() && cloud.canProject(p?.id));
+function famEditHTML(p) {
+  const t = teamFamOf(p), ppl = teamOn() ? projPeople(p) : [], roles = rolesOf(p);
+  const card = r => { const n = ppl.filter(x => x.job === r.id).length;
+    return `<div class="fam-card" data-role="${esc(r.id)}"><span class="fl-grip" aria-hidden="true" title="Glisser vers une autre famille">${ic('grip', 16)}</span><span class="grow"><b>${esc(r.name)}</b><small>${n ? `${n} personne${n > 1 ? 's' : ''}` : 'Personne pour l’instant'}</small></span><button type="button" class="icon-btn fam-mv" data-fammv="${esc(r.id)}" aria-label="Déplacer ${esc(r.name)} vers une autre famille">${ic('chevron', 18)}</button></div>`; };
+  const col = f => { const list = roles.filter(r => famOf(p, r.id) === f);
+    return `<section class="fam-col" data-fam="${esc(f)}" aria-label="Famille ${esc(t.names[f] || f)}"><header><b>${esc(t.names[f] || f)}</b><button type="button" class="icon-btn" data-famren="${esc(f)}" aria-label="Renommer la famille ${esc(t.names[f] || f)}">${ic('edit', 16)}</button>${!list.length && f !== 'field' ? `<button type="button" class="icon-btn" data-famdel="${esc(f)}" aria-label="Supprimer la famille vide ${esc(t.names[f] || f)}">${ic('trash', 16)}</button>` : ''}</header>
+      <div class="fam-list" data-famlist="${esc(f)}">${list.map(card).join('') || '<p class="muted small fam-empty">Glissez une fonction ici</p>'}</div></section>`; };
+  return `<div class="section-head" id="sec-fam"><span>Familles de l’équipe</span>${p.teamFam ? '<button type="button" class="link-btn" id="fam-reset">Rangement par défaut</button>' : ''}</div>
+    <p class="muted small" style="margin:-4px 2px 8px">Rangez chaque fonction dans sa famille : par exemple, le conducteur de chantier dans Terrain plutôt que dans Direction. Cela change l’affichage de l’équipe, pas les droits.</p>
+    <p class="sr-only" aria-live="polite" id="fam-live"></p>
+    <div class="card fam-board"><div class="fam-cols">${t.order.map(col).join('')}</div>
+      <div class="fam-foot">${t.order.length < 8 ? `<button type="button" class="btn" id="fam-add">${ic('plus', 18)} Ajouter une famille</button>` : ''}<p class="muted small">Glissez une fonction vers une autre famille, ou touchez ${ic('chevron', 14)} pour choisir.</p></div></div>`;
+}
+function famEditBind(root, p, done) {
+  const t = () => teamFamOf(p);
+  const setT = (nt, msg) => { p.teamFam = { order: nt.order, names: Object.fromEntries(nt.order.map(f => [f, nt.names[f]])), map: nt.map }; Promise.resolve(done()).then(() => { const l = $('#fam-live'); if (l && msg) l.textContent = msg; }); };
+  const moveTo = (rid, f) => { const nt = t(); if (famOf(p, rid) === f) return; nt.map = { ...nt.map, [rid]: f }; setT(nt, `${jobName(rid, p)} → ${nt.names[f]}`); toast(`${jobName(rid, p)} rangé dans ${nt.names[f]}`); };
+  dragSort(root, { handle: '.fam-card .fl-grip', item: '.fam-card', list: el => el.closest('.fam-list'), axis: 'y', drop: (card, idx, list) => list && moveTo(card.dataset.role, list.dataset.famlist) });
+  root.addEventListener('click', async e => {
+    const mv = e.target.closest('[data-fammv]');
+    if (mv) { const rid = mv.dataset.fammv, nt = t();
+      openSheet(`<h3>Déplacer « ${esc(jobName(rid, p))} » vers…</h3><div class="fam-pick">${nt.order.map(f => `<button type="button" class="btn block ${famOf(p, rid) === f ? 'primary' : ''}" data-famto="${esc(f)}" aria-pressed="${famOf(p, rid) === f}">${esc(nt.names[f])}</button>`).join('')}</div><button class="btn block" data-close style="margin-top:10px">Annuler</button>`,
+        (el, close) => el.addEventListener('click', ev => { const b = ev.target.closest('[data-famto]'); if (b) { close(); moveTo(rid, b.dataset.famto); } }));
+      return; }
+    const rn = e.target.closest('[data-famren]');
+    if (rn) { const f = rn.dataset.famren, nt = t(); const v = await askText('Renommer la famille', nt.names[f] || '', 40); if (v) { nt.names = { ...nt.names, [f]: v }; setT(nt, `Famille renommée : ${v}`); } return; }
+    const dl = e.target.closest('[data-famdel]');
+    if (dl) { const f = dl.dataset.famdel, nt = t(); nt.order = nt.order.filter(x => x !== f); setT(nt, 'Famille supprimée'); return; }
+    if (e.target.closest('#fam-add')) { const v = await askText('Nouvelle famille', '', 40, 'ex. Préparation'); if (!v) return; const nt = t(), id = 'f-' + Math.random().toString(36).slice(2, 7); nt.order = [...nt.order, id]; nt.names = { ...nt.names, [id]: v }; setT(nt, `Famille ajoutée : ${v}`); return; }
+    if (e.target.closest('#fam-reset')) { if (!await confirmBox('Revenir au rangement par défaut ?', 'Direction, Sécurité, Terrain, Client et extérieurs, avec les fonctions à leur place d’origine.', 'Revenir')) return; p.teamFam = null; done(); }
+  });
+}
+/** petite saisie d'un texte dans une feuille (remplace prompt(), bloquant et peu lisible sur iPhone) */
+function askText(title, value = '', max = 40, ph = '') {
+  return new Promise(res => { let ok = false;
+    openSheet(`<h3>${esc(title)}</h3><label class="f" for="ask-in">Nom</label><input class="in" id="ask-in" maxlength="${max}" autocomplete="off" enterkeyhint="done" value="${esc(value)}" placeholder="${esc(ph)}"><div class="btns" style="margin-top:14px"><button class="btn" data-close>Annuler</button><button class="btn primary" id="ask-ok">Enregistrer</button></div>`,
+      (el, close) => { const inp = el.querySelector('#ask-in'), go = () => { const v = inp.value.trim().slice(0, max); if (!v) { inp.focus(); return; } ok = true; close(); res(v); };
+        el.querySelector('#ask-ok').onclick = go; inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); setTimeout(() => inp.focus(), 50);
+        const mo = new MutationObserver(() => { if (!el.isConnected) { mo.disconnect(); if (!ok) res(null); } }); mo.observe($('#sheet-root'), { childList: true }); });
+  });
+}
+/** redessine l'écran sans le faire sauter : la position de lecture est gardée */
+async function renderKeep() { const se = document.scrollingElement, y = se.scrollTop, vy = view.scrollTop; await render(); se.scrollTop = y; if (view.scrollTop !== vy) view.scrollTop = vy; }
+/** glisser-déposer au doigt ou à la souris, dans une liste ou d'une liste à l'autre (FS-ADM-20, 24) ; le clavier passe par les boutons */
+function dragSort(root, { handle, item, list, drop, axis = 'xwrap' }) {
+  root.addEventListener('pointerdown', e => {
+    const h = e.target.closest(handle); if (!h || e.button > 0) return;
+    const el = h.closest(item); if (!el) return;
+    e.preventDefault();
+    const r0 = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY; let moved = false, mark = null, tgt = null, idx = -1;
+    const clear = () => { mark?.classList.remove('dz-before', 'dz-after'); mark = null; root.querySelectorAll('.dz-over').forEach(x => x.classList.remove('dz-over')); };
+    const onMove = ev => {
+      const dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (!moved && Math.hypot(dx, dy) < 6) return;
+      if (!moved) { moved = true; el.classList.add('is-drag'); document.body.classList.add('dragging'); }
+      el.style.transform = `translate(${dx}px,${dy}px)`;
+      el.style.pointerEvents = 'none'; const under = document.elementFromPoint(ev.clientX, ev.clientY); el.style.pointerEvents = '';
+      clear(); tgt = under ? list(under) || under.closest('[data-fam]')?.querySelector('[data-famlist]') : null; if (!tgt || !root.contains(tgt)) { tgt = null; idx = -1; return; }
+      tgt.classList.add('dz-over');
+      const sib = [...tgt.querySelectorAll(item)].filter(x => x !== el && list(x) === tgt);
+      idx = sib.findIndex(x => { const r = x.getBoundingClientRect(); return axis === 'y' ? ev.clientY < r.top + r.height / 2 : ev.clientY < r.bottom && (ev.clientY < r.top || ev.clientX < r.left + r.width / 2); });
+      if (idx < 0) { idx = sib.length; mark = sib[sib.length - 1]; mark?.classList.add('dz-after'); } else { mark = sib[idx]; mark.classList.add('dz-before'); }
+    };
+    const onUp = () => {
+      document.removeEventListener('pointermove', onMove); document.removeEventListener('pointerup', onUp); document.removeEventListener('pointercancel', onUp);
+      el.classList.remove('is-drag'); el.style.transform = ''; document.body.classList.remove('dragging'); clear();
+      if (moved && tgt && idx >= 0) drop(el, idx, tgt);
+    };
+    document.addEventListener('pointermove', onMove); document.addEventListener('pointerup', onUp); document.addEventListener('pointercancel', onUp);
+  });
+}
 const FIELD_PL = { foreman: ['chef d’équipe', 'chefs d’équipe'], worker: ['ouvrier', 'ouvriers'], crane: ['grutier', 'grutiers'], operator: ['opérateur d’engins', 'opérateurs d’engins'], rigger: ['élingueur / signaleur', 'élingueurs / signaleurs'], store: ['magasinier', 'magasiniers'], firstaid: ['secouriste', 'secouristes'], sub: ['responsable sous-traitant', 'responsables sous-traitants'] };
 function projFieldPeople(p) {
   const subs = new Set(p.companyIds || []), out = [];
@@ -7454,20 +7567,21 @@ function projTeamCard(p) {
   const ppl = projPeople(p), lvq = levelsOf(p), roles = rolesOf(p);
   const need = id => ['permit', 'rams', 'lift'].some(kind => flowIds(kind, p).some(f => f === id || (f === '@client' && CLIENT_JOBS.includes(id))));
   const custom = roles.filter(r => !Object.values(cloud.JOB_FAM).flat().includes(r.id)).map(r => r.id);
-  const famRows = fam => [...(fam === 'ext' ? [...cloud.JOB_FAM.ext, ...custom] : cloud.JOB_FAM[fam])].filter(id => roles.some(r => r.id === id) && id !== 'firstaid')
+  const T = teamFamOf(p), FIELDJ = cloud.JOB_FAM.field;
+  const famRows = fam => roles.map(r => r.id).filter(id => id !== 'firstaid' && famOf(p, id) === fam && !(fam === 'field' && FIELDJ.includes(id)))
     .sort((a, b) => (lvq[b] || 1) - (lvq[a] || 1)).map(id => [id, jobName(id, p), need(id)]).filter(([id, , nd]) => nd || ppl.some(x => x.job === id));
   const cell = ([j, l, nd]) => { const who = ppl.filter(x => x.job === j); return `<div class="tf ${who.length ? '' : nd ? 'todo' : 'none'}"><span>${esc(l)}</span><b>${who.length ? esc(who.slice(0, 3).map(x => x.name).join(', ')) + (who.length > 3 ? ` <small class="muted">+${who.length - 3}</small>` : '') : nd ? 'À désigner' : '—'}</b></div>`; };
   const field = projFieldPeople(p), byJob = {};
   for (const x of field) (byJob[x.job] ||= []).push(x);
   const order = ['foreman', 'worker', 'crane', 'operator', 'rigger', 'store', 'firstaid', 'sub'];
-  const chips = order.filter(k => byJob[k]?.length).map(k => `<button type="button" class="tm-chip" data-fj="${k}"><b>${byJob[k].length}</b> ${byJob[k].length > 1 ? FIELD_PL[k][1] : FIELD_PL[k][0]}</button>`).join('');
+  const chips = order.filter(k => byJob[k]?.length && (!FIELDJ.includes(k) || famOf(p, k) === 'field')).map(k => `<button type="button" class="tm-chip" data-fj="${k}"><b>${byJob[k].length}</b> ${byJob[k].length > 1 ? FIELD_PL[k][1] : FIELD_PL[k][0]}</button>`).join('');
   const nComp = new Set(field.map(x => x.company).filter(Boolean)).size, noInd = field.filter(x => x.noInd).length;
-  const fam = k => { const rows = famRows(k); return rows.length ? `<div class="tm-fam"><h4>${FAM_L[k]}</h4><div class="team-fn">${rows.map(cell).join('')}</div></div>` : ''; };
+  const fam = k => { const rows = famRows(k); return rows.length ? `<div class="tm-fam"><h4>${esc(T.names[k] || k)}</h4><div class="team-fn">${rows.map(cell).join('')}</div></div>` : ''; };
   return `<div class="section-head" id="sec-team"><span>Équipe du projet</span><span class="muted small">${ppl.length} compte${ppl.length > 1 ? 's' : ''}${field.length ? ` · ${field.length} sur le terrain` : ''}</span></div>
-    <div class="card tm-card">${fam('dir')}${fam('safe')}
-      <div class="tm-fam"><h4>${FAM_L.field}</h4>${chips ? `<div class="tm-chips">${chips}</div><p class="muted small tm-note">${nComp ? `${nComp} entreprise${nComp > 1 ? 's' : ''} · ` : ''}touchez un chiffre pour voir les noms. Les personnes sans compte viennent du personnel déclaré par entreprise.</p>${noInd ? `<p class="tm-warn">${ic('alert', 16)} ${noInd} personne${noInd > 1 ? 's' : ''} sans accueil sécurité noté</p>` : ''}`
+    <div class="card tm-card">${T.order.slice(0, T.order.indexOf('field')).map(fam).join('')}
+      <div class="tm-fam"><h4>${esc(T.names.field || FAM_L.field)}</h4>${(() => { const r = famRows('field'); return r.length ? `<div class="team-fn">${r.map(cell).join('')}</div>` : ''; })()}${chips ? `<div class="tm-chips">${chips}</div><p class="muted small tm-note">${nComp ? `${nComp} entreprise${nComp > 1 ? 's' : ''} · ` : ''}touchez un chiffre pour voir les noms. Les personnes sans compte viennent du personnel déclaré par entreprise.</p>${noInd ? `<p class="tm-warn">${ic('alert', 16)} ${noInd} personne${noInd > 1 ? 's' : ''} sans accueil sécurité noté</p>` : ''}`
         : `<p class="muted small tm-note">Personne pour l’instant. Ajoutez le personnel de chaque entreprise dans <a href="#/subs">Sous-traitants</a> : chefs d’équipe, ouvriers, grutiers… même sans compte.</p>`}</div>
-      ${fam('ext')}</div>
+      ${T.order.slice(T.order.indexOf('field') + 1).map(fam).join('')}</div>
     <a class="btn block" href="#/team">${ic('users', 18)} Inviter et gérer les personnes</a>`;
 }
 document.addEventListener('click', e => {
@@ -7551,8 +7665,9 @@ async function vProject(id) {
           <a class="btn small-btn" href="#/project/${p.id}/role/${esc(r.id)}">Régler</a>` : ''}</div>`; }).join('')}
         ${own ? `<button type="button" class="btn block" id="rl-add">${ic('plus', 18)} Ajouter une fonction</button>` : ''}</div>`; })()}
     <div class="section-head" id="sec-flow"><span>Qui valide quoi</span></div>
-    <p class="muted small" style="margin:-4px 2px 8px">${cloud.isOwner() ? 'Ajoutez ou retirez des étapes : chaque étape est une fonction du projet. La dernière signature est toujours donnée par une personne de cette fonction.' : 'Les circuits sont réglés par les créateurs de l’app.'}</p>
-    ${flowsHTML(p, cloud.isOwner())}
+    <p class="muted small" style="margin:-4px 2px 8px">${canFlows(p) ? 'Ajoutez, retirez ou glissez les étapes pour changer l’ordre : chaque étape est une fonction du projet. La dernière signature est donnée par la direction, la sécurité ou le client.' : 'Les circuits sont réglés par les créateurs de l’app et l’administrateur du chantier.'}</p>
+    ${flowsHTML(p, canFlows(p))}
+    ${canFlows(p) ? famEditHTML(p) : ''}
     ${teamOn() ? `<div class="section-head"><span>Lift director du projet</span><span class="muted small">${(p.liftDirectors || []).length || 'aucun'}</span></div>
     <p class="muted small" style="margin:-4px 2px 8px">Il valide chaque plan de levage avant le client. Sans lift director, seul un administrateur peut valider.</p>
     <div class="card" id="ld-box">${(p.liftDirectors || []).map(id => `<div class="row" style="gap:10px;padding:6px 0"><span class="p-av">${initialsOf(personFull(id, '?'))}</span><b class="grow">${esc(personFull(id, 'Personne inconnue'))}</b><button class="btn small-btn" data-ldx="${esc(id)}" aria-label="Retirer">${ic('x', 16)}</button></div>`).join('') || '<p class="muted small" style="margin:0">Personne pour le moment.</p>'}
@@ -7651,6 +7766,8 @@ async function vProject(id) {
     if (st) { const lv = levelsOf(p), k = st.dataset.rl; p.levels = { ...lv, [k]: Math.min(9, Math.max(1, (lv[k] || 1) + +st.dataset.d)) }; if (PROJECT?.id === p.id) PROJECT.levels = p.levels; save.flush(); render(); return; }
     if (e.target.closest('#rl-add')) { p.roles = [...rolesOf(p)]; const id = 'r-' + Math.random().toString(36).slice(2, 8); p.roles.push({ id, name: 'Nouvelle fonction', perms: { ...cloud.JOB_PERMS.other } }); p.levels = { ...levelsOf(p), [id]: 2 };
       await db.put('projects', p); if (PROJECT?.id === p.id) { PROJECT.roles = p.roles; PROJECT.levels = p.levels; } location.hash = `#/project/${p.id}/role/${id}`; return; }
+    const fm = e.target.closest('[data-fmv]');
+    if (fm) { const [kind, k, d] = fm.dataset.fmv.split(':'); flowMove(kind, +k, +k + +d); return; }
     const fd = e.target.closest('[data-fdel]'), fr = e.target.closest('[data-freset]');
     if (fd || fr) { const [kind, k] = (fd ? fd.dataset.fdel : fr.dataset.freset).split(':'); const ids = fr ? null : flowIds(kind, p).filter((_, n) => n !== +k);
       p.flows = { ...(p.flows || {}) }; if (ids) p.flows[kind] = ids; else delete p.flows[kind]; if (PROJECT?.id === p.id) PROJECT.flows = p.flows; save.flush(); render(); return; }
@@ -7658,6 +7775,21 @@ async function vProject(id) {
     if (sw) { p.look = { ...(p.look || {}), [sw.dataset.look]: sw.dataset.c }; save.flush(); sw.parentElement.querySelectorAll('.sw').forEach(x => { x.classList.toggle('on', x === sw); x.setAttribute('aria-checked', x === sw); });
       if (PROJECT?.id === p.id) { PROJECT.look = p.look; applyLook(); } }
   });
+  // v5.26 : réordonner un circuit (glisser ou flèches) — la dernière signature reste à la direction, à la sécurité ou au client (FS-ADM-22)
+  const flowMove = (kind, from, to) => {
+    const ids = [...flowIds(kind, p)]; if (to < 0 || to >= ids.length || from === to) return;
+    const [x] = ids.splice(from, 1); ids.splice(to, 0, x);
+    const last = ids[ids.length - 1];
+    if (!last.startsWith('@') && famOf(p, last) === 'field') { toast('La dernière signature doit venir de la direction, de la sécurité ou du client'); render(); return; }
+    p.flows = { ...(p.flows || {}), [kind]: ids }; if (PROJECT?.id === p.id) PROJECT.flows = p.flows; save.flush();
+    renderKeep().then(() => {
+      const live = $('#fl-live'); if (live) live.textContent = `${flowStep(x, p).l} : étape ${to + 1} sur ${ids.length}`;
+      const li = view.querySelector(`.fl-steps[data-fl="${kind}"] li[data-fi="${to}"]`); li?.classList.add('fl-moved');
+      (li?.querySelector(`[data-fmv="${kind}:${to}:${from < to ? 1 : -1}"]:not([disabled])`) || li?.querySelector('.fl-arr:not([disabled])'))?.focus({ preventScroll: true });
+    });
+  };
+  dragSort(view, { handle: '.fl-grip', item: '.fl-steps li.fl-dr', list: li => li.closest('.fl-steps'), drop: (li, idx) => flowMove(li.dataset.fk, +li.dataset.fi, idx) });
+  famEditBind(view, p, () => { if (PROJECT?.id === p.id) PROJECT.teamFam = p.teamFam; save.flush(); return renderKeep(); });
   // v4.91 : lift directors du projet (valident les lifting plans avant le client)
   $('#ld-add')?.addEventListener('click', () => personSheet({ title: 'Lift director du projet', hint: 'Cette personne validera les plans de levage de ce projet avant le client.', only: x => !(p.liftDirectors || []).includes(x.id),
     onPick: id => { if (!id) return; p.liftDirectors = [...new Set([...(p.liftDirectors || []), id])]; save.flush(); if (PROJECT?.id === p.id) PROJECT.liftDirectors = p.liftDirectors; render(); } }));
