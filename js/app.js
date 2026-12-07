@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.23.3';
+export const APP_VERSION = '5.24.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1020,6 +1020,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.24', 'Décembre 2026', ['Matériel : le conducteur peut annoncer « Je le rapporte », avec l’état et un mot pour le magasin.', 'Magasinier : les retours annoncés arrivent dans À faire ; le retour reste validé au comptoir avec la signature.']],
   ['5.23', 'Décembre 2026', ['À faire sur téléphone : une seule liste rangée par urgence, avec des filtres par sujet.', 'Accueil sur téléphone : le nombre de choses à faire et les plus urgentes en premier, bouton « Signaler une observation » sous le pouce.', 'Barre du bas plus nette : onglet actif marqué d’un trait ambre.', 'Accueil sur PC : les raccourcis de création reviennent tout en haut de la page, avec leur icône illustrée.', 'Accueil sur téléphone : le gros bouton jaune « Signaler une observation » est retiré (doublon de la tuile Observation, il cachait le contenu) ; lignes « À faire » plus nettes.']],
   ['5.21', 'Décembre 2026', ['Plan : la photo est légèrement adoucie pour que les pastilles ressortent.', 'Équipement : « Demandes » rejoint les onglets, au lieu d’un bouton isolé.', 'Incident grave : carte cerclée de rouge, comme les actions en retard.', 'Fiche d’incident : « Annuler » devient discret, « Valider » reste le seul bouton principal.', 'Titres en français : Plans de levage, Base documentaire, Indicateurs HSE.', 'Nouveau permis : le nom français en premier.', 'RAMS : barre « Encore N champs » et bouton d’envoi sous le pouce, comme le permis.', 'Accueil sur PC : raccourcis de création avec pastille de couleur par module et une ligne d’explication.']],
   ['5.20', 'Décembre 2026', ['Tableau des actions sur PC : les colonnes vides ne s’affichent plus.', 'Accueil : toutes les tuiles ont la même hauteur.', 'Plan sur téléphone : un fondu au bord montre que les filtres défilent.']],
@@ -4895,7 +4896,7 @@ const eqState = e => { eqNorm(e); if (e.stock === 'scrap') return 'scrap'; if (e
 const eqUsable = e => ['registered', 'due'].includes(eqState(e));
 const eqHolder = e => e.stock === 'out' ? personFull(e.holder, e.holderName || '—') : '';
 const eqLate = e => e.stock === 'out' && !!e.due && e.due < todayISO();
-const eqStockFR = e => e.stock === 'out' ? 'Attribué à ' + eqHolder(e) + (e.due ? (eqLate(e) ? ' · retour en retard' : ' · retour le ' + dateFR(e.due)) : '') : e.stock === 'repair' ? 'En réparation' : e.stock === 'scrap' ? 'Rebut' : 'Au magasin';
+const eqStockFR = e => e.stock === 'out' && e.returning ? 'Retour annoncé par ' + eqHolder(e) + (e.returning.damaged ? ' · problème signalé' : '') : e.stock === 'out' ? 'Attribué à ' + eqHolder(e) + (e.due ? (eqLate(e) ? ' · retour en retard' : ' · retour le ' + dateFR(e.due)) : '') : e.stock === 'repair' ? 'En réparation' : e.stock === 'scrap' ? 'Rebut' : 'Au magasin';
 const eqWhyNot = e => { const s = eqState(e); return s === 'gates' ? 'Les 3 feux verts ne sont pas tous verts.' : s === 'overdue' ? 'Un contrôle est en retard.' : s === 'out' ? 'L’équipement est hors service.' : s === 'repair' ? 'L’équipement est en réparation.' : s === 'scrap' ? 'L’équipement est au rebut.' : s === 'recheck' ? 'Il doit être revérifié (modification, réparation ou incident) : faites un contrôle.' : ''; };
 const eqAddPeriod = (e, r, d) => { const q = EQ_REQ[r]; if (q?.[2]) { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + q[2]); return x.toISOString().slice(0, 10); } return addMonths(d, e.cat === 'plant' && r === 'ii' ? 3 : q[1]); };
 const eqType = e => [EQ_CATS[e.cat]?.fr, EQ_FR[e.sub] || e.sub || e.subOther].filter(Boolean).join(' | ');
@@ -5000,22 +5001,42 @@ function eqAssignSheet(list, { to = '', req = null, due = '', onDone } = {}) {
   });
 }
 function eqReturnSheet(e, onDone) {
-  let ok = true; const who = eqHolder(e);
+  let ok = !e.returning?.damaged; const who = eqHolder(e);
   openSheet(`<h3>Retour au magasin · ${esc(e.name || EQ_FR[e.sub] || eqRef(e))}</h3>
-    <label class="f" style="margin-top:0">État au retour</label><div class="seg yn" id="rt-r"><button type="button" data-v="1" class="on">Bon état</button><button type="button" data-v="0">Endommagé</button></div>
-    <label class="f">Remarque</label><input class="in" id="rt-t" placeholder="ex. élingue coupée, à remplacer" autocomplete="off">
+    <label class="f" style="margin-top:0">État au retour</label><div class="seg yn" id="rt-r"><button type="button" data-v="1" class="${ok ? 'on' : ''}">Bon état</button><button type="button" data-v="0" class="${ok ? '' : 'on'}">Endommagé</button></div>
+    ${e.returning ? `<p class="muted small" style="margin:8px 2px 0">Retour annoncé par ${esc(eqHolder(e))} le ${dateFR(String(e.returning.at || '').slice(0, 10))}${e.returning.damaged ? ' · problème signalé' : ''}.</p>` : ''}
+    <label class="f">Remarque</label><input class="in" id="rt-t" placeholder="ex. élingue coupée, à remplacer" autocomplete="off" value="${esc(e.returning?.note || '')}">
     <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="rt-ok">Enregistrer le retour</button><button class="btn block" data-close>Annuler</button></div>`,
   (el, close) => {
     el.querySelector('#rt-r').onclick = x => { const b = x.target.closest('[data-v]'); if (!b) return; ok = b.dataset.v === '1'; el.querySelectorAll('#rt-r button').forEach(z => z.classList.toggle('on', z === b)); };
     el.querySelector('#rt-ok').onclick = async () => {
       const note = el.querySelector('#rt-t').value.trim();
-      Object.assign(e, { stock: ok ? 'store' : 'repair', holder: null, holderName: '', operator: '', since: null, due: null, received: null });
+      Object.assign(e, { stock: ok ? 'store' : 'repair', holder: null, holderName: '', operator: '', since: null, due: null, received: null, returning: null });
       if (!ok) e.outOfService = true;
       e.moves = [...(e.moves || []), { t: 'in', ok, note, ...eqMe() }];
       await db.put('equipment', e); close(); toast(ok ? 'Retour enregistré' : 'Endommagé : hors service, en réparation');
       eqSignHandover({ kind: 'in', items: [e], name: who, onDone });
     };
   });
+}
+/** v5.24 : le conducteur annonce qu'il rapporte le matériel ; le magasinier le voit dans À faire et valide au comptoir (signature) */
+function eqAnnounceSheet(e, onDone) {
+  let damaged = false;
+  openSheet(`<h3>Je rapporte ce matériel</h3><p class="muted" style="margin-top:-4px">${esc(eqName(e))} · le magasin est prévenu. Le retour est validé au comptoir, avec votre signature.</p>
+    <label class="f" style="margin-top:0">État</label><div class="seg yn" id="an-r"><button type="button" data-v="0" class="on">Bon état</button><button type="button" data-v="1">Problème à signaler</button></div>
+    <label class="f">Un mot pour le magasin (facultatif)</label><input class="in" id="an-t" placeholder="ex. batterie vide, porte abîmée" autocomplete="off" maxlength="200" enterkeyhint="send">
+    <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="an-ok">${ic('send', 18)} Prévenir le magasin</button><button class="btn block" data-close>Annuler</button></div>`,
+  (el, close) => {
+    el.querySelector('#an-r').onclick = x => { const b = x.target.closest('[data-v]'); if (!b) return; damaged = b.dataset.v === '1'; el.querySelectorAll('#an-r button').forEach(z => z.classList.toggle('on', z === b)); };
+    el.querySelector('#an-ok').onclick = async () => {
+      e.returning = { at: new Date().toISOString(), by: cloud.uid(), damaged, note: el.querySelector('#an-t').value.trim().slice(0, 200) };
+      await db.put('equipment', e); close(); toast('Magasin prévenu : retour annoncé'); onDone?.();
+    };
+  });
+}
+async function eqCancelAnnounce(e, onDone) {
+  if (!await confirmBox('Annuler l’annonce de retour ?', 'Le magasin ne vous attendra plus avec ce matériel.', 'Annuler l’annonce')) return;
+  e.returning = null; await db.put('equipment', e); toast('Annonce de retour annulée'); onDone?.();
 }
 const EQ_MOVE = { out: 'Attribué', in: 'Rendu au magasin', repair: 'Envoyé en réparation', store: 'Remis au magasin', scrap: 'Mis au rebut' };
 async function vEquip(id) {
@@ -5459,7 +5480,7 @@ async function vEquipAsk() {
   };
   view.innerHTML = `<div class="eq-ask-top"><p class="eq-intro">Cherchez le matériel et touchez <b>Demander</b> : le magasinier vous l’attribue.</p>
     <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>Mes demandes</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div></div>
-    ${mine.length ? `<section class="eqb"><div class="eqb-h"><b>Mon matériel</b><span class="eqb-n">${mine.length}</span></div><div class="card eqb-c">${mine.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:${eqLate(e) ? '#C62828' : '#1565C0'}"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc([info(e), e.due ? (eqLate(e) ? 'retour en retard · ' : 'à rendre le ') + dateFR(e.due) : ''].filter(Boolean).join(' · '))}</small></span></a>${e.received ? '<span class="eqr-tag">Reçu</span>' : `<button type="button" class="btn small primary" data-rcv="${e.id}">Bien reçu</button>`}</div>`).join('')}</div></section>` : ''}
+    ${mine.length ? `<section class="eqb"><div class="eqb-h"><b>Mon matériel</b><span class="eqb-n">${mine.length}</span></div><div class="card eqb-c">${mine.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:${eqLate(e) ? '#C62828' : '#1565C0'}"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc([info(e), e.due ? (eqLate(e) ? 'retour en retard · ' : 'à rendre le ') + dateFR(e.due) : ''].filter(Boolean).join(' · '))}</small></span></a>${!e.received ? `<button type="button" class="btn small primary" data-rcv="${e.id}">Bien reçu</button>` : e.returning ? '<span class="eqr-tag ann">Retour annoncé</span>' : `<button type="button" class="btn small" data-ret="${e.id}">${ic('undo', 16)} Je le rapporte</button>`}</div>`).join('')}</div></section>` : ''}
     <div class="eq-fbar"><div class="lt-wrap eq-ask-s"><label class="lt-s">${ic('search', 18)}<input class="lt-q" id="ak-q" type="search" placeholder="Nom, type ou n° de série…" value="${esc(askF.q)}" aria-label="Rechercher" enterkeyhint="search" autocomplete="off"></label></div>
     <div class="glance ev-glance eq-kpi"><a data-ast="free"><b>0</b><span>Disponible</span></a><a data-ast="busy"><b>0</b><span>Déjà pris</span></a><a data-ast="all"><b>0</b><span>Tout</span></a></div>
     <div class="btns eq-sels"><select class="in" id="ak-cat"><option value="">Tous les types</option>${cats.map(k => `<option value="${k}" ${askF.cat === k ? 'selected' : ''}>${esc(EQ_CATS[k].fr || EQ_CATS[k].l)}</option>`).join('')}</select></div></div>
@@ -5472,6 +5493,7 @@ async function vEquipAsk() {
   view.addEventListener('click', async ev => {
     if (ev.target.closest('#ak-free')) { const q = askF.q.trim(); newEqReq(q ? { what0: q } : {}); return; }
     const a = ev.target.closest('[data-ask]'); if (a) { ev.preventDefault(); const e = all.find(x => x.id === a.dataset.ask); if (e) newEqReq({ eqId: e.id, cat: e.cat, what: eqName(e) }); return; }
+    const rt = ev.target.closest('[data-ret]'); if (rt) { ev.preventDefault(); const e = all.find(x => x.id === rt.dataset.ret); if (e) eqAnnounceSheet(e, render); return; }
     const r = ev.target.closest('[data-rcv]'); if (r) { ev.preventDefault(); const e = all.find(x => x.id === r.dataset.rcv); if (e) { e.received = { date: todayISO(), by: u }; await db.put('equipment', e); toast('Réception confirmée'); render(); } }
   });
 }
@@ -5488,12 +5510,16 @@ async function vEquipLite(e) {
       <div class="ev-stats"><span><b>${eqLast(e) ? dateFR(eqLast(e)).slice(0, 5) : '—'}</b><small>dernier contrôle</small></span><span><b>${eqNext(e) ? dateFR(eqNext(e)).slice(0, 5) : '—'}</b><small>prochain</small></span><span><b>${eqP(e)?.l ? '' : ''}${e.gates ? (eqGatesOk(e) ? '✓' : '—') : '✓'}</b><small>mis en service</small></span></div>
       <div class="flow-btns" style="display:grid;gap:8px">
         ${mine && !e.received ? `<button class="btn primary" id="l-rcv">${ic('check', 18)} J’ai bien reçu ce matériel</button>` : ''}
+        ${mine && e.received && !e.returning ? `<button class="btn primary" id="l-ret">${ic('undo', 18)} Je le rapporte au magasin</button>` : ''}
+        ${mine && e.returning ? `<p class="eq-ann">${ic('check', 18)}<span><b>Retour annoncé</b><small>Le magasin est prévenu${e.returning.damaged ? ' · problème signalé' : ''}. Passez au comptoir pour signer.</small></span></p><button class="btn" id="l-unret">Annuler l’annonce</button>` : ''}
         ${!mine && e.stock === 'store' && usable && cloud.canEdit('registers') ? (myReq ? `<a class="btn" href="#/eqreq/${myReq.id}">Demande envoyée</a>` : `<button class="btn primary" id="l-ask">${ic('send', 18)} Demander ce matériel</button>`) : ''}
         ${!usable && !mine ? `<p class="muted small" style="margin:0">Pas disponible pour le moment.</p>` : ''}
         ${mine ? `<button class="btn danger" id="l-ko">${ic('alert', 18)} Signaler un problème · hors service</button>` : ''}
       </div></div>
     ${e.manualLink ? `<a class="btn block" href="${esc(e.manualLink)}" target="_blank" rel="noopener" style="margin-bottom:12px">${ic('file', 18)} Notice d’utilisation</a>` : ''}`;
   $('#l-rcv')?.addEventListener('click', async () => { e.received = { date: todayISO(), by: u }; await db.put('equipment', e); toast('Réception confirmée'); render(); });
+  $('#l-ret')?.addEventListener('click', () => eqAnnounceSheet(e, render));
+  $('#l-unret')?.addEventListener('click', () => eqCancelAnnounce(e, render));
   $('#l-ask')?.addEventListener('click', () => newEqReq({ eqId: e.id, cat: e.cat, what: eqName(e) }));
   $('#l-ko')?.addEventListener('click', async () => {
     if (!await confirmBox('Mettre hors service ?', 'Le magasinier et l’EHS verront le problème. Ne l’utilisez plus.', 'Hors service')) return;
@@ -5768,7 +5794,8 @@ async function homeInbox(acts, subs, prof, opt = {}) {
   const mets = (await pAll('metrics')).filter(m => !m.deleted);
   const eqs = (await pAll('equipment')).filter(e => !e.deleted && !e.bulk).map(eqNorm).filter(e => ['due', 'overdue'].includes(eqState(e)) && (admin || e.owner === u));
   const eqRaw = (await pAll('equipment')).filter(e => !e.deleted), eqAll = eqRaw.filter(e => !e.bulk).map(eqNorm), isStore = eqIsStore() && cloud.can('registers');
-  const lateRet = isStore ? eqAll.filter(eqLate) : [], lowSt = isStore ? eqRaw.filter(e => e.bulk && stLow(e)) : [];
+  const lateRet = isStore ? eqAll.filter(e => eqLate(e) && !e.returning) : [], lowSt = isStore ? eqRaw.filter(e => e.bulk && stLow(e)) : [];
+  const annRet = isStore ? eqAll.filter(e => e.stock === 'out' && e.returning) : []; // v5.24 : retours annoncés par le conducteur
   const mreq = eqIsStore() && cloud.can('registers') ? (await pAll('eqreqs')).filter(r => !r.deleted && r.status === 'pending') : [];
   const gateEq = eqIsEhs() && cloud.can('registers') ? eqAll.filter(e => e.stock !== 'scrap' && e.gates && ['g1', 'g3'].some(g => !e.gates[g]?.st)) : [];
   const myEq = eqAll.filter(e => e.stock === 'out' && e.holder && e.holder === u);
@@ -5787,11 +5814,12 @@ async function homeInbox(acts, subs, prof, opt = {}) {
     { k: 'met', t: 'Indicateurs HSE à valider ou à corriger', c: '#0B7285', icon: 'chart', rows: [...mets.filter(canValidate).map(m => R('#/metric/' + m.id, metRef(m), `Indicateurs ${metLabel(m)}`, `${nf(metHours(m))} h · par ${personFull(m.owner, m.reporterName || '—')}`, null, { t: 'À valider', c: '#F5B400', fg: '#1A1A1A' })),
       ...mets.filter(m => m.owner === u && m.status === 'returned').map(m => R('#/metric/' + m.id, metRef(m), `Indicateurs ${metLabel(m)}`, m.returned?.note || 'Renvoyé', null, { t: 'Renvoyé', c: '#C62828' }, true))] },
     { k: 'eq', t: 'Équipements à contrôler', c: '#AD1457', icon: 'extinguisher', rows: eqs.map(e => R('#/equip/' + e.id, eqRef(e), e.name || e.sub || eqType(e), [eqType(e), e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '), eqNext(e), { t: EQ_ST[eqState(e)].fr, c: EQ_ST[eqState(e)].c, fg: EQ_ST[eqState(e)].fg }, eqState(e) === 'overdue')) },
+    { k: 'mann', t: 'Retours de matériel annoncés', c: '#B45309', icon: 'undo', rows: annRet.map(e => R('#/equip/' + e.id, eqRef(e), eqName(e), ['Rapporté par ' + eqHolder(e), e.returning.damaged ? 'problème signalé' : '', e.returning.note || ''].filter(Boolean).join(' · '), String(e.returning.at || '').slice(0, 10), e.returning.damaged ? { t: 'À contrôler', c: '#C62828' } : { t: 'Retour annoncé', c: '#F5B400', fg: '#1A1A1A' })) },
     { k: 'mreq', t: 'Demandes de matériel à traiter', c: '#B45309', icon: 'clipboard', rows: mreq.map(r => R('#/eqreq/' + r.id, rqRef(r), `${r.qty > 1 ? r.qty + ' × ' : ''}${r.what}`, personFull(r.owner, r.byName), r.from, { t: 'À traiter', c: '#F5B400', fg: '#1A1A1A' })) },
     { k: 'gate', t: 'Équipements : feux verts à valider', c: '#5C6B7A', icon: 'extinguisher', rows: gateEq.map(e => R('#/equip/' + e.id, eqRef(e), e.name || EQ_FR[e.sub] || e.sub || eqType(e), !e.gates.g1?.st ? 'Feu 1 · commande' : !e.gates.g2?.st ? 'Feu 2 · documents de livraison, puis feu 3' : 'Feu 3 · mise en service', e.arrival, { t: 'Mise en service', c: '#5C6B7A' })) },
     { k: 'mret', t: 'Retours de matériel en retard', c: '#C62828', icon: 'clock', rows: lateRet.map(e => R('#/equip/' + e.id, eqRef(e), eqName(e), 'Chez ' + eqHolder(e), e.due, { t: 'En retard', c: '#C62828' }, true)) },
     { k: 'mlow', t: 'Stock bas', c: '#B45309', icon: 'alert', rows: lowSt.map(a => R('#/stock/' + a.id, '', a.name, `${a.qty || 0} ${a.unit || 'pièces'} · alerte à ${a.min || 0}`, null, { t: 'Stock bas', c: '#B45309' })) },
-    { k: 'mymat', t: 'Matériel attribué à moi', c: '#2E7D32', icon: 'extinguisher', rows: myEq.map(e => R('#/equip/' + e.id, eqRef(e), eqName(e), [e.operator ? 'Opérateur : ' + e.operator : eqType(e), e.due ? 'retour le ' + dateFR(e.due) : ''].filter(Boolean).join(' · '), e.due || eqNext(e), !e.received ? { t: 'À confirmer', c: '#F5B400', fg: '#1A1A1A' } : eqLate(e) ? { t: 'Retour en retard', c: '#C62828' } : { t: EQ_ST[eqState(e)].fr, c: EQ_ST[eqState(e)].c, fg: EQ_ST[eqState(e)].fg }, eqLate(e) || eqState(e) === 'overdue')) },
+    { k: 'mymat', t: 'Matériel attribué à moi', c: '#2E7D32', icon: 'extinguisher', rows: myEq.map(e => R('#/equip/' + e.id, eqRef(e), eqName(e), [e.operator ? 'Opérateur : ' + e.operator : eqType(e), e.due ? 'retour le ' + dateFR(e.due) : ''].filter(Boolean).join(' · '), e.due || eqNext(e), !e.received ? { t: 'À confirmer', c: '#F5B400', fg: '#1A1A1A' } : e.returning ? { t: 'Retour annoncé', c: '#1565C0' } : eqLate(e) ? { t: 'Retour en retard', c: '#C62828' } : { t: EQ_ST[eqState(e)].fr, c: EQ_ST[eqState(e)].c, fg: EQ_ST[eqState(e)].fg }, eqLate(e) || eqState(e) === 'overdue')) },
     { k: 'evinv', t: 'Formations et réunions où je suis invité', c: '#6A1B9A', icon: 'megaphone', rows: evInv.map(e => R('#/event/' + e.id, '', `${(EVENT_TYPES[e.type] || EVENT_TYPES.comm).l} · ${e.title || ''}`, [e.time ? 'à ' + e.time : '', e.zone ? 'zone ' + e.zone : '', e.presenter ? 'par ' + e.presenter : ''].filter(Boolean).join(' · '), e.date, { t: e.date === todayISO() ? 'Aujourd’hui' : 'Invité', c: '#6A1B9A' })) },
     { k: 'scert', t: 'Certificats du personnel à renouveler', c: '#0B7285', icon: 'users', rows: (admin ? Object.values(subs) : []).filter(x => !x.archived).flatMap(x => staffAlerts(x).map(({ w, c }) => R('#/sub/' + x.id, '', `${w.name} · ${c.type}`, x.name, c.expiry, { t: docState(c).fr, c: docState(c).c }, docState(c).k === 'expired'))) },
     { k: 'sdoc', t: 'Documents d’entreprise à renouveler', c: '#6D4C41', icon: 'file', rows: (admin ? Object.values(subs) : []).filter(x => !x.archived).flatMap(x => subDocAlerts(x).map(d => R('#/sub/' + x.id, '', `${x.name} · ${d.type}`, d.label || '', d.expiry, { t: docState(d).fr, c: docState(d).c }, docState(d).k === 'expired'))) },
@@ -5869,9 +5897,9 @@ function todoRow(r, b) {
     <b class="t-title">${esc(r.title || '—')}</b>${r.ref || sub ? `<small class="t-meta">${meta}</small>` : ''}</span><span class="t-chev">${ic('chevron', 18)}</span></a>`;
 }
 // Écran À faire : filtres + sections par urgence (En retard → À valider → À faire → À suivre), tous sujets mélangés
-const T_CAT = { todo: 'act', verify: 'act', assigned: 'act', inc: 'inc', appr: 'perm', req: 'perm', eq: 'eq', mreq: 'eq', gate: 'eq', mret: 'eq', mlow: 'eq', mymat: 'eq' };
+const T_CAT = { todo: 'act', verify: 'act', assigned: 'act', inc: 'inc', appr: 'perm', req: 'perm', eq: 'eq', mann: 'eq', mreq: 'eq', gate: 'eq', mret: 'eq', mlow: 'eq', mymat: 'eq' };
 const T_CAT_L = [['act', 'Mes actions'], ['inc', 'Incidents'], ['perm', 'Permis et RAMS'], ['eq', 'Équipements'], ['other', 'Autres']];
-const T_SEC = { verify: 'valid', inc: 'valid', appr: 'valid', met: 'valid', gate: 'valid', mreq: 'valid', assigned: 'follow', req: 'follow', mymat: 'follow' };
+const T_SEC = { verify: 'valid', inc: 'valid', appr: 'valid', met: 'valid', gate: 'valid', mreq: 'valid', mann: 'valid', assigned: 'follow', req: 'follow', mymat: 'follow' };
 function todoLayout(B, subs) {
   const items = B.flatMap(b => b.acts
     ? b.acts.map(a => ({ k: b.k, late: isLate(a), date: a.dueDate || '9999', html: todoActRow(a, subs) }))

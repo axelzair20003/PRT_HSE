@@ -3027,3 +3027,10 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
   main.v-home > .reg-grid .reg-tile .reg-ic { transition: transform 200ms var(--ease-out, ease-out); }
 }
 @media (min-width: 1024px) and (prefers-reduced-motion: reduce) { main.v-home > .reg-grid .reg-tile:hover, main.v-home > .reg-grid .reg-tile:hover .reg-ic { transform: none; } }
+/* v5.24 : retour de matériel annoncé par le conducteur */
+.eq-ann { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 12px; border-radius: 12px; background: color-mix(in srgb, #1565C0 9%, var(--surface)); color: var(--ink); }
+.eq-ann .ic { flex: none; color: #1565C0; margin-top: 1px; }
+.eq-ann b { display: block; font-size: 15px; } .eq-ann small { display: block; color: var(--muted); font-size: 14px; }
+.eqr-tag.ann { background: color-mix(in srgb, #1565C0 12%, var(--surface)); color: #0D47A1; }
+:root[data-theme="dark"] .eqr-tag.ann { color: #9EC3FF; }
+:root[data-theme="dark"] .eq-ann .ic { color: #9EC3FF; }
