@@ -3635,3 +3635,20 @@ button.hub-step.hub-ho .hub-dot { background: color-mix(in srgb, var(--brand-2, 
 .eq-cg.ok { color: #1E6B3A; background: color-mix(in srgb, #2E7D32 10%, var(--surface)); } .eq-cg.todo { color: #8A4B08; }
 .eq-conf-t { width: 100%; border-collapse: collapse; font-size: 14px; } .eq-conf-t td { padding: 6px 4px; border-top: 1px solid var(--line, #E3E7ED); } .eq-conf-t td.late { color: #C62828; font-weight: 600; }
 .eq-conf-d { display: flex; flex-wrap: wrap; gap: 8px; }
+.lib-hit .lib-warn { display: flex; align-items: center; gap: 4px; color: #B45309; font-weight: 600; }
+/* v5.39 : mentions H / P / EUH */
+.phr-sel { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.phr-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 5px 6px 5px 10px; border-radius: 10px; background: var(--surface-2, #F2F4F7); border: 1px solid var(--line); }
+.phr-chip b { font-size: 13.5px; white-space: nowrap; } .phr-chip small { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.phr-chip button { border: 0; background: none; color: var(--muted); padding: 4px; min-width: 28px; min-height: 28px; display: grid; place-items: center; cursor: pointer; }
+.phr-res { display: grid; gap: 6px; margin-top: 6px; }
+/* v5.39 : produits dangereux — avertissements et zones de stockage */
+.ch-warn { display: grid; gap: 6px; margin: 0 0 12px; }
+.ch-warn span { display: flex; gap: 6px; align-items: flex-start; font-size: 14px; }
+.ch-zones .eqr { text-decoration: none; color: inherit; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.ch-zones .eqr:last-of-type { border-bottom: 0; }
+td.it-due.late { color: #C62828; font-weight: 600; }
+/* v5.39 : langue en haut à droite */
+#topbar .lang-btn { min-width: 44px; height: 36px; padding: 0 8px; border-radius: 10px; font: 700 13px/1 var(--font, inherit); letter-spacing: .04em; border: 1px solid rgba(255,255,255,.35); color: inherit; background: transparent; }
+.ch-zones .eqr b, .ch-zones .eqr small { display: block; } .ch-zones .eqr small { color: var(--muted); font-size: 13px; }
+.items-table b.kv-no { color: #C62828; }

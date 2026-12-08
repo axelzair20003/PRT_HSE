@@ -12,9 +12,10 @@ import { SEED_SUBS, SEED_LOCATIONS, SEED_PLAN, SEED_SITE, SEED_PROJECT, loadSeed
 import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr.js';
 import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
+import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.38.0';
+export const APP_VERSION = '5.39.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -119,6 +120,14 @@ const promptNumber = (title, text) => new Promise(res => {
 const confirmBox = (title, text, ok = 'Confirmer', cls = 'danger') => ask(title, text, [{ label: ok, value: true, cls }, { label: 'Annuler', value: false }]);
 
 const NAV_TITLES = {}; // titre d'origine d'un module (menu) → clé du module, pour afficher le nom choisi sur le projet
+// v5.39 : choix de la langue depuis la barre du haut (même liste que Réglages)
+function langPick() {
+  const cur = langPref();
+  openSheet(`<h3>Langue · Language</h3><div class="eq-list">${LANGS.map(([k, l]) => `<button type="button" class="eq-item ${k === cur ? 'on' : ''}" data-lg="${k}"><span class="grow">${esc(l)}</span>${k === cur ? ic('check', 18) : ''}</button>`).join('')}</div>
+    <button class="btn block" data-close style="margin-top:12px">${esc(t('Fermer'))}</button>`, (el, close) => el.addEventListener('click', e => {
+    const b = e.target.closest('[data-lg]'); if (!b) return; close(); if (b.dataset.lg !== cur) { setLangPref(b.dataset.lg); location.reload(); }
+  }));
+}
 function setTop({ title, sub = '', back = null, actions = [], onTitle = null }) {
   if (NAV_TITLES[title]) title = modName(NAV_TITLES[title], title);
   const t = $('#title');
@@ -577,7 +586,7 @@ function applyLook() {
   acc && acc !== LOOK_ACCENTS[0][0] ? st.setProperty('--ill-b', acc) : st.removeProperty('--ill-b');
 }
 /** v4.94 : circuits d'approbation du projet — chaque étape est une fonction du projet, « @lift » (lift director) ou « @client » */
-const FLOW_DEF = { permit: ['cm', 'hsem', 'client_cm', 'client_hse'], permit_hv: ['cm', 'hsem', 'client_cm'], permit_access: ['cm', 'hsem'], rams: ['cm', 'hsem', '@client'], lift: ['@lift', '@client'] };
+const FLOW_DEF = { permit: ['cm', 'hsem', 'client_cm', 'client_hse'], permit_hv: ['cm', 'hsem', 'client_cm'], permit_access: ['cm', 'hsem'], permit_coshh: ['hsem', 'client_hse'], rams: ['cm', 'hsem', '@client'], lift: ['@lift', '@client'] };
 const FLOW_SHORT = { cm: 'CM', hsem: 'HSE M.', client_cm: 'CM client', client_hse: 'HSE client' };
 // v5.31 : un circuit enregistré (même vide = aucune signature) est pris tel quel ; types de documents personnalisés « dt_… »
 const PERMIT_KEYS = Object.keys(PERMIT_TYPES).map(k => 'permit_' + k); // v5.37 : un circuit par type de permis
@@ -1057,6 +1066,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.39.0', 'Décembre 2026', ['Produits dangereux : inventaire du chantier comme dans Oasis (statut, lieu de stockage, type de contenant, quantité maximale, surveillance de santé).', 'Nouvelle demande de stockage COSHH (check-list de 30 points, HSE M. puis HSE client) : chaque zone approuvée devient un lieu de stockage.', 'Mentions H, P et EUH choisies dans la liste officielle CLP ; avertissements FDS de plus de 5 ans, produit hors UE, CMR et isocyanates ; seul le HSE valide ou refuse un produit.', 'Langue : bouton en haut à droite.']],
   ['5.38.0', 'Décembre 2026', ['Équipement : chaque rôle voit ce qui le concerne. Le chef d’équipe peut demander du matériel, la direction et le client consultent le registre avec la conformité (3 feux verts, contrôles), tout le monde peut signaler un problème sur une fiche.', 'Le sous-traitant enregistre ses machines ; elles attendent les 3 feux verts du HSE.', 'Retour au magasin : bandeau clair pour le magasinier avec le problème signalé et le bouton « Réceptionner » ; le matériel signalé passe « À contrôler ».']],
   ['5.37.0', 'Décembre 2026', ['Chaque permis (feu, espace confiné, levage, fouille…) est un type de document à part avec son propre circuit de signatures.', 'Un permis inutile peut être retiré du projet et rétabli plus tard ; les permis déjà créés restent consultables.', 'Un projet peut être remis à un sous-traitant dès sa création : il fait lui-même toute la configuration.']],
   ['5.36.7', 'Décembre 2026', ['Nouveau projet : le bouton « Créer le projet » est aligné sur le formulaire (ordinateur).']],
@@ -3794,18 +3804,24 @@ const kinneyLevel = r => r > 400 ? { l: 'Arrêt de l’activité', c: '#7A1010' 
 // champ de formulaire générique (permis, RAMS) ; data-x = clé dans l'objet « vals »
 function fieldHTML(f, v, dis = false) {
   if (dis) { // lecture seule : résumé lisible
-    const val = f.t === 'yn' ? (v === true ? 'Yes' : v === false ? 'No' : v === 'na' ? 'N/A' : '') : f.t === 'multi' ? (Array.isArray(v) ? v : v === true ? ['Yes'] : v === false ? ['No'] : v ? [v] : []).join(' · ') : f.t === 'date' ? (v ? dateFR(v) : '') : (v ?? '');
+    const val = f.t === 'phr' ? clpCodes(v).join(', ') : f.t === 'yn' ? (v === true ? 'Yes' : v === false ? 'No' : v === 'na' ? 'N/A' : '') : f.t === 'multi' ? (Array.isArray(v) ? v : v === true ? ['Yes'] : v === false ? ['No'] : v ? [v] : []).join(' · ') : f.t === 'date' ? (v ? dateFR(v) : '') : (v ?? '');
     return `<div class="kv ${f.t === 'area' || f.t === 'multi' ? 'kv-long' : ''}"><span>${esc(f.l)}</span><b class="${f.t === 'yn' && v === false && !f.noOk ? 'kv-no' : ''}">${esc(String(val)) || '<span class="muted">—</span>'}</b></div>`;
   }
   const lab = `<label class="f">${esc(f.l)}${f.req ? ' <span class="req">*</span>' : ''}</label>`;
   const d = dis ? 'disabled' : '';
   if (f.t === 'yn') return lab + `<div class="seg yn" data-xyn="${f.k}"><button type="button" data-v="1" class="${v === true ? 'on' : ''}" ${d}>Yes</button><button type="button" data-v="0" class="${v === false ? 'on' : ''}" ${d}>No</button>${f.na ? `<button type="button" data-v="na" class="${v === 'na' ? 'on' : ''}" ${d}>N/A</button>` : ''}</div>`;
+  if (f.t === 'phr') return lab + `<div class="phr" data-xph="${f.k}" data-ph="${f.ph}"><div class="phr-sel">${phrSelHTML(v, f.ph, dis)}</div>${dis ? '' : `<input class="in phr-q" data-xpq="1" placeholder="Code ou mot anglais (ex. H225, flammable)…" autocomplete="off" enterkeyhint="search"><div class="phr-res"></div>`}</div>`;
   if (f.t === 'multi') return lab + `<div class="chips-wrap${f.o.some(o => o.length > 28) ? ' chk' : ''}">${f.o.map(o => `<button type="button" class="pchip ${(Array.isArray(v) ? v : []).includes(o) ? 'on' : ''}" data-xm="${f.k}" data-v="${esc(o)}" ${d}>${esc(o)}</button>`).join('')}</div>`;
   if (f.t === 'sel') return lab + `<select class="in" data-x="${f.k}" ${d}><option value="">— Choisir —</option>${(v && !f.o.includes(v) ? [...f.o, v] : f.o).map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
   if (f.t === 'area') return lab + `<textarea class="in" data-x="${f.k}" ${d}>${esc(v || '')}</textarea>`;
   const type = { date: 'date', time: 'time', num: 'number' }[f.t] || 'text';
   return lab + `<input class="in" type="${type}" data-x="${f.k}" value="${esc(v ?? '')}" ${type === 'number' ? 'inputmode="decimal" min="0"' : ''} ${d}>`;
 }
+// v5.39 : mentions H / P / EUH officielles (CLP), choisies dans la liste comme dans Oasis ; stockées en texte « H225, H319 »
+const clpText = (ph, c) => CLP[ph]?.find(([k]) => k === c)?.[1] || '';
+const phrSelHTML = (v, ph, dis) => clpCodes(v).map(c => `<span class="phr-chip"><b>${esc(c)}</b>${clpText(ph, c) ? `<small>${esc(clpText(ph, c))}</small>` : ''}${dis ? '' : `<button type="button" data-xpr="${esc(c)}" aria-label="Retirer ${esc(c)}">${ic('x', 14)}</button>`}</span>`).join('') || (dis ? '<span class="muted small">—</span>' : '');
+const phrHits = (ph, q, have) => { const n = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), Q = n(q).replace(/\s+/g, ''), W = n(q).trim();
+  return !W ? [] : (CLP[ph] || []).filter(([c, tx]) => !have.includes(c) && (n(c).replace(/\s+/g, '').startsWith(Q) || (W.length > 2 && n(tx).includes(W)))).slice(0, 8); };
 const isEmpty = v => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
 /** v5.36 : question conditionnelle — affichée (et obligatoire) seulement si la réponse à une autre question correspond */
 const qShown = (f, x = {}) => { if (!f.if) return true; const [k, want] = f.if, v = x[k]; return (Array.isArray(want) ? want : [want]).some(w => Array.isArray(v) ? v.includes(w) : v === w); };
@@ -3813,6 +3829,16 @@ const workDays = (a, b) => { if (!a || !b) return 0; let n = 0; for (let d = new
 const qMissing = (fs, x = {}) => (fs || []).filter(f => f.req && qShown(f, x) && isEmpty(x[f.k]));
 /** Branche les champs fieldHTML d'un conteneur sur un objet ; onChange après chaque modification */
 function bindFields(root, obj, onChange) {
+  const phrBox = el => el.closest('[data-xph]');
+  const phrRes = (box, q) => { const k = box.dataset.xph, ph = box.dataset.ph; box.querySelector('.phr-res').innerHTML = phrHits(ph, q, clpCodes(obj[k])).map(([c, tx]) => `<button type="button" class="lib-hit" data-xpa="${esc(c)}"><b>${esc(c)}</b><small>${esc(tx)}</small></button>`).join('') || (q.trim() ? '<div class="muted small" style="padding:6px 2px">Aucune mention ne correspond.</div>' : ''); };
+  const phrSet = (box, list) => { const k = box.dataset.xph; obj[k] = list.join(', '); box.querySelector('.phr-sel').innerHTML = phrSelHTML(obj[k], box.dataset.ph); onChange(true); };
+  root.addEventListener('input', e => { if (e.target.dataset.xpq) { phrRes(phrBox(e.target), e.target.value); } });
+  root.addEventListener('click', e => {
+    const a = e.target.closest('[data-xpa]'), r = e.target.closest('[data-xpr]'); if (!a && !r) return; const box = phrBox(a || r); if (!box) return;
+    const cs = clpCodes(obj[box.dataset.xph]);
+    if (a) { phrSet(box, [...cs, a.dataset.xpa]); const q = box.querySelector('.phr-q'); q.value = ''; phrRes(box, ''); q.focus(); }
+    else phrSet(box, cs.filter(c => c !== r.dataset.xpr));
+  });
   root.addEventListener('input', e => { const k = e.target.dataset.x; if (!k || e.target.tagName === 'SELECT') return; obj[k] = e.target.type === 'number' ? (e.target.value === '' ? null : +e.target.value) : e.target.value; onChange(false); });
   root.addEventListener('change', e => { const k = e.target.dataset.x; if (k && e.target.tagName === 'SELECT') { obj[k] = e.target.value; onChange(true); } });
   root.addEventListener('click', e => {
@@ -3861,6 +3887,10 @@ function canRequest(t, proj = PROJECT) {
 }
 async function newPermit(at = {}) {
   await loadDir(); await loadSubNames();
+  if (at.type && PERMIT_TYPES[at.type]) { const p = await db.put('permits', { ref: shortRef('PTW'), owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, status: 'draft', step: 0, approver: null, approvals: [],
+    holderName: cloud.enabled ? cloud.myName() : (await getSettings()).inspector || '', holderPhone: '', holderEmail: cloud.enabled ? cloud.myEmail() : '',
+    subId: null, company: DIR[cloud.uid()]?.company || '', ramsId: null, zone: '', planId: null, pin: null, description: '', startDate: todayISO(), startTime: '07:00', endDate: '', endTime: '', workers: '', x: {}, photos: [], ...at });
+    location.hash = '#/permit/' + p.id; return; }
   const dts = docTypesOf().filter(t => canRequest(t));
   openSheet(`<h3>Nouveau permis</h3><p class="muted">Quel type de travaux ?</p>
     ${dts.length ? `<div class="theme-pick dt-pick">${dts.map(t => `<button type="button" data-dt="${esc(t.id)}"><span class="tp-n" style="background:${esc(t.color || '#534AB7')};color:#fff">${ic(t.icon || 'file', 16)}</span><span class="grow"><b>${esc(t.name)}</b><small class="muted" style="display:block">${flowIds(t.id).length ? `${flowIds(t.id).length} signature${flowIds(t.id).length > 1 ? 's' : ''}` : 'Aucune signature : valable au dépôt'}</small></span></button>`).join('')}</div><p class="muted small" style="margin:10px 2px 6px">Permis de travail</p>` : ''}
@@ -4062,6 +4092,7 @@ async function permitGo(p, op) {
     const miss = [...[{ k: 'holderName', l: 'titulaire' }, { k: 'holderEmail', l: 'email du titulaire' }, { k: 'description', l: 'description' }, { k: 'startDate', l: 'date de début' }].filter(f => isEmpty(p[f.k])).map(f => f.l),
       !T.custom && !T.noRams && !p.ramsId && 'RAMS approuvée', p.type === 'lifting' && !p.liftId && 'plan de levage validé', !p.zone && 'zone', (T.maxDays || T.maxWorkDays) && !p.endDate && 'date de fin', ...qMissing(T.f, p.x).map(f => f.l)].filter(Boolean);
     if (miss.length) { flagRequired(); toast('À compléter : ' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '…' : ''), 4500); return; }
+    if (p.type === 'coshh' && T.f.some(f => f.t === 'yn' && qShown(f, p.x) && p.x?.[f.k] === false) && !String(p.x?.noWhy || '').trim()) { flagRequired(); toast('Un « Non » doit être justifié avant l’envoi (mesures prises)', 4500); return; } // v5.39
     if (T.maxDays && p.endDate && (new Date(p.endDate) - new Date(p.startDate)) / 864e5 > T.maxDays) { toast(`${T.l} : ${T.maxDays} jour${T.maxDays > 1 ? 's' : ''} maximum — pour continuer, copiez le permis`, 4000); return; }
     if (T.maxWorkDays && p.endDate && workDays(p.startDate, p.endDate) > T.maxWorkDays) { toast(`${T.l} : ${T.maxWorkDays} jours ouvrables maximum`, 3500); return; }
     if (p.type === 'hot' && p.x?.extDue && p.x.extDue < (p.endDate || p.startDate)) { flagRequired(); toast('Extincteur : inspection dépassée à la date des travaux — changez d’extincteur', 4500); return; } // v5.36.2
@@ -4637,17 +4668,19 @@ async function vRegList(kind) {
       : `<a class="card link inc-card" href="${R.item}${x.id}" style="box-shadow:inset 4px 0 0 ${R.c}, var(--sh-1)">
         <div class="row" style="gap:6px"><span class="stage-chip" style="--sc:${CH_ST_C[chStage(x)]};--sf:#fff">${esc(chStFR(x))}</span><span class="muted small ellip">${esc((x.classes || []).join(' · '))}</span><span class="grow"></span>${x.approved === false ? '<span class="stage-chip" style="--sc:#C62828;--sf:#fff">Refusé</span>' : ''}</div>
         <div class="act-title">${esc(x.name || 'Produit à compléter')}</div>
-        <div class="muted small act-meta"><span class="ellip">${esc([x.supplier, x.quantity ? x.quantity + ' ' + (x.unit || '') : '', x.storage ? 'Stockage : ' + x.storage : (x.zone ? 'Zone ' + x.zone : '')].filter(Boolean).join(' · '))}</span>${subs[x.subId] ? subChip(subs[x.subId]) : ''}</div></a>`).join('')
+        <div class="muted small act-meta"><span class="ellip">${esc([x.supplier, x.maxQty != null ? 'max ' + x.maxQty + ' ' + (x.unit || '') : x.quantity ? x.quantity + ' ' + (x.unit || '') : '', x.storage ? 'Stockage : ' + x.storage : (x.zone ? 'Zone ' + x.zone : '')].filter(Boolean).join(' · '))}</span>${subs[x.subId] ? subChip(subs[x.subId]) : ''}</div></a>`).join('')
       || (all.length ? '<div class="empty">Rien pour ce filtre.</div>' : kind === 'chemical' ? emptyBig('chem') : `<div class="empty">Aucun ${R.one} pour l’instant.</div>`);
-    if (kind === 'chemical' && list.length) $('#gbody').innerHTML = `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Produit</th><th>Statut</th><th>Fabricant</th><th>Type</th><th>Classification</th><th>Isocyanates</th><th>Date FDS</th><th>Entreprise</th><th>Zone</th></tr></thead><tbody>${list.map(x => `<tr data-href="#/chem/${x.id}" tabindex="0"><td class="it-what"><b>${esc(x.name || '—')}</b></td><td><span class="st-chip" style="--sc:${CH_ST_C[chStage(x)]}">${esc(chStFR(x))}</span></td><td>${esc(x.manufacturer || '—')}</td><td>${esc(x.ptype || '—')}</td><td class="it-what">${esc((x.classes || []).join(', ') || '—')}</td><td>${x.iso === true ? 'Oui' : x.iso === false ? 'Non' : '—'}</td><td class="it-due">${x.sdsDate ? dateFR(x.sdsDate) : '—'}</td><td>${subs[x.subId] ? subChip(subs[x.subId]) : '—'}</td><td>${esc(x.zone || '—')}</td></tr>`).join('')}</tbody></table></div><div class="inc-cards">${$('#gbody').innerHTML}</div>`;
+    if (kind === 'chemical' && list.length) $('#gbody').innerHTML = `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Produit</th><th>Statut</th><th>Fabricant</th><th>Type</th><th>Classification</th><th>Isocyanates</th><th>Date FDS</th><th>Entreprise</th><th>Stockage</th><th>Contenant</th><th>Qté max</th><th>Surveillance santé</th></tr></thead><tbody>${list.map(x => `<tr data-href="#/chem/${x.id}" tabindex="0"><td class="it-what"><b>${esc(x.name || '—')}</b></td><td><span class="st-chip" style="--sc:${CH_ST_C[chStage(x)]}">${esc(chStFR(x))}</span></td><td>${esc(x.manufacturer || '—')}</td><td>${esc(x.ptype || '—')}</td><td class="it-what">${esc((x.classes || []).join(', ') || '—')}</td><td>${x.iso === true ? 'Oui' : x.iso === false ? 'Non' : '—'}</td><td class="it-due${chSdsAge(x) > 5 || (x.sdsDate || '') > todayISO() ? ' late' : ''}">${x.sdsDate ? dateFR(x.sdsDate) : '—'}</td><td>${subs[x.subId] ? subChip(subs[x.subId]) : '—'}</td><td>${esc(x.storage || x.zone || '—')}${x.siteSt === 'Removed from site' ? ' <span class="muted small">(retiré)</span>' : ''}</td><td>${esc((x.recip || []).join(', ') || x.container || '—')}</td><td>${x.maxQty != null ? esc(x.maxQty + ' ' + (x.unit || '')) : '—'}</td><td>${x.hsurv === true ? 'Oui' : x.hsurv === false ? (chNeedsHS(x) ? '<b class="kv-no">Non · à vérifier</b>' : 'Non') : '—'}</td></tr>`).join('')}</tbody></table></div><div class="inc-cards">${$('#gbody').innerHTML}</div>`;
   };
   view.innerHTML = `<button class="btn primary big mod-new" id="g-new">${ic('plus')} Ajouter un ${R.one}</button>${kind === 'chemical' ? ltBar('chem') : ''}
     ${kind === 'equipment' ? `<div class="glance ev-glance"><a data-gst="todo" class="${counts.due ? 'is-late' : ''}"><b>${counts.due + counts.soon + counts.new}</b><span>À contrôler</span></a><a data-gst="ko"><b>${counts.ko}</b><span>Hors service</span></a><a data-gst=""><b>${all.length}</b><span>Au total</span></a></div>`
       : `<div class="glance ev-glance"><a><b>${all.length}</b><span>Produits</span></a><a><b>${new Set(all.map(x => x.subId).filter(Boolean)).size}</b><span>Entreprises</span></a><a><b>${all.filter(x => chStage(x) !== 'Validated').length}</b><span>À valider</span></a><a style="display:none"><b></b><span>Très dangereux</span></a></div>`}
+    ${kind === 'chemical' ? await chZonesHTML() : ''}
     <select class="in" id="g-sub" style="margin-bottom:12px"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${f.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
     <div id="gbody"></div>`;
   draw(); if (kind === 'chemical') ltBind('chem', draw, 'Produits dangereux');
   $('#g-new').onclick = () => newRegItem(kind);
+  $('#g-zone')?.addEventListener('click', () => newPermit({ type: 'coshh' }));
   if (kind === 'chemical' && (cloud.isAdmin() || !cloud.enabled)) {
     const cat = await db.getMeta('catalog', null), lib = cat?.items || [];
     // bibliothèque importée ici mais pas encore sur le serveur (ex. envoi refusé avant la v4.31) : on la renvoie toute seule
@@ -4670,6 +4703,34 @@ async function vRegList(kind) {
   view.querySelectorAll('[data-gst]').forEach(a => a.onclick = () => { f.st = f.st === a.dataset.gst ? '' : a.dataset.gst; view.querySelectorAll('[data-gst]').forEach(x => x.classList.toggle('sel', x === a && !!f.st)); draw(); });
 }
 /** CSV (séparateur , ou ;) avec champs entre guillemets et retours à la ligne */
+// v5.39 : inventaire du chantier — zones de stockage = demandes de stockage COSHH approuvées
+const CH_SITE_ST = ['In Stock', 'Removed from site'], CH_UNITS = ['ml', 'liter', 'g', 'kg', 'pieces'];
+const CH_RECIP = ['Spray can', 'Vaporiser', 'Bottle', 'Can / jerrycan', 'Drum', 'IBC', 'Bag', 'Cartridge', 'Gas cylinder', 'Bowser / tank'];
+const chCanValidate = () => eqIsEhs() || cloud.isAdmin();
+const CH_HS_CODES = /^(H33[4]|H34[01]|H35[01]|H36[012]|H37[0-3]|H317|EUH204)/;
+const chNeedsHS = x => (x.classes || []).includes('Health hazard (CRM)') || x.iso === true || clpCodes(x.hphr).some(c => CH_HS_CODES.test(c)) || clpCodes(x.euh).includes('EUH204');
+async function chZonesHTML() {
+  const ps = (await pAll('permits')).filter(p => !p.deleted && p.type === 'coshh' && !['refused', 'cancelled', 'closed'].includes(p.status));
+  const chems = (await pAll('chemicals')).filter(x => !x.deleted && x.siteSt !== 'Removed from site');
+  const ST = { draft: ['Brouillon', '#7A8794'], pending: ['En validation', '#C98A00'], approved: ['Approuvée', '#2E7D32'] };
+  return `<div class="section-head"><span>Zones de stockage</span><span class="muted small">${ps.filter(p => p.status === 'approved').length} approuvée(s)</span></div>
+    <div class="card ch-zones">${ps.map(p => { const n = (p.x?.storeName || p.zone || 'Zone sans nom').trim(), s = ST[p.status] || ST.draft, k = chems.filter(x => (x.storage || '') === n).length;
+      return `<a class="eqr" href="#/permit/${esc(p.id)}"><span class="eqr-dot" style="--c:${s[1]}"></span><span class="grow"><b>${esc(n)}</b><small>${s[0]} · ${k} produit${k > 1 ? 's' : ''} en stock</small></span>${ic('chevron', 16)}</a>`; }).join('') || '<p class="muted small" style="margin:0">Aucune zone de stockage approuvée. Chaque zone passe par la demande de stockage COSHH (check-list de 30 points, validée par le HSE).</p>'}
+    ${cloud.can('permit') ? `<button type="button" class="btn block" id="g-zone" style="margin-top:10px">${ic('plus', 18)} Demander une zone de stockage</button>` : ''}</div>`;
+}
+async function chStoreZones() { return [...new Set((await pAll('permits')).filter(p => !p.deleted && p.type === 'coshh' && p.status === 'approved').map(p => (p.x?.storeName || p.zone || '').trim()).filter(Boolean))]; }
+const chSdsAge = x => !x.sdsDate ? null : (Date.now() - new Date(x.sdsDate)) / (365.25 * 864e5);
+function chWarnHTML(x) {
+  const w = [];
+  if (x.sdsDate && x.sdsDate > todayISO()) w.push('Date de la FDS impossible (dans le futur) : corrigez la date d’émission.');
+  else if (chSdsAge(x) > 5) w.push('FDS de plus de 5 ans : demandez la version à jour au fournisseur.');
+  if (!x.sdsDate) w.push('Date d’émission de la FDS manquante.');
+  if (x.region === 'Outside of EU' || x.nonEU === true) w.push('Produit hors UE : une FDS au format UE, en français ou en néerlandais, est obligatoire en Belgique.');
+  if (chNeedsHS(x) && x.hsurv === false) w.push('Produit CMR, sensibilisant ou avec isocyanates : la surveillance de santé est marquée « Non », à confirmer avec le conseiller en prévention.');
+  if (x.iso === true) w.push('Isocyanates : formation obligatoire des utilisateurs (règlement UE 2020/1149).');
+  if ((x.classes || []).includes('Health hazard (CRM)')) w.push('CMR : chercher d’abord un produit de remplacement, zone et EPI dédiés (Code du bien-être, livre VI titre 2).');
+  return w.length ? `<div class="eq-warn ch-warn">${w.map(s => `<span>${ic('alert', 14)} ${esc(s)}</span>`).join('')}</div>` : '';
+}
 async function vRegItem(kind, id) {
   const R = REG[kind];
   const x = await db.get(R.store, id);
@@ -4682,16 +4743,23 @@ async function vRegItem(kind, id) {
   onCleanup(() => save.flush());
   const planId = x.planId && plans[x.planId] ? x.planId : planList[0]?.id || null;
   const st = kind === 'equipment' ? EQUIP_ST[equipState(x)] : null;
+  const chZones = kind === 'chemical' ? await chStoreZones() : [];
   const F = kind === 'equipment'
     ? [{ k: 'name', l: 'Nom / repère', t: 'text', req: 1 }, { k: 'serial', l: 'N° de série / d’inventaire', t: 'text' }, { k: 'period', l: 'Périodicité du contrôle (mois)', t: 'num' }, { k: 'notes', l: 'Remarques', t: 'area' }]
     : [{ k: 'region', l: 'Region', t: 'sel', o: ['EU', 'Outside of EU'] }, { k: 'name', l: 'Commercial name', t: 'text', req: 1 }, { k: 'synonyms', l: 'Product name synonyms', t: 'text' },
       { k: 'manufacturer', l: 'Manufacturer', t: 'text', req: 1 }, { k: 'supplier', l: 'Supplier', t: 'text' }, { k: 'ptype', l: 'Type of product (paint, grease, oil…)', t: 'text', req: 1 },
-      { k: 'hphr', l: 'Hazard statements (H-phrases)', t: 'text' }, { k: 'pphr', l: 'Precautionary statements (P-phrases)', t: 'text' }, { k: 'euh', l: 'Hazard statements EU only (EUH-phrases)', t: 'text' },
+      { k: 'hphr', l: 'Hazard statements (H-phrases)', t: 'phr', ph: 'H' }, { k: 'pphr', l: 'Precautionary statements (P-phrases)', t: 'phr', ph: 'P' }, { k: 'euh', l: 'Hazard statements EU only (EUH-phrases)', t: 'phr', ph: 'EUH' },
       { k: 'classes', l: 'Classification', t: 'multi', o: CH_CLASS, req: 1 }, { k: 'cas', l: 'CAS nr', t: 'text' }, { k: 'ufi', l: 'UFI code', t: 'text' },
       { k: 'iso', l: 'Contains isocyanates?', t: 'yn', req: 1 }, { k: 'nonEU', l: 'Product manufactured and imported from outside EU and used in EU?', t: 'yn', req: 1 },
       { k: 'sdsDate', l: 'Date SDS was issued', t: 'date', req: 1 }, { k: 'ppe', l: 'EPI obligatoires', t: 'multi', o: CH_PPE }, { k: 'summary', l: 'Résumé des dangers', t: 'area' }, { k: 'firstAid', l: 'Premiers secours', t: 'area' },
-      { k: 'stage', l: 'Stage', t: 'sel', o: CH_STAGES }, { k: 'notes', l: 'Remarques', t: 'area' }];
-  if (kind === 'chemical') { x.stage = chStage(x); x.region ||= 'EU'; x.manufacturer ??= x.supplier && !x.manufacturer ? x.supplier : x.manufacturer; }
+      { k: 'stage', l: 'Stage (validation HSE)', t: 'sel', o: CH_STAGES, ro: !chCanValidate() },
+      { k: 'siteSt', l: 'Status on site', t: 'sel', o: CH_SITE_ST }, { k: 'storage', l: 'Storage location', t: 'sel', o: withCur(chZones, x.storage) },
+      { k: 'recip', l: 'Recipient type', t: 'multi', o: CH_RECIP }, { k: 'maxQty', l: 'Max quantity on site', t: 'num' }, { k: 'unit', l: 'Unit', t: 'sel', o: withCur(CH_UNITS, x.unit) },
+      { k: 'hsurv', l: 'Health surveillance monitoring required?', t: 'yn', ro: !chCanValidate() }, { k: 'notes', l: 'Remarques', t: 'area' }];
+  if (kind === 'chemical') { x.stage = chStage(x); x.region ||= 'EU'; x.manufacturer ??= x.supplier && !x.manufacturer ? x.supplier : x.manufacturer;
+    x.siteSt ||= 'In Stock'; if (x.unit === 'L') x.unit = 'liter';
+    if (x.hsurv === undefined && chNeedsHS(x)) x.hsurv = true; // v5.39 : CMR, sensibilisant respiratoire ou isocyanates → surveillance de santé proposée (Code VI.2, ISO 45001 9.1)
+    if (eqSubMode()) x.subId = cloud.mySub(); }
   view.innerHTML = `
     <div class="card inc-head" style="box-shadow:inset 4px 0 0 ${st ? st.c : R.c}, var(--sh-2)">
       <div class="row wrap" style="gap:8px">${st ? `<span class="stage-chip" style="--sc:${st.c};--sf:${st.fg}">${st.fr}</span>` : `<span class="stage-chip" style="--sc:${CH_ST_C[x.stage]};--sf:#fff">${esc(CH_ST_FR[x.stage] || x.stage)}</span>${x.iso === true ? '<span class="stage-chip" style="--sc:#7A1010;--sf:#fff">Isocyanates</span>' : ''}`}<span class="grow"></span><span class="muted small">${x.addedBy ? 'ajouté par ' + esc(x.addedBy) : ''}</span></div>
@@ -4705,7 +4773,8 @@ async function vRegItem(kind, id) {
       : `<div class="card ai-card"><span class="set-ic">${ic('bulb', 20)}</span><div class="grow"><b>Remplir avec l’IA</b><small>Déposez la FDS (PDF) : l’IA propose la fiche, vous vérifiez avant d’appliquer. Le PDF n’est pas conservé.</small></div><label class="btn">${ic('upload', 18)} Choisir la FDS<input type="file" accept="application/pdf,.pdf" class="hidden-input" id="q-ai"></label></div>
       <div class="section-head"><span>Bibliothèque BESIX</span><span class="muted small" id="q-libn"></span></div><div class="card"><input class="in" id="q-lib" placeholder="Rechercher un produit (nom, fabricant)…" autocomplete="off"><div class="lib-res" id="q-libr"></div></div>`}
     <div class="section-head"><span>Fiche</span></div>
-    <div class="card" id="q-f">${F.map(f => fieldHTML(f, x[f.k])).join('')}
+    ${kind === 'chemical' ? chWarnHTML(x) : ''}
+    <div class="card" id="q-f">${F.map(f => fieldHTML(f, x[f.k], !!f.ro)).join('')}
       <label class="f">Entreprise</label><select class="in" id="q-sub"><option value="">${esc(mainCo())} / général</option>${subList.filter(s => !s.archived || s.id === x.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === x.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       <label class="f">Photo${kind === 'chemical' ? ' de l’étiquette' : ''}</label><label class="btn block">${ic('camera')} Ajouter une photo<input type="file" accept="image/*" class="hidden-input" id="q-photo" multiple></label><div class="thumbs" id="q-thumbs"></div>
     </div>
@@ -4715,8 +4784,10 @@ async function vRegItem(kind, id) {
       <div class="card">${(x.checks || []).length ? `<ol class="history">${[...x.checks].reverse().map(c => `<li class="${c.ok ? 'h-approve' : 'h-refuse'}"><span><b>${c.ok ? 'Conforme' : 'Non conforme'}</b> <span class="muted">par ${esc(personFull(c.by, c.byName || '—'))}</span>${c.note ? `<q>${esc(c.note)}</q>` : ''}</span><small>${dateFR(c.date)}</small></li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Pas encore de contrôle.</p>'}</div>` : ''}
     ${isMine(x) || cloud.isAdmin() ? `<button class="btn danger block" id="q-del" style="margin-top:16px">${ic('trash')} Supprimer</button>` : ''}
     <p class="muted small" style="text-align:center">Enregistrement automatique</p>
+    ${kind === 'chemical' && cloud.canEdit('obs') ? `<div class="flow-2" style="display:grid;margin-top:12px"><button class="btn danger" id="q-obs">${ic('alert', 18)} Signaler un problème (fuite, étiquette, stockage…)</button></div>` : ''}
     ${kind === 'chemical' && (isMine(x) || cloud.isAdmin()) ? `<div class="done-bar"><button class="btn primary block" id="q-done">${ic('check', 20)} Enregistrer</button></div>` : ''}`;
   // v5.0 : bouton « Enregistrer » sous le pouce (l'enregistrement reste automatique)
+  $('#q-obs')?.addEventListener('click', () => createObservation({ subId: x.subId || null, zone: x.zone || '', description: `Produit dangereux « ${x.name || ''} » (${x.storage || 'stockage ?'}) : ` }));
   $('#q-done')?.addEventListener('click', async () => {
     if (!(x.name || '').trim()) { toast('Indiquez d’abord le nom du produit'); view.querySelector('[data-f="name"], input[name="name"], #q-f input')?.focus(); return; }
     await save.flush(); toast('Produit enregistré'); location.hash = R.route;
@@ -4751,17 +4822,20 @@ async function vRegItem(kind, id) {
       });
     };
     const lib = (await db.getMeta('catalog', null))?.items || [];
+    // v5.39 : FDS de plus de 5 ans, date impossible (future) ou produit hors UE → signalés, jamais repris « Validé »
+    const sdsFlag = r => { const d = r[7] || ''; return !d ? 'Date de FDS inconnue' : d > todayISO() ? 'Date de FDS impossible (future)' : (Date.now() - new Date(d)) / 864e5 > 5 * 365.25 ? 'FDS de plus de 5 ans' : ''; };
+    const libWarn = r => [sdsFlag(r), r[6] === 'Outside of EU' ? 'Hors UE : FDS à refaire au format UE (FR ou NL)' : ''].filter(Boolean);
     $('#q-libn').textContent = lib.length ? lib.length + ' produits' : 'pas encore importée';
     const norm = t => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     $('#q-lib').oninput = e => {
       const q = norm(e.target.value).trim();
       const hits = q.length < 2 ? [] : lib.filter(r => norm(r[0] + ' ' + r[1]).includes(q)).slice(0, 8);
-      $('#q-libr').innerHTML = hits.map((r, n) => `<button type="button" class="lib-hit" data-lib="${lib.indexOf(r)}"><b>${esc(r[0])}</b><small>${esc([r[1], r[3], r[5]].filter(Boolean).join(' · '))}</small></button>`).join('') || (q.length >= 2 ? '<div class="muted small" style="padding:8px 2px">Aucun produit trouvé : remplir la fiche à la main.</div>' : '');
+      $('#q-libr').innerHTML = hits.map((r, n) => `<button type="button" class="lib-hit" data-lib="${lib.indexOf(r)}"><b>${esc(r[0])}</b><small>${esc([r[1], r[3], r[5]].filter(Boolean).join(' · '))}</small>${libWarn(r).map(w => `<small class="lib-warn">${ic('alert', 12)} ${esc(w)}</small>`).join('')}</button>`).join('') || (q.length >= 2 ? '<div class="muted small" style="padding:8px 2px">Aucun produit trouvé : remplir la fiche à la main.</div>' : '');
     };
     $('#q-libr').onclick = e => {
       const b = e.target.closest('[data-lib]'); if (!b) return; const r = lib[+b.dataset.lib];
-      Object.assign(x, { name: r[0], manufacturer: r[1], classes: (r[2] || '').split(/\s*[,;]\s*/).filter(v => CH_CLASS.includes(v)), ptype: r[3], iso: r[4] === 'Yes' ? true : r[4] === 'No' ? false : null, stage: CH_STAGES.includes(r[5]) ? r[5] : 'SDS to be reviewed', region: r[6] || 'EU', sdsDate: r[7] || '', sdsRef: r[8] || '', catalog: true });
-      save.flush(); render(); toast('Fiche remplie depuis la bibliothèque');
+      Object.assign(x, { name: r[0], manufacturer: r[1], classes: (r[2] || '').split(/\s*[,;]\s*/).filter(v => CH_CLASS.includes(v)), ptype: r[3], iso: r[4] === 'Yes' ? true : r[4] === 'No' ? false : null, stage: CH_STAGES.includes(r[5]) && !libWarn(r).length ? r[5] : r[5] === 'Rejected For Use' ? r[5] : 'SDS to be reviewed', region: r[6] || 'EU', sdsDate: r[7] > todayISO() ? '' : r[7] || '', sdsRef: r[8] || '', catalog: true });
+      save.flush(); render(); const w = libWarn(r); toast(w.length ? 'Fiche remplie · à revoir : ' + w.join(' · ') : 'Fiche remplie depuis la bibliothèque', w.length ? 6000 : 2500);
     };
   }
   $('#q-thumbs').innerHTML = await thumbsHTML(x.photos);
@@ -10510,6 +10584,7 @@ setTimeout(hideBoot, 5000);
 (async function boot() {
   navigator.storage?.persist?.().catch(() => {}); // demande au navigateur de ne pas effacer les audits
   await initI18n(); // langue : téléphone ou choix dans Réglages
+  { const lb = $('#top-lang'); if (lb) { lb.hidden = false; lb.textContent = lang().toUpperCase(); lb.onclick = langPick; } } // v5.39 : langue en un geste, en haut à droite
   applyTheme((await getSettings()).theme);
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', async () => applyTheme((await getSettings()).theme));
   if ('serviceWorker' in navigator) watchUpdates();
