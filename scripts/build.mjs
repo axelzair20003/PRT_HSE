@@ -8,3 +8,5 @@ await build({
   legalComments: 'none', charset: 'utf8', plugins: [keepConfig], logLevel: 'warning',
 });
 console.log('js/app.min.js reconstruit');
+// v5.36.3 : garde-fou — le service worker (mode hors ligne) ne doit jamais partir vide
+{ const { readFileSync } = await import('node:fs'); const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8'); if (!/const CACHE = 'prt-hse-v[\d.]+'/.test(sw) || sw.length < 1000) { console.error('ERREUR : sw.js vide ou sans CACHE'); process.exit(1); } }
