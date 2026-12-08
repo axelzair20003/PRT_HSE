@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.36.7';
+export const APP_VERSION = '5.37.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -580,7 +580,10 @@ function applyLook() {
 const FLOW_DEF = { permit: ['cm', 'hsem', 'client_cm', 'client_hse'], permit_hv: ['cm', 'hsem', 'client_cm'], permit_access: ['cm', 'hsem'], rams: ['cm', 'hsem', '@client'], lift: ['@lift', '@client'] };
 const FLOW_SHORT = { cm: 'CM', hsem: 'HSE M.', client_cm: 'CM client', client_hse: 'HSE client' };
 // v5.31 : un circuit enregistré (même vide = aucune signature) est pris tel quel ; types de documents personnalisés « dt_… »
-const flowIds = (kind, proj = PROJECT) => { const f = proj?.flows?.[kind]; return Array.isArray(f) ? f : (FLOW_DEF[kind] || ['@client']); };
+const PERMIT_KEYS = Object.keys(PERMIT_TYPES).map(k => 'permit_' + k); // v5.37 : un circuit par type de permis
+const flowIds = (kind, proj = PROJECT) => { const f = proj?.flows?.[kind]; if (Array.isArray(f)) return f;
+  if (/^permit_/.test(kind) && !FLOW_DEF[kind] && Array.isArray(proj?.flows?.permit)) return proj.flows.permit; // ancien réglage commun à tous les permis
+  return FLOW_DEF[kind] || (/^permit_/.test(kind) ? FLOW_DEF.permit : ['@client']); };
 const REL_L = { up: 'du niveau au-dessus du demandeur', same: 'de l’entreprise qui demande' }, REL_S = { up: 'niv. +1', same: 'même ent.' };
 const flowStep = (id, proj = PROJECT) => /^@(up|same):/.test(id) ? (([rel, job]) => ({ id, job, rel, l: `${jobName(job, proj) || job} ${REL_L[rel]}`, s: `${(jobName(job, proj) === cloud.JOBS[job] && FLOW_SHORT[job]) || jobName(job, proj) || job} · ${REL_S[rel]}` }))(id.slice(1).split(':')) : id === '@lift' ? { id, lift: true, l: 'Lift director', s: 'Lift director' } : id === '@client' ? { id, jobs: CLIENT_JOBS, l: 'Client', s: 'Client' }
   : { id, job: id, l: jobName(id, proj) || 'Fonction', s: (jobName(id, proj) === cloud.JOBS[id] && FLOW_SHORT[id]) || jobName(id, proj) || 'Fonction' };
@@ -588,8 +591,8 @@ const flowOf = (kind, proj = PROJECT) => flowIds(kind, proj).map(id => flowStep(
 /** v5.31 : types de documents du projet (en plus des permis, RAMS et plans de levage) */
 const docTypesOf = (proj = PROJECT) => (Array.isArray(proj?.docTypes) ? proj.docTypes : []).filter(t => t && t.id && !t.off);
 const docTypeOf = (key, proj = PROJECT) => docTypesOf(proj).find(t => t.id === key) || null;
-const OWN_FLOW = ['hv', 'access']; // v5.36.4 : types de permis avec leur propre circuit (formulaires Smartsheet)
-const pfk = p => p?.flowKey || (OWN_FLOW.includes(p?.type) ? 'permit_' + p.type : 'permit');
+const pfk = p => p?.flowKey || (PERMIT_TYPES[p?.type] ? 'permit_' + p.type : 'permit'); // v5.37 : chaque type de permis a son circuit
+const permitsOn = (proj = PROJECT) => Object.entries(PERMIT_TYPES).filter(([k]) => !(proj?.permitsOff || []).includes(k)); // permis proposés sur le projet
 const permitT = p => p?.flowKey ? { fr: p.dtName || docTypeOf(p.flowKey)?.name || 'Document', l: p.dtName || docTypeOf(p.flowKey)?.name || 'Document', f: [], c: docTypeOf(p.flowKey)?.color || '#534AB7', custom: true } : PERMIT_TYPES[p?.type];
 /** entreprise (clé d'organigramme) et niveau d'une personne sur le projet — même logique que le serveur */
 let SUB_BY_NAME = {};
@@ -1054,6 +1057,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.37.0', 'Décembre 2026', ['Chaque permis (feu, espace confiné, levage, fouille…) est un type de document à part avec son propre circuit de signatures.', 'Un permis inutile peut être retiré du projet et rétabli plus tard ; les permis déjà créés restent consultables.', 'Un projet peut être remis à un sous-traitant dès sa création : il fait lui-même toute la configuration.']],
   ['5.36.7', 'Décembre 2026', ['Nouveau projet : le bouton « Créer le projet » est aligné sur le formulaire (ordinateur).']],
   ['5.36.6', 'Décembre 2026', ['Sur ordinateur, les barres de défilement grises sont remplacées par des barres fines et discrètes, qui n’apparaissent qu’au survol.', 'Mode sombre : la colonne de tri des tableaux et les emplacements de logo sont de nouveau lisibles.']],
   ['5.36.5', 'Décembre 2026', ['Documents liés : Atlas prévient quand on colle l’adresse d’un dossier au lieu de celle d’un fichier, et propose le nom du PDF qu’il vient de créer.', 'Permis : un « No » n’est plus affiché en rouge quand c’est une réponse normale (ex. pas besoin de harnais).', 'RAMS : les brouillons reprennent les listes Smartsheet (type de document, activités à haut risque) sans doublon.']],
@@ -1108,7 +1112,7 @@ let lastScreen = '';
 /** Guides pas à pas, montrés seulement à ceux qui ont le droit de faire l'action */
 function helpGuides() {
   const me = DIR[cloud.uid()] || {}, can = p => !cloud.enabled || cloud.canEdit(p), off = k => modOff(k);
-  const approver = teamOn() && ['permit', 'permit_hv', 'permit_access', 'rams', 'lift'].some(k => flowIds(k).some(id => id === me.job || (id === '@client' && CLIENT_JOBS.includes(me.job)) || (id === '@lift' && (PROJECT?.liftDirectors || []).includes(cloud.uid()))));
+  const approver = teamOn() && ['permit', ...PERMIT_KEYS, 'rams', 'lift'].some(k => flowIds(k).some(id => id === me.job || (id === '@client' && CLIENT_JOBS.includes(me.job)) || (id === '@lift' && (PROJECT?.liftDirectors || []).includes(cloud.uid()))));
   return [
     [can('obs') && !off('observation'), 'eye', `Signaler ce que je vois (${modName('observation', 'Observation')})`, ['Sur l’accueil, touchez la tuile.', 'Choisissez le type : acte dangereux, condition dangereuse ou bonne pratique.', 'Prenez une photo et touchez la zone sur le plan.', 'Envoyez : la fiche part au HSE du chantier.']],
     [can('permit') && !off('permit'), 'permit', 'Demander un permis de travail', ['Ouvrez Permis puis « Nouveau ».', 'Choisissez le type de permis et la RAMS approuvée qui couvre le travail.', 'Indiquez la zone, les dates et les personnes.', 'Envoyez pour approbation : vous voyez à chaque instant chez qui il se trouve.']],
@@ -3859,7 +3863,7 @@ async function newPermit(at = {}) {
   const dts = docTypesOf().filter(t => canRequest(t));
   openSheet(`<h3>Nouveau permis</h3><p class="muted">Quel type de travaux ?</p>
     ${dts.length ? `<div class="theme-pick dt-pick">${dts.map(t => `<button type="button" data-dt="${esc(t.id)}"><span class="tp-n" style="background:${esc(t.color || '#534AB7')};color:#fff">${ic(t.icon || 'file', 16)}</span><span class="grow"><b>${esc(t.name)}</b><small class="muted" style="display:block">${flowIds(t.id).length ? `${flowIds(t.id).length} signature${flowIds(t.id).length > 1 ? 's' : ''}` : 'Aucune signature : valable au dépôt'}</small></span></button>`).join('')}</div><p class="muted small" style="margin:10px 2px 6px">Permis de travail</p>` : ''}
-    <div class="theme-pick">${Object.entries(PERMIT_TYPES).map(([k, t]) => `<button type="button" data-pt="${k}"><span class="tp-n" style="background:${t.c};color:#fff">${ic('permit', 16)}</span><span class="grow"><b>${esc(t.fr)}</b><small class="muted" style="display:block">${esc(t.l)}</small></span>${ic('chevron', 16)}</button>`).join('')}</div>
+    <div class="theme-pick">${permitsOn().map(([k, t]) => `<button type="button" data-pt="${k}"><span class="tp-n" style="background:${t.c};color:#fff">${ic('permit', 16)}</span><span class="grow"><b>${esc(t.fr)}</b><small class="muted" style="display:block">${esc(t.l)}</small></span>${ic('chevron', 16)}</button>`).join('')}</div>
     <button class="btn block" data-close style="margin-top:10px">Annuler</button>`,
   (el, close) => el.addEventListener('click', async e => {
     const dt = e.target.closest('[data-dt]');
@@ -7884,7 +7888,7 @@ function orgCompanies(p, subs) {
 }
 const orgRoleName = (p, tier, id, ck) => (ck && p?.org?.cnames?.[ck]?.[id] || '').trim() || (orgOf(p).names?.[tier]?.[id] || '').trim() || jobName(id, p);
 const orgCompRoles = (p, c) => { const O = orgOf(p); return [...new Set([...(O.roles[c.tier] || []).filter(id => !(O.hide[c.key] || []).includes(id)), ...(O.add[c.key] || [])])]; };
-const orgNeed = (p, id) => ['permit', 'permit_hv', 'permit_access', 'rams', 'lift'].some(kind => flowIds(kind, p).some(f => f === id || (f === '@client' && CLIENT_JOBS.includes(id)) || (f === '@lift' && id === '@lift')));
+const orgNeed = (p, id) => [...PERMIT_KEYS.filter(k => !(p.permitsOff || []).includes(k.slice(7))), 'rams', 'lift'].some(kind => flowIds(kind, p).some(f => f === id || (f === '@client' && CLIENT_JOBS.includes(id)) || (f === '@lift' && id === '@lift')));
 /** à quelle entreprise du projet appartient une personne (compte ou personnel sans compte) */
 function orgKeyOf(p, comps, x) {
   const ln = x.id && p.compOf?.[x.id]; if (ln && comps.some(c => c.key === ln)) return ln; // v5.28.1 : entreprise choisie dans l'annuaire
@@ -7902,10 +7906,15 @@ function orgPeople(p, comps) {
   return out;
 }
 // ---------- v5.31 : types de documents et circuits modulables (FS-FLOW-01 à 08) ----------
-const BUILTIN_DT = [['permit', 'permit', 'Permis de travail', '#B45309'], ['permit_hv', 'permit', 'Permis haute tension', '#F59F00'], ['permit_access', 'permit', 'Accès chantier / transport exceptionnel', '#5C7CFA'], ['rams', 'rams', 'RAMS', '#0C447C'], ['lift', 'crane', 'Plan de levage', '#085041']];
+const BUILTIN_DT = [...Object.entries(PERMIT_TYPES).map(([k, x]) => ['permit_' + k, 'permit', x.fr, x.c]), ['rams', 'rams', 'RAMS', '#0C447C'], ['lift', 'crane', 'Plan de levage', '#085041']];
+const BUILTIN_ALL = [...BUILTIN_DT, ['permit', 'permit', 'Permis de travail (circuit commun, ancien réglage)', '#B45309']];
+const isPermitKey = k => /^permit_/.test(k);
 const DT_COLORS = ['#534AB7', '#0F6E56', '#993C1D', '#185FA5', '#993556', '#854F0B', '#3B6D11', '#5F5E5A'];
 const DT_ICONS = ['file', 'permit', 'clipboard', 'shield', 'alert', 'crane', 'building', 'check'];
-const dtList = p => [...BUILTIN_DT.filter(([k]) => !(p.modulesOff || []).includes(k === 'lift' ? 'lifts' : /^permit_/.test(k) ? 'permit' : k)).map(([id, icon, name, color]) => ({ id, icon, name, color, builtin: true })), ...docTypesOf(p)];
+const dtAll = p => BUILTIN_DT.filter(([k]) => !(p.modulesOff || []).includes(k === 'lift' ? 'lifts' : isPermitKey(k) ? 'permit' : k)).map(([id, icon, name, color]) => ({ id, icon, name, color, builtin: true, permit: isPermitKey(id) }));
+const dtList = p => [...dtAll(p).filter(t => !(t.permit && (p.permitsOff || []).includes(t.id.slice(7)))), ...docTypesOf(p)];
+const dtHidden = p => dtAll(p).filter(t => t.permit && (p.permitsOff || []).includes(t.id.slice(7)));
+const canDrop = t => !t.builtin || t.permit; // types du projet et permis : supprimables (un permis est masqué, il revient d’un geste)
 const dtFlowTxt = (id, p) => { const n = flowIds(id, p).length; return n ? `${n} signature${n > 1 ? 's' : ''} · ${flowIds(id, p).map(x => flowStep(x, p).s).join(' → ')}` : 'Aucune signature : valable dès le dépôt'; };
 async function vDocTypes(projId) {
   if (!cloud.isAdmin() && cloud.enabled) return vNotFound();
@@ -7918,27 +7927,30 @@ async function vDocTypes(projId) {
   const draw = () => {
     const list = dtList(p), n = sel ? sel.size : 0;
     view.innerHTML = `<div class="dt-top"><p class="muted small">Ce qui se demande sur ce projet, qui peut le demander et qui signe, dans l’ordre.${edit ? '' : partLocked(p, 'flows') ? ' ' + ic('lock', 13) + ' Réglé par le créateur de l’app : non modifiable ici.' : ''}</p>
-      ${edit && list.some(t => !t.builtin) ? `<button type="button" class="btn small-btn" id="dt-sel">${sel ? 'Terminé' : 'Sélectionner'}</button>` : ''}</div>
-    <div class="card dt-list${sel ? ' dt-selecting' : ''}">${list.map(t => sel && !t.builtin
+      ${edit && list.some(canDrop) ? `<button type="button" class="btn small-btn" id="dt-sel">${sel ? 'Terminé' : 'Sélectionner'}</button>` : ''}</div>
+    <div class="card dt-list${sel ? ' dt-selecting' : ''}">${list.map(t => sel && canDrop(t)
       ? `<label class="dt-row dt-pick"><input type="checkbox" data-dts="${esc(t.id)}" ${sel.has(t.id) ? 'checked' : ''}><span class="dt-ic" style="--c:${esc(t.color || '#534AB7')}">${ic(t.icon || 'file', 18)}</span><span class="grow"><b>${esc(t.name)}</b><small>${esc(dtFlowTxt(t.id, p))}</small></span></label>`
       : `<a class="dt-row${sel ? ' dt-dim' : ''}" href="#/project/${esc(projId)}/doctype/${esc(t.id)}" ${sel ? 'tabindex="-1" aria-disabled="true"' : ''}><span class="dt-ic" style="--c:${esc(t.color || '#534AB7')}">${ic(t.icon || 'file', 18)}</span>
       <span class="grow"><b>${esc(t.name)}</b><small>${esc(dtFlowTxt(t.id, p))}</small></span>${ic('chevron', 18)}</a>`).join('')}</div>
-    ${sel ? `<div class="dt-bar"><button type="button" class="btn small-btn" id="dt-all">${n === list.filter(t => !t.builtin).length ? 'Tout désélectionner' : 'Tout sélectionner'}</button><button type="button" class="btn danger" id="dt-rm" ${n ? '' : 'disabled'}>${ic('trash', 18)} Supprimer${n ? ` (${n})` : ''}</button></div>`
+    ${dtHidden(p).length ? `<div class="section-head"><span>Masqués sur ce projet</span><span class="muted small">${dtHidden(p).length}</span></div><div class="card dt-list">${dtHidden(p).map(t => `<div class="dt-row dt-off"><span class="dt-ic" style="--c:${esc(t.color)}">${ic(t.icon, 18)}</span><span class="grow"><b>${esc(t.name)}</b><small>Ne peut plus être demandé sur ce projet</small></span>${edit ? `<button type="button" class="btn small-btn" data-dtback="${esc(t.id)}">Rétablir</button>` : ''}</div>`).join('')}</div>` : ''}
+    ${sel ? `<div class="dt-bar"><button type="button" class="btn small-btn" id="dt-all">${n === list.filter(canDrop).length ? 'Tout désélectionner' : 'Tout sélectionner'}</button><button type="button" class="btn danger" id="dt-rm" ${n ? '' : 'disabled'}>${ic('trash', 18)} Supprimer${n ? ` (${n})` : ''}</button></div>`
       : edit ? `<button class="btn primary block" id="dt-new" style="margin-top:12px">${ic('plus', 18)} Nouveau type de document</button>` : ''}`;
     bindNew();
   };
   view.addEventListener('click', async e => {
     if (e.target.closest('#dt-sel')) { sel = sel ? null : new Set(); draw(); return; }
     if (sel && e.target.closest('.dt-dim')) { e.preventDefault(); return; }
-    if (e.target.closest('#dt-all')) { const all = dtList(p).filter(t => !t.builtin).map(t => t.id); sel = sel.size === all.length ? new Set() : new Set(all); draw(); return; }
+    const back = e.target.closest('[data-dtback]'); if (back) { p.permitsOff = (p.permitsOff || []).filter(k => k !== back.dataset.dtback.slice(7)); await db.put('projects', p); if (PROJECT?.id === p.id) PROJECT.permitsOff = p.permitsOff; toast('Permis rétabli'); draw(); return; }
+    if (e.target.closest('#dt-all')) { const all = dtList(p).filter(canDrop).map(t => t.id); sel = sel.size === all.length ? new Set() : new Set(all); draw(); return; }
     if (e.target.closest('#dt-rm') && sel?.size) {
-      const ids = [...sel], names = ids.map(id => docTypeOf(id, p)?.name).filter(Boolean);
+      const ids = [...sel], names = ids.map(id => docTypeOf(id, p)?.name || BUILTIN_DT.find(([k]) => k === id)?.[2]).filter(Boolean);
       if (!await confirmBox(ids.length > 1 ? `Supprimer ${ids.length} types de documents ?` : `Supprimer « ${names[0]} » ?`, `${names.length > 1 ? names.slice(0, 4).join(', ') + (names.length > 4 ? '…' : '') + '. ' : ''}On ne pourra plus en créer. Les documents déjà créés restent consultables.`, 'Supprimer')) return;
       // un type jamais utilisé disparaît complètement (il libère sa place dans les 30) ; sinon il est masqué et ses documents restent lisibles
       const used = new Set((await db.all('permits')).filter(x => x.flowKey && (x.projectId || '') === p.id).map(x => x.flowKey));
       p.docTypes = (p.docTypes || []).filter(x => !(sel.has(x.id) && !used.has(x.id))).map(x => sel.has(x.id) ? { ...x, off: true } : x);
-      p.flows = Object.fromEntries(Object.entries(p.flows || {}).filter(([k]) => !(sel.has(k) && !used.has(k))));
-      await db.put('projects', p); if (PROJECT?.id === p.id) Object.assign(PROJECT, { docTypes: p.docTypes, flows: p.flows });
+      p.flows = Object.fromEntries(Object.entries(p.flows || {}).filter(([k]) => !(sel.has(k) && !used.has(k) && !isPermitKey(k))));
+      p.permitsOff = [...new Set([...(p.permitsOff || []), ...ids.filter(isPermitKey).map(k => k.slice(7))])]; // v5.37 : un permis est masqué (ses documents restent)
+      await db.put('projects', p); if (PROJECT?.id === p.id) Object.assign(PROJECT, { docTypes: p.docTypes, flows: p.flows, permitsOff: p.permitsOff });
       toast(ids.length > 1 ? `${ids.length} types supprimés` : 'Type supprimé'); sel = null; draw(); return;
     }
   });
@@ -7965,7 +7977,7 @@ async function vDocType(projId, key) {
   const p = await db.get('projects', projId); if (!p) return vNotFound();
   await loadDir(); await loadSubNames();
   const subs = Object.fromEntries((await db.all('subs')).map(x => [x.id, x]));
-  const bi = BUILTIN_DT.find(([k]) => k === key), t = bi ? { id: key, icon: bi[1], name: bi[2], color: bi[3], builtin: true } : (Array.isArray(p.docTypes) ? p.docTypes : []).find(x => x.id === key);
+  const bi = BUILTIN_ALL.find(([k]) => k === key), t = bi ? { id: key, icon: bi[1], name: bi[2], color: bi[3], builtin: true, permit: isPermitKey(key) } : (Array.isArray(p.docTypes) ? p.docTypes : []).find(x => x.id === key);
   if (!t) return vNotFound();
   const edit = canFlows(p), ppl = teamOn() ? projPeople(p) : [], comps = orgCompanies(p, subs), O = orgOf(p);
   const roles = [...rolesOf(p)].sort((a, b) => natural(a.name, b.name));
@@ -8002,6 +8014,7 @@ async function vDocType(projId, key) {
         <select class="in" id="pv-c">${comps.map(c => `<option value="${esc(c.key)}" ${c.key === prevKey ? 'selected' : ''}>${esc(c.name)} · ${esc(O.tiers.find(x => x.id === c.tier)?.name || '')}</option>`).join('')}</select>
         <ol class="dt-pv">${steps.map((id, i) => { const h = holders(id, prevKey); return `<li class="${h.length || !teamOn() ? '' : 'miss'}"><span class="n">${i + 1}</span><span class="grow">${h.length ? esc(h.slice(0, 3).map(x => x.name).join(', ')) + (h.length > 3 ? ` +${h.length - 3}` : '') : teamOn() ? 'Personne pour cette étape' : esc(flowStep(id, p).l)}<small>${esc(flowStep(id, p).l)}</small></span></li>`; }).join('') || '<li><span class="grow muted small">Valable dès le dépôt</span></li>'}</ol>
         ${teamOn() ? '' : '<p class="muted small" style="margin:6px 0 0">Les noms apparaissent en mode équipe.</p>'}</div>
+      ${edit && t.permit ? `<button type="button" class="btn danger block" id="dt-hide" style="margin-top:16px">${ic('trash', 18)} Retirer ce permis du projet</button><p class="muted small" style="margin:6px 2px 0">Il ne sera plus proposé. Les permis déjà créés restent consultables, et on peut le rétablir dans la liste des types.</p>` : ''}
       ${edit && !t.builtin ? `<button type="button" class="btn danger block" id="dt-del" style="margin-top:16px">${ic('trash', 18)} Supprimer ce type</button><p class="muted small" style="margin:6px 2px 0">Les documents déjà créés restent consultables.</p>` : ''}`;
   };
   draw();
@@ -8024,6 +8037,9 @@ async function vDocType(projId, key) {
       if (steps.includes(id)) { toast('Cette étape est déjà dans le circuit'); return; }
       steps = [...steps, id].slice(0, 6); await save(); draw(); toast('Étape ajoutée'); return; }
     if (b.id === 'st-none' && await confirmBox('Aucune signature ?', 'Les documents de ce type seront valables dès leur dépôt. Les documents en cours gardent leur circuit.', 'Confirmer')) { steps = []; await save(); draw(); return; }
+    if (b.id === 'dt-hide' && await confirmBox(`Retirer « ${t.name} » du projet ?`, 'Il ne sera plus proposé dans « Nouveau permis ». Vous pourrez le rétablir.', 'Retirer')) {
+      p.permitsOff = [...new Set([...(p.permitsOff || []), key.slice(7)])]; await db.put('projects', p); if (PROJECT?.id === p.id) PROJECT.permitsOff = p.permitsOff; toast('Permis retiré du projet'); location.hash = `#/project/${projId}/doctypes`; return;
+    }
     if (b.id === 'dt-del' && await confirmBox(`Supprimer « ${t.name} » ?`, 'On ne pourra plus en créer. Les documents déjà créés restent consultables.', 'Supprimer')) {
       const used = (await db.all('permits')).some(x => x.flowKey === key && (x.projectId || '') === p.id);
       p.docTypes = used ? (p.docTypes || []).map(x => x.id === key ? { ...x, off: true } : x) : (p.docTypes || []).filter(x => x.id !== key);
@@ -8189,7 +8205,7 @@ function projTeamAll(p) {
 }
 /** fonctions dont un circuit a besoin pour signer */
 function teamKeyPosts(p, ppl) {
-  const kinds = ['permit', 'permit_hv', 'permit_access', 'rams', 'lift', ...docTypesOf(p).map(t => t.id)], seen = new Set(), out = [];
+  const kinds = [...PERMIT_KEYS.filter(k => !(p.permitsOff || []).includes(k.slice(7))), 'rams', 'lift', ...docTypesOf(p).map(t => t.id)], seen = new Set(), out = [];
   for (const k of kinds) for (const f of flowIds(k, p)) {
     const id = f === '@client' || f === '@lift' ? f : f.replace(/^@(up|same):/, '');
     if (!id || seen.has(id)) continue; seen.add(id);
@@ -8376,8 +8392,10 @@ async function vProjectHub(id) {
     <span class="grow"><b>${S.n ? S.n + ' · ' : ''}${esc(S.t)}${!S.locked && S.lock && own && partLocked(p, S.lock) ? `<span class="hub-lk" title="Verrouillé pour le propriétaire">${ic('lock', 12)} Verrouillé</span>` : ''}</b><small>${esc(S.locked ? 'Réglé par le créateur · lecture seule' : S.hint || S.d)}</small></span>${ic('chevron', 18)}</a>`;
   view.innerHTML = `<div class="hub-head"><div class="st-bar" role="img" aria-label="${done} étapes sur ${steps.length}">${steps.map((x, k) => `<i class="${x.ok || x.locked ? 'ok' : ''}" style="--i:${k}"></i>`).join('')}</div>
       <p class="muted small" style="margin:6px 2px 0">${done === steps.length ? `${ic('check', 14)} Projet prêt pour l’équipe` : `${done} étape${done > 1 ? 's' : ''} sur ${steps.length} · prêt pour l’équipe quand tout est vert`}</p></div>
+    ${own && cloud.enabled && !p.projOwnerEmail ? `<button type="button" class="hub-step todo hub-ho" id="hub-ho"><span class="hub-dot">${ic('users', 15)}</span><span class="grow"><b>Faire configurer par quelqu’un d’autre</b><small>Remettre le projet maintenant : la personne fait les étapes ci-dessous</small></span>${ic('chevron', 16)}</button>` : ''}
     <div class="hub-list">${steps.map(row).join('')}</div>
     ${showCtl ? `<div class="section-head"><span>Contrôle</span></div><div class="hub-list">${row({ ...st.find(x => x.k === 'controle'), t: 'Propriétaire, verrous et historique', d: 'Passages des créateurs, dossier Excel, archivage' })}</div>` : ''}`;
+  $('#hub-ho')?.addEventListener('click', () => { if (!navigator.onLine) return toast('Connexion internet nécessaire'); cloud.sync().catch(() => {}).then(() => handOverSheet(p, () => render())); });
 }
 async function vProject(id, step) {
   if (!cloud.isAdmin() && cloud.enabled) return vNotFound();
@@ -8433,6 +8451,9 @@ async function vProject(id, step) {
     ${isNew ? `${others.length ? `<div class="card"><label class="f" style="margin-top:0">Reprendre les réglages d’un autre projet</label>
       <select class="in" id="tpl"><option value="">Non, partir de zéro</option>${others.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>
       <p class="muted small" style="margin:8px 0 0">Modules, entreprises, lift director, logos, contact HSE et durée des RAMS sont copiés. Le plan et les fiches ne le sont pas.</p></div>` : ''}
+    ${cloud.enabled && cloud.isOwner() ? `<div class="card"><label class="f" for="who" style="margin-top:0">Qui configure ce projet ?</label>
+      <select class="in" id="who"><option value="me">Moi</option><option value="other">Une autre personne (sous-traitant, collègue…)</option></select>
+      <p class="muted small" style="margin:8px 0 0">« Une autre personne » : juste après la création, vous lui remettez le projet. Elle règle tout et invite son équipe ; vous gardez la main.</p></div>` : ''}
     <button class="btn primary big" id="create">Créer le projet</button>` : `
     <div class="section-head" id="sec-plans"><span>Plans et zones</span><span class="muted small">${plans.length}</span></div>
     ${plans.map(x => `<div class="card row plan-row" data-plan="${x.id}"><img class="plan-thumb" alt="Aperçu du plan" data-img="${x.blobId}">
@@ -8607,8 +8628,9 @@ async function vProject(id, step) {
       const tpl = others.find(x => x.id === $('#tpl')?.value);
       if (tpl) for (const k of ['modulesOff', 'companyIds', 'liftDirectors', 'ramsDays', 'aiOff', 'helpEmail', 'client', 'mainCompany']) if (tpl[k] !== undefined && tpl[k] !== null) p[k] = Array.isArray(tpl[k]) ? [...tpl[k]] : tpl[k];
       if (tpl) for (const k of ['logoId', 'logo2Id']) p[k] ||= tpl[k] || null;
-      const created = await db.put('projects', p);
+      const created = await db.put('projects', p), other = $('#who')?.value === 'other';
       toast('Projet créé'); location.replace('#/project/' + created.id);
+      if (other) { await cloud.sync().catch(() => {}); setTimeout(() => handOverSheet(created, () => render()), 300); } // v5.37 : remise dès la création
     };
     return;
   }

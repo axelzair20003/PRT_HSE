@@ -3618,4 +3618,7 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; c
   ::-webkit-scrollbar-corner { background: transparent; }
 }
 .logo-box > span.muted { color: #5B6472; } /* v5.36.6 : lisible sur le fond blanc du logo, aussi en sombre */
-#view.v-cfg > #create { display: flex; width: 100%; } /* v5.36.7 : bouton « Créer le projet » aligné sur le formulaire (PC) */
+#view.v-cfg > .btn { display: flex; width: 100%; } /* v5.36.7 : bouton « Créer le projet » aligné sur le formulaire (PC) */
+/* v5.37 : remise du projet visible en haut du hub */
+button.hub-step.hub-ho { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; margin: 10px 0 2px; border: 1px dashed var(--brand-2, #2563EB); }
+button.hub-step.hub-ho .hub-dot { background: color-mix(in srgb, var(--brand-2, #2563EB) 14%, transparent); color: var(--brand-2, #2563EB); }
