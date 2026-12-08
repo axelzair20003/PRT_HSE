@@ -40,7 +40,7 @@ begin
   elsif os = 'pending' and ns = 'pending' and ((new.data ->> 'step') is distinct from (old.data ->> 'step') or nappr is distinct from (old.data ->> 'approver')
         or (new.data -> 'approvals') is distinct from (old.data -> 'approvals')) then
     raise exception 'not allowed: the author cannot sign his own lifting plan';
-  elsif os = 'approved' and ns = 'approved' and (new.data - 'participants' - 'updatedAt' - 'closed' - 'links') is distinct from (old.data - 'participants' - 'updatedAt' - 'closed' - 'links') then
+  elsif os = 'approved' and ns = 'approved' and (new.data - 'participants' - 'updatedAt' - 'closed' - 'links' - 'linksAt') is distinct from (old.data - 'participants' - 'updatedAt' - 'closed' - 'links' - 'linksAt') then
     raise exception 'not allowed: an approved lifting plan is locked (make a new revision)';
   end if;
   return new;
