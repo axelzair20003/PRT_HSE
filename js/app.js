@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.36.1';
+export const APP_VERSION = '5.36.2';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1053,6 +1053,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.36.2', 'Décembre 2026', ['Permis feu (Hot Works) : détection incendie à neutraliser (et par qui), nom du surveillant incendie, contrôle des bouteilles et clapets anti-retour pour le soudage, le chalumeau et la découpe.', 'Un permis feu vaut 1 jour maximum, et il est refusé si l’inspection de l’extincteur est dépassée à la date des travaux.']],
   ['5.36', 'Décembre 2026', ['Permis de travail : les questions reprennent exactement les formulaires Smartsheet SAM2A (Special Conditions, Roof Access, Dig or Break Ground, Ladder, Lifting, OPE, Confined Space, Hot Works).', 'Nouvelle réponse « N/A » là où le formulaire la prévoit.', 'Les questions « si oui, préciser » n’apparaissent que quand elles servent, et ne sont obligatoires qu’à ce moment-là.', 'Les longues listes de contrôle s’affichent en lignes à cocher, plus lisibles sur téléphone.']],
   ['5.35', 'Décembre 2026', ['SharePoint : chaque projet a son dossier SharePoint (et, si on veut, un dossier par module). Un bouton « Dossier SharePoint » l’ouvre depuis chaque module.', 'Documents liés : sur chaque permis, RAMS, levage, incident, équipement et produit dangereux, on colle le lien d’un fichier SharePoint ou OneDrive. Le fichier reste dans SharePoint, Atlas garde le lien.', 'Les PDF d’Atlas portent un nom clair (projet, module, référence, titre, date) et se rangent en deux gestes dans SharePoint, puis on colle leur lien dans la fiche.', 'Un document validé sans lien affiche « Pas encore rangé dans SharePoint ».']],
   ['5.34', 'Décembre 2026', ['Permis : bouton « Envoyer en PDF » pour transmettre un permis au client ou à une entreprise. Le statut est écrit en grand (approuvé, en attente, refusé…) pour qu’une demande ne passe jamais pour un permis approuvé.', 'Un type de document sans signature affiche « Enregistrer le permis » et « Permis valable » : un conducteur seul fait son permis en quelques gestes.', 'Types de documents : « Sélectionner » pour en supprimer plusieurs d’un coup. Un type jamais utilisé disparaît et libère sa place.', 'Les permis d’un type personnalisé affichent les étapes de leur propre circuit (et plus celles du permis de travail).', 'Désigner un poste client ne propose que des personnes du client.', 'Visuel : mode sombre corrigé dans le choix des verrous, configuration à la même largeur partout sur PC, compte des étapes identique dans l’espace créateur, plus de barre de recherche d’entreprise égarée.', 'Anglais et néerlandais : plus de 200 textes récents traduits.']],
@@ -3785,7 +3786,7 @@ function fieldHTML(f, v, dis = false) {
 }
 const isEmpty = v => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
 /** v5.36 : question conditionnelle — affichée (et obligatoire) seulement si la réponse à une autre question correspond */
-const qShown = (f, x = {}) => { if (!f.if) return true; const [k, want] = f.if, v = x[k]; return Array.isArray(v) ? v.includes(want) : v === want; };
+const qShown = (f, x = {}) => { if (!f.if) return true; const [k, want] = f.if, v = x[k]; return (Array.isArray(want) ? want : [want]).some(w => Array.isArray(v) ? v.includes(w) : v === w); };
 const qMissing = (fs, x = {}) => (fs || []).filter(f => f.req && qShown(f, x) && isEmpty(x[f.k]));
 /** Branche les champs fieldHTML d'un conteneur sur un objet ; onChange après chaque modification */
 function bindFields(root, obj, onChange) {
@@ -3897,7 +3898,7 @@ async function vPermit(id) {
   const common = [
     { k: 'description', l: 'Description of Work Scope', t: 'area', req: 1 },
     { k: 'startDate', l: 'Activity Start Date', t: 'date', req: 1 }, { k: 'startTime', l: 'Start Time', t: 'time' },
-    { k: 'endDate', l: T.maxDays ? `Expected Activity End Date (max. ${T.maxDays} days)` : 'Expected End Date', t: 'date', req: !!T.maxDays }, { k: 'endTime', l: 'Expected End Time', t: 'time' },
+    { k: 'endDate', l: T.maxDays ? `Expected Activity End Date (max. ${T.maxDays} day${T.maxDays > 1 ? 's' : ''})` : 'Expected End Date', t: 'date', req: !!T.maxDays }, { k: 'endTime', l: 'Expected End Time', t: 'time' },
     { k: 'workers', l: 'Names of the workers involved', t: 'area' },
   ];
   const holder = [{ k: 'holderName', l: 'Permit Holder — name', t: 'text', req: 1 }, { k: 'holderPhone', l: 'Permit Holder — phone', t: 'text' }, { k: 'holderEmail', l: 'Permit Holder — email', t: 'text', req: 1 }];
@@ -4038,7 +4039,8 @@ async function permitGo(p, op) {
     const miss = [...[{ k: 'holderName', l: 'titulaire' }, { k: 'holderEmail', l: 'email du titulaire' }, { k: 'description', l: 'description' }, { k: 'startDate', l: 'date de début' }].filter(f => isEmpty(p[f.k])).map(f => f.l),
       !T.custom && !p.ramsId && 'RAMS approuvée', p.type === 'lifting' && !p.liftId && 'plan de levage validé', !p.zone && 'zone', T.maxDays && !p.endDate && 'date de fin', ...qMissing(T.f, p.x).map(f => f.l)].filter(Boolean);
     if (miss.length) { flagRequired(); toast('À compléter : ' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '…' : ''), 4500); return; }
-    if (T.maxDays && p.endDate && (new Date(p.endDate) - new Date(p.startDate)) / 864e5 > T.maxDays) { toast(`${T.l} : ${T.maxDays} jours maximum`, 3500); return; }
+    if (T.maxDays && p.endDate && (new Date(p.endDate) - new Date(p.startDate)) / 864e5 > T.maxDays) { toast(`${T.l} : ${T.maxDays} jour${T.maxDays > 1 ? 's' : ''} maximum — pour continuer, copiez le permis`, 4000); return; }
+    if (p.type === 'hot' && p.x?.extDue && p.x.extDue < (p.endDate || p.startDate)) { flagRequired(); toast('Extincteur : inspection dépassée à la date des travaux — changez d’extincteur', 4500); return; } // v5.36.2
     if (p.type === 'lifting') { const l = await db.get('lifts', p.liftId); const is = l ? liftIssues(l, p.startDate || todayISO()) : ['plan de levage introuvable']; if (is.length) { toast('Levage non autorisé : ' + is[0], 4500); return; } }
     if (!teamOn()) { p.status = 'approved'; p.submittedAt = new Date().toISOString(); await db.put('permits', p); render(); return; }
     const steps = flowOf(pfk(p));

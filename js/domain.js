@@ -99,12 +99,16 @@ export const INJ_BODY = ['Head', 'Eyes', 'Face', 'Neck', 'Back', 'Trunk', 'Upper
 // ---------- permis de travail (formulaires Smartsheet SAM2A + options standard à corriger par Ahmed) ----------
 // Champs : t = text | area | date | time | num | yn | sel | multi ; req = obligatoire ; na = Oui/Non/N.A. ; if = [clé, valeur] affiché seulement si la réponse correspond (v5.36 : questions exactes des formulaires Smartsheet SAM2A)
 export const PERMIT_TYPES = {
-  hot: { l: 'Hot Works', fr: 'Travaux par point chaud', c: '#D9480F', icon: 'flame', f: [
+  hot: { l: 'Hot Works', fr: 'Travaux par point chaud', c: '#D9480F', icon: 'flame', maxDays: 1, f: [
     { k: 'hwType', l: 'Hot Works Type (select all that apply)', t: 'multi', req: 1, o: ['Welding', 'Brazing', 'Soldering', 'Grinding', 'Open flames', 'Blow torch', 'Use of bitumen and/or tar boilers', 'Hot air blower', 'Cutting', 'Other (please specify)'] },
     { k: 'hwOther', l: 'Other Hot Works', t: 'text', req: 1, if: ['hwType', 'Other (please specify)'] },
+    { k: 'equip', l: 'Hot work equipment checks', t: 'multi', req: 1, if: ['hwType', ['Welding', 'Blow torch', 'Cutting']], o: ['Gas cylinders secured upright and in good condition', 'Flashback arrestors fitted', 'Hoses, regulators and torch inspected'] },
+    { k: 'detection', l: 'Fire detection to be isolated / covered during the works?', t: 'yn', na: 1, req: 1 },
+    { k: 'detectionBy', l: 'Isolated by (name / company) — to be reinstated at the end of the works', t: 'text', req: 1, if: ['detection', true] },
     { k: 'extType', l: 'Extinguisher Type', t: 'multi', req: 1, o: ['Water (Class A)', 'AFFF Foam (Class A and B)', 'Carbon dioxide (Class B)', 'Dry powder (Class A, B and C)', 'Fire Blanket'] },
     { k: 'extDue', l: 'Extinguisher inspection due date', t: 'date', req: 1 },
     { k: 'checks', l: 'Safety Checks (select all that apply)', t: 'multi', req: 1, o: ['Area clean of combustible materials (10 m / 32 ft)', 'All fixed flammable / combustible material within 10 m (32 ft) protected with non-combusting covers', 'Continuous fire watch for the duration of work and minimum 1 hour following completion of works', 'If required, the area above / below has been assessed', 'Barriers and signage in place', 'Screen protection in place', 'Task specific PPE worn', 'Heat conduction (from one room or floor to another) considered', 'Explosive atmosphere considerations', 'HW taking place near fixed electrical equipment'] },
+    { k: 'fireWatchName', l: 'Fire watch — name', t: 'text', req: 1 },
     { k: 'fireWatch', l: 'Fire Watch / hot work area monitoring', t: 'multi', req: 1, o: ['Fire watch will be provided during and for 1 hour after work, including any coffee or lunch breaks', 'Fire watch is trained in use of this equipment and familiar with location of sounding alarm'] },
     { k: 'comments', l: 'Additional Comments', t: 'area' }] },
   confined: { l: 'Confined Space', fr: 'Espace confiné', c: '#6A1B9A', icon: 'alert', f: [
