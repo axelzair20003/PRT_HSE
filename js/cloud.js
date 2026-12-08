@@ -151,7 +151,19 @@ export async function adminResetMfa(id) {
   const { error } = await sb.rpc('admin_reset_mfa', { target: id });
   if (error) throw friendly(error);
 }
+/** v5.41 : refuse un mot de passe déjà vu dans des fuites (Have I Been Pwned, k-anonymat : seuls 5 caractères de l'empreinte SHA-1 partent, jamais le mot de passe).
+ *  Remplace le réglage Supabase réservé à l'offre payante. Sans réseau, on laisse passer. */
+export async function pwLeaked(pw) {
+  try {
+    const h = [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(pw)))].map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    const r = await fetch('https://api.pwnedpasswords.com/range/' + h.slice(0, 5), { headers: { 'Add-Padding': 'true' }, signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return false;
+    return (await r.text()).split('\n').some(l => { const [s, n] = l.trim().split(':'); return s === h.slice(5) && +n > 0; });
+  } catch { return false; }
+}
+const LEAKED = 'Ce mot de passe apparaît dans des fuites de données connues : choisissez-en un autre.';
 export async function signUp(email, password, name, code = '') {
+  if (await pwLeaked(password)) throw new Error(LEAKED);
   const { data, error } = await sb.auth.signUp({ email: loginId(email), password, options: { data: { name: name.trim(), code: code.trim().toUpperCase() } } });
   if (error) throw friendly(error);
   if (!data.session) throw new Error('Compte créé, mais Supabase demande une confirmation par email : désactivez « Confirm email » (voir guide).');
@@ -159,6 +171,7 @@ export async function signUp(email, password, name, code = '') {
 }
 /** Changer son propre mot de passe (connecté) */
 export async function changePassword(pw) {
+  if (await pwLeaked(pw)) throw new Error(LEAKED);
   const { error } = await sb.auth.updateUser({ password: pw });
   if (error) throw friendly(error);
 }

@@ -3680,3 +3680,7 @@ td.it-due.late { color: #C62828; font-weight: 600; }
 #app-lock .al-pw, #app-lock .al-pw:hover, #app-lock .al-pw:focus { background: transparent; box-shadow: none; color: rgba(255,255,255,.9); font-weight: 600; }
 #app-lock .al-pw:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .gas-grid.g4 { grid-template-columns: repeat(2, 1fr); }
+/* audit 5.41 : noms longs (types de permis, langues) sans débordement sur téléphone */
+.inc-card > .row { flex-wrap: wrap; row-gap: 6px; min-width: 0; }
+.inc-card .stage-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
+.check-grid > * { min-width: 0; overflow-wrap: anywhere; }

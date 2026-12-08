@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.41.0';
+export const APP_VERSION = '5.41.1';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1068,6 +1068,9 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.41.1', 'Décembre 2026', ['Mot de passe déjà piraté ailleurs refusé à la création et au changement',
+    'Produits dangereux : les rôles en lecture seule (ouvrier, grutier…) ne voient plus « Ajouter un produit »',
+    'Téléphone : plus de débordement sur les noms de permis longs ; traductions complétées']],
   ['5.41.0', 'Décembre 2026', ['Permis : une réponse à risque (un « Non », une case manquante) doit être justifiée ; chaque signataire la voit en rouge et décide',
     'Permis figé dès l’envoi : plus personne ne peut changer les réponses après coup (contrôlé par le serveur)',
     'Espace confiné : mesure O2, LIE, H2S, CO avant chaque entrée, heure automatique, « Entrée interdite » hors seuil (seuils réglables par projet)',
@@ -4793,6 +4796,7 @@ async function vRegList(kind) {
   const all = (await pAll(R.store)).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   const f = (vRegList.f ||= {})[kind] ||= { st: '', sub: '' };
   const counts = kind === 'equipment' ? Object.fromEntries(Object.keys(EQUIP_ST).map(k => [k, all.filter(e => equipState(e) === k).length])) : null;
+  const canAdd = cloud.canEdit('registers'); // v5.41 : lecture seule (ouvrier, grutier…) = pas d'ajout
   const draw = () => {
     let list = all.filter(x => !f.sub || x.subId === f.sub);
     if (kind === 'equipment' && f.st) list = list.filter(e => f.st === 'todo' ? ['due', 'soon', 'new'].includes(equipState(e)) : equipState(e) === f.st);
@@ -4805,17 +4809,17 @@ async function vRegList(kind) {
         <div class="row" style="gap:6px"><span class="stage-chip" style="--sc:${CH_ST_C[chStage(x)]};--sf:#fff">${esc(chStFR(x))}</span><span class="muted small ellip">${esc((x.classes || []).join(' · '))}</span><span class="grow"></span>${x.approved === false ? '<span class="stage-chip" style="--sc:#C62828;--sf:#fff">Refusé</span>' : ''}</div>
         <div class="act-title">${esc(x.name || 'Produit à compléter')}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([x.supplier, x.maxQty != null ? 'max ' + x.maxQty + ' ' + (x.unit || '') : x.quantity ? x.quantity + ' ' + (x.unit || '') : '', x.storage ? 'Stockage : ' + x.storage : (x.zone ? 'Zone ' + x.zone : '')].filter(Boolean).join(' · '))}</span>${subs[x.subId] ? subChip(subs[x.subId]) : ''}</div></a>`).join('')
-      || (all.length ? '<div class="empty">Rien pour ce filtre.</div>' : kind === 'chemical' ? emptyBig('chem') : `<div class="empty">Aucun ${R.one} pour l’instant.</div>`);
+      || (all.length ? '<div class="empty">Rien pour ce filtre.</div>' : kind === 'chemical' && canAdd ? emptyBig('chem') : `<div class="empty">Aucun ${R.one} pour l’instant.</div>`);
     if (kind === 'chemical' && list.length) $('#gbody').innerHTML = `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Produit</th><th>Statut</th><th>Fabricant</th><th>Type</th><th>Classification</th><th>Isocyanates</th><th>Date FDS</th><th>Entreprise</th><th>Stockage</th><th>Contenant</th><th>Qté max</th><th>Surveillance santé</th></tr></thead><tbody>${list.map(x => `<tr data-href="#/chem/${x.id}" tabindex="0"><td class="it-what"><b>${esc(x.name || '—')}</b></td><td><span class="st-chip" style="--sc:${CH_ST_C[chStage(x)]}">${esc(chStFR(x))}</span></td><td>${esc(x.manufacturer || '—')}</td><td>${esc(x.ptype || '—')}</td><td class="it-what">${esc((x.classes || []).join(', ') || '—')}</td><td>${x.iso === true ? 'Oui' : x.iso === false ? 'Non' : '—'}</td><td class="it-due${chSdsAge(x) > 5 || (x.sdsDate || '') > todayISO() ? ' late' : ''}">${x.sdsDate ? dateFR(x.sdsDate) : '—'}</td><td>${subs[x.subId] ? subChip(subs[x.subId]) : '—'}</td><td>${esc(x.storage || x.zone || '—')}${x.siteSt === 'Removed from site' ? ' <span class="muted small">(retiré)</span>' : ''}</td><td>${esc((x.recip || []).join(', ') || x.container || '—')}</td><td>${x.maxQty != null ? esc(x.maxQty + ' ' + (x.unit || '')) : '—'}</td><td>${x.hsurv === true ? 'Oui' : x.hsurv === false ? (chNeedsHS(x) ? '<b class="kv-no">Non · à vérifier</b>' : 'Non') : '—'}</td></tr>`).join('')}</tbody></table></div><div class="inc-cards">${$('#gbody').innerHTML}</div>`;
   };
-  view.innerHTML = `<button class="btn primary big mod-new" id="g-new">${ic('plus')} Ajouter un ${R.one}</button>${kind === 'chemical' ? ltBar('chem') : ''}
+  view.innerHTML = `${canAdd ? `<button class="btn primary big mod-new" id="g-new">${ic('plus')} Ajouter un ${R.one}</button>` : ''}${kind === 'chemical' ? ltBar('chem') : ''}
     ${kind === 'equipment' ? `<div class="glance ev-glance"><a data-gst="todo" class="${counts.due ? 'is-late' : ''}"><b>${counts.due + counts.soon + counts.new}</b><span>À contrôler</span></a><a data-gst="ko"><b>${counts.ko}</b><span>Hors service</span></a><a data-gst=""><b>${all.length}</b><span>Au total</span></a></div>`
       : `<div class="glance ev-glance"><a><b>${all.length}</b><span>Produits</span></a><a><b>${new Set(all.map(x => x.subId).filter(Boolean)).size}</b><span>Entreprises</span></a><a><b>${all.filter(x => chStage(x) !== 'Validated').length}</b><span>À valider</span></a><a style="display:none"><b></b><span>Très dangereux</span></a></div>`}
     ${kind === 'chemical' ? await chZonesHTML() : ''}
     <select class="in" id="g-sub" style="margin-bottom:12px"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${f.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
     <div id="gbody"></div>`;
   draw(); if (kind === 'chemical') ltBind('chem', draw, 'Produits dangereux');
-  $('#g-new').onclick = () => newRegItem(kind);
+  $('#g-new')?.addEventListener('click', () => newRegItem(kind));
   $('#g-zone')?.addEventListener('click', () => newPermit({ type: 'coshh' }));
   if (kind === 'chemical' && (cloud.isAdmin() || !cloud.enabled)) {
     const cat = await db.getMeta('catalog', null), lib = cat?.items || [];
@@ -10220,6 +10224,7 @@ async function vPrivacy(q) {
       <li><b>GitHub Pages</b> (GitHub Inc., États-Unis) : diffusion du code de l’application uniquement ; aucune donnée de chantier n’y est stockée.</li>
       <li><b>Notifications</b> : transmises chiffrées par le service de votre téléphone (Apple ou Google) si vous les activez.</li>
       <li><b>Suivi des pannes</b> (Sentry, serveur en Allemagne) : si l’app rencontre une erreur, l’erreur, l’écran concerné et le type d’appareil sont envoyés pour la corriger. Ni votre nom, ni votre email, ni ce que vous avez saisi.</li>
+      <li><b>Mots de passe piratés</b> (Have I Been Pwned) : quand vous choisissez un mot de passe, seuls les 5 premiers caractères de son empreinte chiffrée sont envoyés pour vérifier qu’il n’a pas fuité ailleurs. Jamais le mot de passe lui-même.</li>
       <li><b>Assistant IA</b> (facultatif, Google Gemini) : seulement quand vous touchez un bouton « IA », la photo ou le PDF choisi est envoyé pour analyse. L’IA propose, vous validez toujours. N’y envoyez ni visage reconnaissable ni document confidentiel. L’assistant peut être coupé pour tout un projet.</li></ul>
     <h3>Données sensibles</h3><p>Les informations sur une personne blessée lors d’un incident sont des données de santé : seuls les administrateurs et les personnes chargées de l’incident y ont accès.</p></div>
   <div class="card prose" id="legal" data-sec="legal">
