@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.36.4';
+export const APP_VERSION = '5.36.5';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1054,6 +1054,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.36.5', 'Décembre 2026', ['Documents liés : Atlas prévient quand on colle l’adresse d’un dossier au lieu de celle d’un fichier, et propose le nom du PDF qu’il vient de créer.', 'Permis : un « No » n’est plus affiché en rouge quand c’est une réponse normale (ex. pas besoin de harnais).', 'RAMS : les brouillons reprennent les listes Smartsheet (type de document, activités à haut risque) sans doublon.']],
   ['5.36.4', 'Décembre 2026', ['Permis haute tension : 3 signatures comme dans Smartsheet (Construction Manager, HSE Manager, Construction Manager client), sans HSE client.', 'Accès chantier et livraison (transport exceptionnel) : questions du formulaire Smartsheet (horaires, dimensions et poids, chauffeur et plaques, escorte, réceptionnaire, permis liés, visite préalable) et 2 signatures (Construction Manager, HSE Manager).', 'Ces circuits se règlent dans Studio → Types de documents.', 'RAMS : listes du formulaire Smartsheet (type de document, activités à haut risque, zones du site), « Other Contractor », et 3 signatures (Construction Manager, HSE Manager, client).']],
   ['5.36.3', 'Décembre 2026', ['Permis « Passage et travaux sous haute tension » : questions du formulaire Smartsheet (lieux, plan du site, type de travaux, hauteur, tension, limiteurs, guetteur), 5 jours ouvrables maximum, RAMS facultative.', 'Ajout : gabarits de hauteur / portiques en place et distance de sécurité à la ligne confirmée ; référence du permis de transport exceptionnel si besoin.']],
   ['5.36.2', 'Décembre 2026', ['Permis feu (Hot Works) : détection incendie à neutraliser (et par qui), nom du surveillant incendie, contrôle des bouteilles et clapets anti-retour pour le soudage, le chalumeau et la découpe.', 'Un permis feu vaut 1 jour maximum, et il est refusé si l’inspection de l’extincteur est dépassée à la date des travaux.']],
@@ -1144,7 +1145,8 @@ function spInfo(u) {
     const h = x.hostname.toLowerCase(), ms = /(^|\.)sharepoint\.(com|us|de|cn)$/.test(h) || h === 'onedrive.live.com' || h === '1drv.ms' || /(^|\.)sharepoint-df\.com$/.test(h);
     const code = (x.pathname.match(/^\/:([a-z]):\//i) || [])[1]?.toLowerCase();
     const seg = decodeURIComponent(x.pathname.split('/').filter(Boolean).pop() || ''), ext = (seg.match(/\.([a-z0-9]{2,5})$/i) || [])[1]?.toLowerCase();
-    const kind = code === 'f' ? 'Dossier' : ext === 'pdf' || code === 'b' ? 'PDF' : ['doc', 'docx'].includes(ext) || code === 'w' ? 'Word' : ['xls', 'xlsx', 'xlsm', 'csv'].includes(ext) || code === 'x' ? 'Excel' : ['ppt', 'pptx'].includes(ext) || code === 'p' ? 'PowerPoint' : ['dwg', 'dxf'].includes(ext) ? 'Plan' : ['jpg', 'jpeg', 'png', 'heic'].includes(ext) || code === 'i' ? 'Image' : 'Fichier';
+    const folderView = !code && !ext && ((h === 'onedrive.live.com' && (x.searchParams.has('id') || /^\/my\/?$/.test(x.pathname) || x.pathname === '/')) || /\/forms\/allitems\.aspx$/i.test(x.pathname)); // v5.36.5 : adresse d'un dossier
+    const kind = code === 'f' || folderView ? 'Dossier' : ext === 'pdf' || code === 'b' ? 'PDF' : ['doc', 'docx'].includes(ext) || code === 'w' ? 'Word' : ['xls', 'xlsx', 'xlsm', 'csv'].includes(ext) || code === 'x' ? 'Excel' : ['ppt', 'pptx'].includes(ext) || code === 'p' ? 'PowerPoint' : ['dwg', 'dxf'].includes(ext) ? 'Plan' : ['jpg', 'jpeg', 'png', 'heic'].includes(ext) || code === 'i' ? 'Image' : 'Fichier';
     return { ms, kind, name: ext ? seg.replace(/\.[^.]+$/, '') : '', host: h };
   } catch { return null; }
 }
@@ -1182,6 +1184,7 @@ async function spMount(path, view, lvl) {
   const mo = new MutationObserver(() => { if (!document.body.contains(view)) return mo.disconnect(); if (!view.querySelector('.sp-links')) put(); });
   mo.observe(view, { childList: true });
 }
+const SP_LAST = {}; // dernier fichier préparé par fiche (nom proposé quand le lien n’en contient pas)
 async function spAddSheet(store, id, mod, after) {
   openSheet(`<h3>Lier un document</h3><p class="muted small" style="margin-top:0">Dans SharePoint ou OneDrive, touchez « … » puis « Copier le lien », et collez-le ici.</p>
     <label class="f">Lien</label><input class="in" id="sp-u" type="url" inputmode="url" autocomplete="off" placeholder="https://…sharepoint.com/…"><p class="sp-check small" id="sp-ck"></p>
@@ -1189,7 +1192,11 @@ async function spAddSheet(store, id, mod, after) {
     <p class="login-err" id="sp-err"></p>
     <div style="display:grid;gap:10px;margin-top:8px"><button class="btn primary block" id="sp-go">Enregistrer le lien</button>${spUrl(mod) ? spOpenBtn(mod, 'btn block') : ''}<button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
     const u = el.querySelector('#sp-u'), n = el.querySelector('#sp-n');
-    u.addEventListener('input', () => { el.querySelector('#sp-ck').innerHTML = spCheckTxt(u.value.trim()); const i = spInfo(u.value.trim()); if (i?.name && !n.dataset.touched) n.value = i.name.slice(0, 80); });
+    const last = SP_LAST[id] ? SP_LAST[id].replace(/\.[^.]+$/, '') : ''; // v5.36.5 : nom du PDF qu'Atlas vient de créer pour cette fiche
+    if (last) n.value = last.slice(0, 80);
+    u.addEventListener('input', () => { const i = spInfo(u.value.trim());
+      el.querySelector('#sp-ck').innerHTML = spCheckTxt(u.value.trim()) + (i?.kind === 'Dossier' ? `<br><span class="sp-warn">${ic('alert', 13)} C’est l’adresse d’un dossier, pas d’un fichier. Dans OneDrive ou SharePoint, sélectionnez le fichier, puis « Copier le lien ».</span>` : '');
+      if (i?.name && !n.dataset.touched) n.value = i.name.slice(0, 80); });
     n.addEventListener('input', () => { n.dataset.touched = '1'; });
     el.querySelector('#sp-go').onclick = async () => {
       const url = u.value.trim(), i = spInfo(url);
@@ -2637,6 +2644,7 @@ function readySheet(file, sp = null) {
   // Le partage iOS doit être déclenché par un tap : d'où cette 2e étape
   // v5.35 : sp = { mod, store, id } → ranger dans SharePoint (dossier du module) puis coller le lien du fichier rangé
   const folder = sp ? spUrl(sp.mod) : '';
+  if (sp?.id) SP_LAST[sp.id] = file.name;
   openSheet(`<h3>Fichier prêt</h3><p><b>${esc(file.name)}</b> · ${(file.size / 1024).toFixed(0)} Ko</p>
     ${folder ? `<p class="muted small sp-steps">Pour le ranger dans SharePoint : ${canShareFile(file) ? 'touchez « Partager », choisissez l’app SharePoint ou OneDrive et le dossier du projet' : 'téléchargez-le, ouvrez le dossier SharePoint et déposez-le'}. Ensuite, collez son lien dans la fiche.</p>` : ''}
     <div style="display:grid;gap:10px">
@@ -3765,6 +3773,8 @@ const pStatusChip = st => `<span class="stage-chip" style="--sc:${PSTATUS[st]?.c
 const RAMS_DOC_TYPES = ['RAMS', 'Lift Plan', 'WN RAMS', 'Rescue Plan']; // v5.36.4 : liste du formulaire Smartsheet « SAM2A RAMS Request »
 const RAMS_HRA = ['Work at Height', 'Temporary support installation / disassembling activities', 'Confined space work', 'Excavation / trenching > 1.5 m', 'Work with or near pressurised systems', 'Working near or with chemical storage > 100 L', 'Working with or near fuel / oil distribution lines', 'Work on or near energised electrical installations or services', 'Work in an area that may have a contaminated or flammable atmosphere', 'Work involving tilt-up or precast concrete', 'Work on, in or adjacent to a road or traffic corridor in use by traffic other than pedestrians', 'Work in or near water or other liquid with a risk of drowning', 'Lifting / Rigging', 'Not applicable'];
 const RAMS_AREAS = ['Construction - Site - ALL', 'Welfare - Offices', 'Welfare - Canteen', 'Welfare - Parking', 'Welfare - Attenuation pond', 'Construction - Cooling Tower', 'Construction - DC - Level 0', 'Construction - DC - Level 1', 'Construction - DC - Roof', 'Construction - DC - Externals', 'Construction - MCUB - Level 0', 'Construction - MCUB - Level 1', 'Construction - MCUB - Roof', 'Construction - MCUB - Externals', 'Construction - Fuel Yard', 'Construction - Gen Yard'];
+const RAMS_OLD = { 'Method Statement + Risk Assessment': 'RAMS', 'Risk Assessment': 'RAMS', 'Method Statement': 'RAMS', 'Task Specific RA': 'RAMS', 'Work at height': 'Work at Height', 'Lifting operations': 'Lifting / Rigging', 'Excavation': 'Excavation / trenching > 1.5 m', 'Confined space': 'Confined space work', 'Electrical works': 'Work on or near energised electrical installations or services', 'Work near live services': 'Work on or near energised electrical installations or services' };
+const ramsNorm = r => { if (RAMS_OLD[r.docType]) r.docType = RAMS_OLD[r.docType]; if (Array.isArray(r.hra)) r.hra = [...new Set(r.hra.map(h => RAMS_OLD[h] || h))]; return r; }; // v5.36.5
 const withCur = (list, v) => [...new Set([...list, ...(Array.isArray(v) ? v : v ? [v] : [])])]; // garde les réponses des anciennes versions du formulaire
 const RAMS_PPE = ['Helmet', 'Safety shoes', 'High-vis clothing', 'Gloves', 'Safety glasses', 'Hearing protection', 'Harness', 'Dust mask FFP2/FFP3', 'Face shield'];
 const RSTATUS = { draft: { fr: 'Brouillon', c: '#9AA6B8', fg: '#fff' }, pending: { fr: 'En approbation', c: '#F5B400', fg: '#1A1A1A' }, approved: { fr: 'Approuvée', c: '#2E7D32', fg: '#fff' }, refused: { fr: 'Refusée', c: '#C62828', fg: '#fff' }, expired: { fr: 'Expirée', c: '#7A1010', fg: '#fff' } };
@@ -3777,14 +3787,14 @@ const kinneyLevel = r => r > 400 ? { l: 'Arrêt de l’activité', c: '#7A1010' 
 // champ de formulaire générique (permis, RAMS) ; data-x = clé dans l'objet « vals »
 function fieldHTML(f, v, dis = false) {
   if (dis) { // lecture seule : résumé lisible
-    const val = f.t === 'yn' ? (v === true ? 'Yes' : v === false ? 'No' : v === 'na' ? 'N/A' : '') : f.t === 'multi' ? (Array.isArray(v) ? v : v ? [v] : []).join(' · ') : f.t === 'date' ? (v ? dateFR(v) : '') : (v ?? '');
-    return `<div class="kv ${f.t === 'area' || f.t === 'multi' ? 'kv-long' : ''}"><span>${esc(f.l)}</span><b class="${f.t === 'yn' && v === false ? 'kv-no' : ''}">${esc(String(val)) || '<span class="muted">—</span>'}</b></div>`;
+    const val = f.t === 'yn' ? (v === true ? 'Yes' : v === false ? 'No' : v === 'na' ? 'N/A' : '') : f.t === 'multi' ? (Array.isArray(v) ? v : v === true ? ['Yes'] : v === false ? ['No'] : v ? [v] : []).join(' · ') : f.t === 'date' ? (v ? dateFR(v) : '') : (v ?? '');
+    return `<div class="kv ${f.t === 'area' || f.t === 'multi' ? 'kv-long' : ''}"><span>${esc(f.l)}</span><b class="${f.t === 'yn' && v === false && !f.noOk ? 'kv-no' : ''}">${esc(String(val)) || '<span class="muted">—</span>'}</b></div>`;
   }
   const lab = `<label class="f">${esc(f.l)}${f.req ? ' <span class="req">*</span>' : ''}</label>`;
   const d = dis ? 'disabled' : '';
   if (f.t === 'yn') return lab + `<div class="seg yn" data-xyn="${f.k}"><button type="button" data-v="1" class="${v === true ? 'on' : ''}" ${d}>Yes</button><button type="button" data-v="0" class="${v === false ? 'on' : ''}" ${d}>No</button>${f.na ? `<button type="button" data-v="na" class="${v === 'na' ? 'on' : ''}" ${d}>N/A</button>` : ''}</div>`;
   if (f.t === 'multi') return lab + `<div class="chips-wrap${f.o.some(o => o.length > 28) ? ' chk' : ''}">${f.o.map(o => `<button type="button" class="pchip ${(Array.isArray(v) ? v : []).includes(o) ? 'on' : ''}" data-xm="${f.k}" data-v="${esc(o)}" ${d}>${esc(o)}</button>`).join('')}</div>`;
-  if (f.t === 'sel') return lab + `<select class="in" data-x="${f.k}" ${d}><option value="">— Choisir —</option>${f.o.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  if (f.t === 'sel') return lab + `<select class="in" data-x="${f.k}" ${d}><option value="">— Choisir —</option>${(v && !f.o.includes(v) ? [...f.o, v] : f.o).map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
   if (f.t === 'area') return lab + `<textarea class="in" data-x="${f.k}" ${d}>${esc(v || '')}</textarea>`;
   const type = { date: 'date', time: 'time', num: 'number' }[f.t] || 'text';
   return lab + `<input class="in" type="${type}" data-x="${f.k}" value="${esc(v ?? '')}" ${type === 'number' ? 'inputmode="decimal" min="0"' : ''} ${d}>`;
@@ -4138,6 +4148,7 @@ async function vRams(id) {
   let ramsPV = null;
   const r = fixStep(await db.get('rams', id));
   if (!r || r.deleted) return vNotFound();
+  if (r.status === 'draft') ramsNorm(r); // v5.36.5 : un brouillon reprend les listes Smartsheet (enregistré à la prochaine modification)
   ghost('rams', r);
   await loadDir();
   const { subs, subList, plans, planList } = await maps();
