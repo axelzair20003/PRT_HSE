@@ -3618,3 +3618,4 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; c
   ::-webkit-scrollbar-corner { background: transparent; }
 }
 .logo-box > span.muted { color: #5B6472; } /* v5.36.6 : lisible sur le fond blanc du logo, aussi en sombre */
+#view.v-cfg > #create { display: flex; width: 100%; } /* v5.36.7 : bouton « Créer le projet » aligné sur le formulaire (PC) */
