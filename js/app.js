@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.36.5';
+export const APP_VERSION = '5.36.6';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1054,6 +1054,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.36.6', 'Décembre 2026', ['Sur ordinateur, les barres de défilement grises sont remplacées par des barres fines et discrètes, qui n’apparaissent qu’au survol.', 'Mode sombre : la colonne de tri des tableaux et les emplacements de logo sont de nouveau lisibles.']],
   ['5.36.5', 'Décembre 2026', ['Documents liés : Atlas prévient quand on colle l’adresse d’un dossier au lieu de celle d’un fichier, et propose le nom du PDF qu’il vient de créer.', 'Permis : un « No » n’est plus affiché en rouge quand c’est une réponse normale (ex. pas besoin de harnais).', 'RAMS : les brouillons reprennent les listes Smartsheet (type de document, activités à haut risque) sans doublon.']],
   ['5.36.4', 'Décembre 2026', ['Permis haute tension : 3 signatures comme dans Smartsheet (Construction Manager, HSE Manager, Construction Manager client), sans HSE client.', 'Accès chantier et livraison (transport exceptionnel) : questions du formulaire Smartsheet (horaires, dimensions et poids, chauffeur et plaques, escorte, réceptionnaire, permis liés, visite préalable) et 2 signatures (Construction Manager, HSE Manager).', 'Ces circuits se règlent dans Studio → Types de documents.', 'RAMS : listes du formulaire Smartsheet (type de document, activités à haut risque, zones du site), « Other Contractor », et 3 signatures (Construction Manager, HSE Manager, client).']],
   ['5.36.3', 'Décembre 2026', ['Permis « Passage et travaux sous haute tension » : questions du formulaire Smartsheet (lieux, plan du site, type de travaux, hauteur, tension, limiteurs, guetteur), 5 jours ouvrables maximum, RAMS facultative.', 'Ajout : gabarits de hauteur / portiques en place et distance de sécurité à la ligne confirmée ; référence du permis de transport exceptionnel si besoin.']],

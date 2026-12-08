@@ -935,7 +935,7 @@ button.who-row:active { background: var(--surface-2); }
 .dg-wrap { padding: 0; overflow: auto; max-height: calc(100vh - 300px); }
 .dg { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
 .dg thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-2, var(--x-f3f5f9)); text-align: left; font-weight: 600; font-size: 12px; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); padding: 10px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; cursor: pointer; user-select: none; }
-.dg thead th.on { color: var(--brand); }
+.dg thead th.on { color: var(--brand-2); }
 .dg td { padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
 .dg tbody tr:hover td { background: color-mix(in srgb, var(--brand) 4%, transparent); }
 .dg tr.sel td { background: color-mix(in srgb, var(--brand) 9%, transparent); }
@@ -957,7 +957,7 @@ button.who-row:active { background: var(--surface-2); }
 .inc-table { padding: 0; overflow: auto; max-height: calc(100vh - 280px); }
 .inc-table .items-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
 .inc-table .items-table thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-2, var(--x-f3f5f9)); text-align: left; font-weight: 600; font-size: 12px; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); padding: 10px; border-bottom: 1px solid var(--line); white-space: nowrap; cursor: pointer; user-select: none; }
-.inc-table .items-table thead th.on { color: var(--brand); }
+.inc-table .items-table thead th.on { color: var(--brand-2); }
 .inc-table .items-table thead th[data-dir="1"]::after { content: ' ↑'; } .inc-table .items-table thead th[data-dir="-1"]::after { content: ' ↓'; }
 .inc-table .items-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .inc-table tbody tr[data-href] { cursor: pointer; }
@@ -967,7 +967,7 @@ button.who-row:active { background: var(--surface-2); }
 .inc-table { padding: 0; overflow: auto; max-height: calc(100vh - 280px); }
 .inc-table .items-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
 .inc-table .items-table thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-2, var(--x-f3f5f9)); text-align: left; font-weight: 600; font-size: 12px; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); padding: 10px; border-bottom: 1px solid var(--line); white-space: nowrap; cursor: pointer; user-select: none; }
-.inc-table .items-table thead th.on { color: var(--brand); }
+.inc-table .items-table thead th.on { color: var(--brand-2); }
 .inc-table .items-table thead th[data-dir="1"]::after { content: ' ↑'; } .inc-table .items-table thead th[data-dir="-1"]::after { content: ' ↓'; }
 .inc-table .items-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .inc-table tbody tr[data-href] { cursor: pointer; }
@@ -3603,3 +3603,18 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; c
 .chips-wrap.chk .pchip.on { background: var(--blue-soft, #EEF4FC); color: var(--ink, inherit); border-color: var(--brand); }
 .chips-wrap.chk .pchip.on::before { border-color: var(--brand); background: var(--brand) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/14px no-repeat; }
 .chips-wrap.chk { padding-left: 0; padding-right: 0; }
+
+/* v5.36.6 : barres de défilement discrètes (PC) — fines, sans flèches, couleur du thème, visibles au survol */
+@media (hover: hover) and (pointer: fine) {
+  html { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent; }
+  * { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  *:hover { scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: transparent; border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+  :hover::-webkit-scrollbar-thumb, html::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--ink) 22%, transparent); }
+  ::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--ink) 38%, transparent) !important; }
+  ::-webkit-scrollbar-corner { background: transparent; }
+}
+.logo-box > span.muted { color: #5B6472; } /* v5.36.6 : lisible sur le fond blanc du logo, aussi en sombre */
