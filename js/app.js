@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.40.0';
+export const APP_VERSION = '5.41.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1068,6 +1068,13 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.41.0', 'Décembre 2026', ['Permis : une réponse à risque (un « Non », une case manquante) doit être justifiée ; chaque signataire la voit en rouge et décide',
+    'Permis figé dès l’envoi : plus personne ne peut changer les réponses après coup (contrôlé par le serveur)',
+    'Espace confiné : mesure O2, LIE, H2S, CO avant chaque entrée, heure automatique, « Entrée interdite » hors seuil (seuils réglables par projet)',
+    'Permis feu : surveillance incendie réelle d’1 heure après les travaux, puis contrôle final avant la clôture',
+    'Accès toiture : météo remplie à la signature HSE, approbation impossible si elle est défavorable ; levage : vent prévu comparé au lifting plan',
+    'Échelle choisie dans le registre (contrôle dépassé refusé) ; OPE clôturé seulement couvercles remis',
+    'Téléphone : écran de déverrouillage plus clair, Face ID proposé après la connexion avec un code de secours']],
   ['5.40.0', 'Décembre 2026', ['Sous-traitant : il voit en lecture les permis et RAMS établis pour son entreprise ; un gros sous-traitant peut aussi recevoir le droit de les demander.', 'Équipement : rappel le matin quand un retour annoncé n’est pas réceptionné depuis plus de 24 h (détenteur et magasinier).', 'Lecture de FDS par l’IA : respecte l’interrupteur « Assistant IA » du projet.']],
   ['5.39.0', 'Décembre 2026', ['Produits dangereux : inventaire du chantier comme dans Oasis (statut, lieu de stockage, type de contenant, quantité maximale, surveillance de santé).', 'Nouvelle demande de stockage COSHH (check-list de 30 points, HSE M. puis HSE client) : chaque zone approuvée devient un lieu de stockage.', 'Mentions H, P et EUH choisies dans la liste officielle CLP ; avertissements FDS de plus de 5 ans, produit hors UE, CMR et isocyanates ; seul le HSE valide ou refuse un produit.', 'Langue : bouton en haut à droite.']],
   ['5.38.0', 'Décembre 2026', ['Équipement : chaque rôle voit ce qui le concerne. Le chef d’équipe peut demander du matériel, la direction et le client consultent le registre avec la conformité (3 feux verts, contrôles), tout le monde peut signaler un problème sur une fiche.', 'Le sous-traitant enregistre ses machines ; elles attendent les 3 feux verts du HSE.', 'Retour au magasin : bandeau clair pour le magasinier avec le problème signalé et le bouton « Réceptionner » ; le matériel signalé passe « À contrôler ».']],
@@ -3808,11 +3815,13 @@ const kinneyLevel = r => r > 400 ? { l: 'Arrêt de l’activité', c: '#7A1010' 
 function fieldHTML(f, v, dis = false) {
   if (dis) { // lecture seule : résumé lisible
     const val = f.t === 'phr' ? clpCodes(v).join(', ') : f.t === 'yn' ? (v === true ? 'Yes' : v === false ? 'No' : v === 'na' ? 'N/A' : '') : f.t === 'multi' ? (Array.isArray(v) ? v : v === true ? ['Yes'] : v === false ? ['No'] : v ? [v] : []).join(' · ') : f.t === 'date' ? (v ? dateFR(v) : '') : (v ?? '');
-    return `<div class="kv ${f.t === 'area' || f.t === 'multi' ? 'kv-long' : ''}"><span>${esc(f.l)}</span><b class="${f.t === 'yn' && v === false && !f.noOk ? 'kv-no' : ''}">${esc(String(val)) || '<span class="muted">—</span>'}</b></div>`;
+    return `<div class="kv ${f.t === 'area' || f.t === 'multi' ? 'kv-long' : ''}"><span>${esc(f.l)}</span><b class="${badAns(f, v) ? 'kv-no' : ''}">${esc(String(val)) || '<span class="muted">—</span>'}</b></div>`;
   }
   const lab = `<label class="f">${esc(f.l)}${f.req ? ' <span class="req">*</span>' : ''}</label>`;
   const d = dis ? 'disabled' : '';
   if (f.t === 'yn') return lab + `<div class="seg yn" data-xyn="${f.k}"><button type="button" data-v="1" class="${v === true ? 'on' : ''}" ${d}>Yes</button><button type="button" data-v="0" class="${v === false ? 'on' : ''}" ${d}>No</button>${f.na ? `<button type="button" data-v="na" class="${v === 'na' ? 'on' : ''}" ${d}>N/A</button>` : ''}</div>`;
+  if (f.t === 'eqsel') { const os = EQ_OPTS[f.eq] || []; return lab + `<select class="in" data-x="${f.k}" ${d}><option value="">— Choisir dans le registre —</option>${os.map(o => `<option value="${esc(o.label)}" ${o.label === v ? 'selected' : ''}>${esc(o.label)}${o.ok ? (o.next ? ' (contrôle avant le ' + dateFR(o.next) + ')' : '') : ' — contrôle dépassé ou hors service'}</option>`).join('')}${v && v !== 'Not in the register' && !os.some(o => o.label === v) ? `<option selected>${esc(v)}</option>` : ''}<option value="Not in the register" ${v === 'Not in the register' ? 'selected' : ''}>Pas dans le registre (n° à taper)</option></select>`; }
+  if (f.projList && f.t === 'sel' && PROJECT?.lists?.[f.projList]?.length) f = { ...f, o: PROJECT.lists[f.projList] };
   if (f.t === 'phr') return lab + `<div class="phr" data-xph="${f.k}" data-ph="${f.ph}"><div class="phr-sel">${phrSelHTML(v, f.ph, dis)}</div>${dis ? '' : `<input class="in phr-q" data-xpq="1" placeholder="Code ou mot anglais (ex. H225, flammable)…" autocomplete="off" enterkeyhint="search"><div class="phr-res"></div>`}</div>`;
   if (f.t === 'multi') return lab + `<div class="chips-wrap${f.o.some(o => o.length > 28) ? ' chk' : ''}">${f.o.map(o => `<button type="button" class="pchip ${(Array.isArray(v) ? v : []).includes(o) ? 'on' : ''}" data-xm="${f.k}" data-v="${esc(o)}" ${d}>${esc(o)}</button>`).join('')}</div>`;
   if (f.t === 'sel') return lab + `<select class="in" data-x="${f.k}" ${d}><option value="">— Choisir —</option>${(v && !f.o.includes(v) ? [...f.o, v] : f.o).map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
@@ -3825,6 +3834,22 @@ const clpText = (ph, c) => CLP[ph]?.find(([k]) => k === c)?.[1] || '';
 const phrSelHTML = (v, ph, dis) => clpCodes(v).map(c => `<span class="phr-chip"><b>${esc(c)}</b>${clpText(ph, c) ? `<small>${esc(clpText(ph, c))}</small>` : ''}${dis ? '' : `<button type="button" data-xpr="${esc(c)}" aria-label="Retirer ${esc(c)}">${ic('x', 14)}</button>`}</span>`).join('') || (dis ? '<span class="muted small">—</span>' : '');
 const phrHits = (ph, q, have) => { const n = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), Q = n(q).replace(/\s+/g, ''), W = n(q).trim();
   return !W ? [] : (CLP[ph] || []).filter(([c, tx]) => !have.includes(c) && (n(c).replace(/\s+/g, '').startsWith(Q) || (W.length > 2 && n(tx).includes(W)))).slice(0, 8); };
+// v5.41 : réponse à risque (Non, ou Oui à « peut-on l'éviter ? ») → rouge + justification ; le signataire décide
+const badAns = (f, v) => (f.t === 'yn' && ((v === false && !f.noOk) || (v === true && !!f.badYes))) || (f.t === 'multi' && !!f.all && Array.isArray(v) && v.length > 0 && v.length < f.o.length);
+const whyKey = f => f.k + '__why';
+const riskMissing = (F, x = {}) => F.filter(f => qShown(f, x) && badAns(f, x[f.k]) && !String(x[whyKey(f)] || '').trim());
+const riskList = (F, x = {}) => F.filter(f => qShown(f, x) && badAns(f, x[f.k]));
+// v5.41 : matériel choisi dans le registre Équipement (échelle, détecteur de gaz) — contrôle à jour vérifié
+let EQ_OPTS = { ladder: [], detector: [] };
+async function loadEqOpts() {
+  const all = (await pAll('equipment')).filter(e => !e.deleted && !e.bulk).map(eqNorm), lab = e => `${eqName(e)}${e.serial ? ' · ' + e.serial : ''}`;
+  const pack = list => list.map(e => ({ label: lab(e), ok: eqUsable(e), next: eqNext(e) }));
+  EQ_OPTS = { ladder: pack(all.filter(e => eqProfile(e) === 'ladder')), detector: pack(all.filter(e => eqProfile(e) === 'measure')) };
+}
+const eqPick = (kind, label) => EQ_OPTS[kind]?.find(o => o.label === label) || null;
+const GAS_DEF = { o2min: 19.5, o2max: 23.5, lie: 10, h2s: 5, co: 20 }; // valeurs usuelles, modifiables par projet (Configuration → Documents et circuits)
+const gasLim = () => ({ ...GAS_DEF, ...(PROJECT?.gasLim || {}) });
+const gasOk = (g, L = gasLim()) => g.o2 >= L.o2min && g.o2 <= L.o2max && g.lie < L.lie && g.h2s < L.h2s && g.co < L.co;
 const isEmpty = v => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
 /** v5.36 : question conditionnelle — affichée (et obligatoire) seulement si la réponse à une autre question correspond */
 const qShown = (f, x = {}) => { if (!f.if) return true; const [k, want] = f.if, v = x[k]; return (Array.isArray(want) ? want : [want]).some(w => Array.isArray(v) ? v.includes(w) : v === w); };
@@ -3928,7 +3953,7 @@ function permitStepper(p, steps = flowOf('permit')) {
 async function vPermit(id) {
   const p = fixStep(await db.get('permits', id)); if (p && !p.ref) p.ref = 'PTW-' + String(p.id).replace(/[^a-z0-9]/gi, '').slice(-6).toUpperCase();
   if (!p || p.deleted) return vNotFound();
-  await loadDir();
+  await loadDir(); await loadEqOpts();
   const T0 = permitT(p) || { l: p.type, f: [], c: '#607D8B' }, T = { ...T0, l: T0.fr || T0.l };
   const { subs, subList, plans, planList } = await maps();
   const rams = (await pAll('rams')).filter(r => ramsState(r) === 'approved');
@@ -3964,8 +3989,9 @@ async function vPermit(id) {
     <div class="act-head-title">${esc(p.description || T.fr)}</div>
     <div class="muted small">${esc([dateFR(p.startDate) + (p.startTime ? ' ' + p.startTime : ''), p.endDate && p.endDate !== p.startDate ? '→ ' + dateFR(p.endDate) : (p.endTime ? '→ ' + p.endTime : ''), p.zone ? 'Zone ' + p.zone : '', subs[p.subId]?.name || p.company].filter(Boolean).join(' · '))}</div>
     ${permitStepper(p, flowOf(pfk(p)))}
+    ${p.status !== 'draft' ? permitRiskHTML(T, p) : ''}${permitLiveHTML(p, owner, admin)}
     ${p.status === 'refused' ? `<div class="flow-refused">${ic('x', 18)}<span><b>Refusé par ${esc(personFull(p.refusal?.by))} · étape ${(p.refusal?.step ?? 0) + 1} (${esc(flowL(pfk(p), p.refusal?.step ?? 0))})</b><small>${esc(p.refusal?.note || '')}</small></span></div>` : ''}
-    ${p.status === 'approved' ? `<div class="flow-ok">${ic('check', 18)}<span><b>${p.noSign ? 'Permis valable' : 'Permis approuvé'}</b><small>${p.noSign ? 'Aucune signature n’est demandée pour ce type sur ce projet. ' : ''}Les travaux peuvent commencer. Clôturez le permis à la fin des travaux.</small></span></div>` : ''}
+    ${p.status === 'approved' ? `<div class="flow-ok">${ic('check', 18)}<span><b>${p.noSign ? 'Permis valable' : 'Permis approuvé'}</b><small>${p.noSign ? 'Aucune signature n’est demandée pour ce type sur ce projet. ' : ''}${p.type === 'hot' && p.fire?.endAt ? 'Travaux terminés : surveillance incendie en cours avant la clôture.' : p.type === 'confined' ? 'Mesurez les gaz avant chaque entrée. Clôturez le permis à la fin des travaux.' : 'Les travaux peuvent commencer. Clôturez le permis à la fin des travaux.'}</small></span></div>` : ''}
     <div class="flow-btns">${permitButtons(p, owner, admin, myTurn)}</div>
     ${p.status !== 'draft' ? `<button type="button" class="btn block p-pdf" id="p-pdf">${ic('share', 18)} Envoyer en PDF</button>` : ''}</div>`;
   view.innerHTML = `${head}
@@ -3985,7 +4011,7 @@ async function vPermit(id) {
     </div>
     ${liftBox}
     <div class="section-head"><span>Questions · ${esc(T.l)}</span></div>
-    <div class="card" id="p-type">${T.f.map(f => `<div data-fk="${esc(f.k)}" ${qShown(f, p.x) ? '' : 'hidden'}>${fieldHTML(f, p.x[f.k], !edit)}</div>`).join('') || '<p class="muted">Pas de question propre à ce type.</p>'}
+    <div class="card" id="p-type">${T.f.map(f => `<div data-fk="${esc(f.k)}" ${qShown(f, p.x) ? '' : 'hidden'}>${fieldHTML(f, p.x[f.k], !edit)}${whyHTML(f, p.x, edit)}</div>`).join('') || '<p class="muted">Pas de question propre à ce type.</p>'}
       ${(() => { const old = edit ? [] : Object.entries(p.x || {}).filter(([k, v]) => !isEmpty(v) && typeof v !== 'object' && !T.f.some(f => f.k === k)); return old.length ? `<p class="muted small" style="margin:10px 0 4px">Réponses d’une version précédente du formulaire</p>${old.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${esc(v === true ? 'Yes' : v === false ? 'No' : String(v))}</b></div>`).join('')}` : ''; })()}</div>
     <div class="section-head"><span>Location of Works</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
     <div class="card">
@@ -4001,7 +4027,7 @@ async function vPermit(id) {
     ${p.status === 'draft' && (owner || admin) ? `<div class="done-bar ph-only"><button class="btn primary block" id="p-send">${ic('check', 20)} ${sendLabel(p)}</button></div>` : ''}`;
   if (edit) reqProgress(view);
   bindFields($('#p-common'), p, flush => flush ? save.flush() : save());
-  bindFields($('#p-type'), p.x, flush => { $('#p-type').querySelectorAll('[data-fk]').forEach(el => { const f = T.f.find(q => q.k === el.dataset.fk); if (f) el.hidden = !qShown(f, p.x); }); flush ? save.flush() : save(); });
+  bindFields($('#p-type'), p.x, flush => { $('#p-type').querySelectorAll('[data-fk]').forEach(el => { const f = T.f.find(q => q.k === el.dataset.fk); if (f) { el.hidden = !qShown(f, p.x); const w = el.querySelector('[data-why]'); if (w) w.hidden = !badAns(f, p.x[f.k]); } }); flush ? save.flush() : save(); });
   $('#p-liftsel')?.addEventListener('change', e => {
     const l = liftsOK.find(x => x.id === e.target.value); p.liftId = l?.id || null;
     if (l) Object.assign(p.x, { planNo: [l.ref, l.rev].filter(Boolean).join(' '), planApproved: true, whatLifted: p.x.whatLifted || l.title || '', supName: p.x.supName || l.supName || '' });
@@ -4021,6 +4047,7 @@ async function vPermit(id) {
   });
   await bindPlace('p', p, plans[planId], { edit, color: T.c, label: 'P', onChange: fl => fl ? save.flush() : save() });
   $('#p-del')?.addEventListener('click', async () => { if (await confirmBox('Supprimer ce brouillon ?', '', 'Supprimer')) { await db.remove('permits', p.id); location.replace('#/permits'); } });
+  view.querySelector('[data-pl="gas"]')?.addEventListener('click', () => gasSheet(p));
   view.querySelector('.flow-btns').addEventListener('click', e => { const b = e.target.closest('[data-pgo]'); if (b) { save.flush(); permitGo(p, b.dataset.pgo); } });
   $('#p-send')?.addEventListener('click', () => { save.flush(); permitGo(p, 'submit'); }); // v5.2 : même action, bouton sous le pouce
   $('#p-pdf')?.addEventListener('click', async () => { await save.flush(); permitPDF(p, { T, fields: [...holder, ...common], rams: r ? [r.ref, r.name].filter(Boolean).join(' · ') : '', company: subs[p.subId]?.name || p.company || mainCo() }); });
@@ -4056,7 +4083,10 @@ async function permitPDF(p, { T, fields, rams, company }) {
     ...fields.filter(f => f.k !== 'description').map(f => [f.l, val(f, p[f.k])])]), startY: y }); after();
   if (p.description && tl.length > 3) { section('Description des travaux'); doc.autoTable({ ...Tb, startY: y, body: [[p.description]] }); after(); }
   const qs = (T.f || []).filter(f => qShown(f, p.x || {}) && !isEmpty(p.x?.[f.k]));
-  if (qs.length) { section('Questions du permis'); doc.autoTable({ ...kv(qs.map(f => [f.l, val(f, p.x[f.k])])), startY: y }); after(); }
+  if (qs.length) { section('Questions du permis'); doc.autoTable({ ...kv(qs.flatMap(f => [[f.l, val(f, p.x[f.k])], ...(badAns(f, p.x[f.k]) ? [['↳ Justification (réponse à risque)', p.x[whyKey(f)] || '—']] : [])])), startY: y }); after(); }
+  if (p.weather) { section('Météo (validée à la signature)'); doc.autoTable({ ...kv([['Prévision', p.weather.fc], ['Vent', p.weather.wind], ['Toiture', p.weather.roof], ['Décision', p.weather.dec], ['Par', personFull(p.weather.by, '—') + ' · ' + dtFR(p.weather.at)]]), startY: y }); after(); }
+  if ((p.gas || []).length) { section('Mesures de gaz avant entrée'); doc.autoTable({ ...Tb, startY: y, head: [['Heure', 'O2 %', 'LIE %', 'H2S ppm', 'CO ppm', 'Détecteur', 'Résultat']], body: p.gas.map(g => [dtFR(g.at), g.o2, g.lie, g.h2s, g.co, g.det || '—', g.ok ? 'Entrée autorisée' : 'ENTRÉE INTERDITE']) }); after(); }
+  if (p.fire) { section('Surveillance incendie après travaux'); doc.autoTable({ ...kv([['Fin des travaux', dtFR(p.fire.endAt)], ['Contrôle final', p.fire.checkAt ? dtFR(p.fire.checkAt) + ' · ' + personFull(p.fire.checkBy, '—') : '—'], ['Détection incendie remise en service', p.fire.detBack ? 'Oui' : '—']]), startY: y }); after(); }
   section('Approbations');
   const steps = flowOf(pfk(p)), rows = steps.map((S, k) => { const a = (p.approvals || []).find(x => x.step === k);
     return [`${k + 1}. ${S.l}`, a ? personFull(a.by, '—') : p.status === 'pending' && k === p.step ? `En attente de ${personFull(p.approver, '—')}` : '—', a ? dtFR(a.at) : ''];
@@ -4073,11 +4103,105 @@ async function permitPDF(p, { T, fields, rams, company }) {
 }
 /** v5.34 : sans signature demandée, le permis est valable dès qu'on l'enregistre */
 const sendLabel = p => teamOn() && flowOf(pfk(p)).length ? 'Envoyer pour approbation' : 'Enregistrer le permis';
+// v5.41 : suivi sur le terrain une fois le permis approuvé (preuves horodatées automatiquement, jamais tapées)
+function permitLiveHTML(p, owner, admin) {
+  if (p.status !== 'approved' && !(p.status === 'closed' && (p.gas || p.fire))) return '';
+  let h = '';
+  if (p.type === 'confined') {
+    const G = p.gas || [], last = G[G.length - 1];
+    h += `<div class="p-live"><b>${ic('alert', 16)} Mesures de gaz avant d’entrer</b>${last ? `<div class="gas-last ${last.ok ? 'ok' : 'ko'}">${last.ok ? 'Entrée autorisée' : 'ENTRÉE INTERDITE'} · ${dtFR(last.at)}</div>` : '<small class="muted">Aucune mesure : mesurez juste avant chaque entrée.</small>'}
+      ${G.length ? `<table class="gas-t"><tr><th>Heure</th><th>O2</th><th>LIE</th><th>H2S</th><th>CO</th></tr>${[...G].reverse().slice(0, 6).map(g => `<tr class="${g.ok ? '' : 'ko'}"><td>${esc(dtFR(g.at).slice(-5))}</td><td>${g.o2} %</td><td>${g.lie} %</td><td>${g.h2s}</td><td>${g.co}</td></tr>`).join('')}</table>` : ''}
+      ${p.status === 'approved' && (owner || admin) ? `<button type="button" class="btn primary block" data-pl="gas">${ic('plus', 18)} Mesurer avant d’entrer</button>` : ''}</div>`;
+  }
+  if (p.type === 'hot' && p.fire?.endAt) {
+    const until = new Date(new Date(p.fire.endAt).getTime() + 36e5);
+    h += `<div class="p-live"><b>${ic('extinguisher', 16)} Surveillance incendie après les travaux</b><small>Travaux terminés à ${esc(dtFR(p.fire.endAt).slice(-5))}${p.fire.checkAt ? ` · contrôle final à ${esc(dtFR(p.fire.checkAt).slice(-5))} par ${esc(personFull(p.fire.checkBy, '—'))}` : ` · contrôle final possible à partir de ${String(until.getHours()).padStart(2, '0')}:${String(until.getMinutes()).padStart(2, '0')}`}</small></div>`;
+  }
+  return h;
+}
+function gasSheet(p) {
+  const L = gasLim(), D = EQ_OPTS.detector || [];
+  openSheet(`<h3>Mesure avant d’entrer</h3><p class="muted small" style="margin-top:0">Mesurez à l’entrée, juste avant d’entrer. L’heure est enregistrée automatiquement. Seuils : O2 ${L.o2min}–${L.o2max} %, LIE &lt; ${L.lie} %, H2S &lt; ${L.h2s} ppm, CO &lt; ${L.co} ppm.</p>
+    <label class="f" style="margin-top:0">Détecteur utilisé</label><select class="in" id="g-det"><option value="">— Choisir dans le registre —</option>${D.map(o => `<option value="${esc(o.label)}">${esc(o.label)}${o.ok ? '' : ' — étalonnage dépassé'}</option>`).join('')}<option value="__other">Pas dans le registre (n° à taper)</option></select>
+    <input class="in" id="g-detno" placeholder="N° du détecteur" autocomplete="off" hidden style="margin-top:8px">
+    <div class="gas-grid g4" style="margin-top:10px">${[['o2', 'O2 (%)'], ['lie', 'LIE (%)'], ['h2s', 'H2S (ppm)'], ['co', 'CO (ppm)']].map(([k, l]) => `<label><small>${l}</small><input class="in" data-g="${k}" type="number" inputmode="decimal" step="0.1" min="0"></label>`).join('')}</div>
+    <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="g-ok">Enregistrer la mesure</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+    el.querySelector('#g-det').onchange = e => { el.querySelector('#g-detno').hidden = e.target.value !== '__other'; };
+    el.querySelector('#g-ok').onclick = async () => {
+      const v = {}; for (const i of el.querySelectorAll('[data-g]')) { const n = parseFloat(i.value); if (!Number.isFinite(n)) { toast('Remplissez les 4 mesures'); return; } v[i.dataset.g] = n; }
+      const sel = el.querySelector('#g-det').value, det = sel === '__other' ? el.querySelector('#g-detno').value.trim() : sel;
+      if (!det) { toast('Indiquez le détecteur utilisé'); return; }
+      const e = sel !== '__other' ? eqPick('detector', sel) : null; if (e && !e.ok) { toast('Détecteur : étalonnage dépassé ou hors service — utilisez-en un autre', 5000); return; }
+      const g = { at: new Date().toISOString(), by: cloud.uid(), det: det.slice(0, 80), ...v, ok: gasOk(v, L) };
+      p.gas = [...(p.gas || []), g].slice(-60); await db.put('permits', p); close();
+      toast(g.ok ? 'Mesure conforme : entrée autorisée' : 'ENTRÉE INTERDITE — ne pas entrer, ventiler puis remesurer', g.ok ? 3000 : 7000); render();
+    };
+  });
+}
+const ROOF_W = { fc: ['Clear / Sunny', 'Partly Cloudy', 'Overcast', 'Light Mist / Fog', 'Rain Forecast (Work Prohibited)', 'Snow / Sleet / Frost (Work Prohibited)', 'Thunderstorm / Lightning Risk (Work Prohibited)'],
+  wind: ['Calm', 'Moderate', 'High = light materials restricted', 'Exceed limit = STOP work'], roof: ['Dry and Clean', 'Damp / Morning Dew (requires drying before start)', 'Wet / Standing Water (STOP WORK)', 'Frost / Ice Present (STOP WORK)'],
+  dec: ['Approved – Safe to Proceed', 'Conditional – Continuous Wind Monitoring Required', 'Rejected / Suspended – Adverse Weather'] };
+const wStop = v => /Prohibited|STOP|Rejected/i.test(v || '');
+function roofWeatherSheet(p, then) {
+  openSheet(`<h3>Météo de l’accès toiture</h3><p class="muted small" style="margin-top:0">À remplir à la signature (Code du bien-être IV.5-3 : pas de travail en hauteur si la météo met la sécurité en danger). Un choix « interdit / STOP / rejeté » empêche d’approuver.</p>
+    ${[['fc', 'Météo prévue'], ['wind', 'Vent moyen et rafales prévus'], ['roof', 'État de la toiture'], ['dec', 'Autorisation météo']].map(([k, l]) => `<label class="f">${l}</label><select class="in" data-w="${k}"><option value="">— Choisir —</option>${ROOF_W[k].map(o => `<option>${esc(o)}</option>`).join('')}</select>`).join('')}
+    <p class="login-err" id="w-err"></p>
+    <div style="display:grid;gap:10px;margin-top:8px"><button class="btn primary block" id="w-ok">Valider la météo et approuver</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+    el.querySelector('#w-ok').onclick = () => {
+      const w = {}; for (const s of el.querySelectorAll('[data-w]')) { if (!s.value) { el.querySelector('#w-err').textContent = 'Répondez aux 4 questions.'; return; } w[s.dataset.w] = s.value; }
+      if (Object.values(w).some(wStop)) { el.querySelector('#w-err').textContent = 'Météo défavorable : l’accès toiture ne peut pas être approuvé. Refusez le permis ou attendez une meilleure prévision.'; return; }
+      p.weather = { ...w, by: cloud.uid(), at: new Date().toISOString() }; close(); then();
+    };
+  });
+}
+function hotCloseSheet(p) {
+  if (!p.fire?.endAt) return openSheet(`<h3>Fin des travaux par point chaud</h3><p class="muted">La surveillance incendie commence maintenant et dure <b>1 heure</b> (zone, faces cachées, étages voisins). Le contrôle final et la clôture seront possibles ensuite.</p>
+    <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="h-go">Travaux terminés · démarrer la surveillance</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+    el.querySelector('#h-go').onclick = async () => { p.fire = { endAt: new Date().toISOString(), by: cloud.uid() }; await db.put('permits', p); close(); toast('Surveillance incendie : 1 heure'); render(); };
+  });
+  const left = new Date(p.fire.endAt).getTime() + 36e5 - Date.now();
+  if (left > 0) return toast(`Surveillance en cours : contrôle final possible dans ${Math.ceil(left / 6e4)} min`, 4500);
+  const det = p.x?.detection === true;
+  openSheet(`<h3>Contrôle final et clôture</h3>
+    <label class="check-item"><input type="checkbox" id="h-c1"><span>Zone contrôlée : aucune fumée, odeur de brûlé ni point chaud (y compris derrière les parois et aux étages voisins)</span></label>
+    ${det ? `<label class="check-item"><input type="checkbox" id="h-c2"><span>Détection incendie remise en service (${esc(p.x?.detectionBy || '')})</span></label>` : ''}
+    <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="h-ok">Clôturer le permis</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+    el.querySelector('#h-ok').onclick = async () => {
+      if (!el.querySelector('#h-c1').checked || (det && !el.querySelector('#h-c2').checked)) { toast('Cochez chaque point avant de clôturer'); return; }
+      const now = new Date().toISOString(); p.fire = { ...p.fire, checkAt: now, checkBy: cloud.uid(), detBack: det || undefined }; p.status = 'closed'; p.closedAt = now;
+      await db.put('permits', p); close(); toast('Permis feu clôturé'); render();
+    };
+  });
+}
+function opeCloseSheet(p) {
+  openSheet(`<h3>Clôturer l’OPE</h3>
+    <label class="check-item"><input type="checkbox" id="o-c1"><span>Couvercles et grilles remis en place et verrouillés</span></label>
+    <label class="check-item"><input type="checkbox" id="o-c2"><span>Zone sécurisée, balisage retiré seulement après fermeture</span></label>
+    <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="o-ok">Clôturer le permis</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+    el.querySelector('#o-ok').onclick = async () => {
+      if (!el.querySelector('#o-c1').checked || !el.querySelector('#o-c2').checked) { toast('Cochez les deux points avant de clôturer'); return; }
+      const now = new Date().toISOString(); p.closeChk = { covers: true, area: true, by: cloud.uid(), at: now }; p.status = 'closed'; p.closedAt = now;
+      await db.put('permits', p); close(); toast('OPE clôturé'); render();
+    };
+  });
+}
+// v5.41 : justification d'une réponse à risque
+function whyHTML(f, x, edit) {
+  if (!['yn', 'multi'].includes(f.t) || (f.t === 'multi' && !f.all) || (f.t === 'yn' && f.noOk && !f.badYes)) return '';
+  const on = badAns(f, x[f.k]);
+  return `<div class="why" data-why="${esc(f.k)}" ${on ? '' : 'hidden'}>${edit ? `<label class="f">${f.t === 'multi' ? 'Toutes les conditions ne sont pas remplies : pourquoi ? Mesures prises' : 'Réponse à risque : pourquoi ? Mesures prises'} <span class="req">*</span></label><textarea class="in" data-x="${esc(whyKey(f))}" rows="2" placeholder="Chaque signataire verra cette réponse en rouge et décidera.">${esc(x[whyKey(f)] || '')}</textarea>`
+    : `<p class="why-ro"><b>Justification :</b> ${esc(x[whyKey(f)] || '—')}</p>`}</div>`;
+}
+function permitRiskHTML(T, p) {
+  const L = riskList(T.f, p.x || {}), W = p.type === 'lifting' && p.x?.windFc != null && p.liftWind != null && p.x.windFc > p.liftWind;
+  if (!L.length && !W) return '';
+  return `<div class="flow-risk">${ic('alert', 18)}<span><b>${L.length} réponse${L.length > 1 ? 's' : ''} à risque · à évaluer avant de signer</b>${L.map(f => `<small>• ${esc(f.l)} — ${esc(p.x[whyKey(f)] || 'sans justification')}</small>`).join('')}</span></div>`;
+}
 function permitButtons(p, owner, admin, myTurn) {
   if (p.status === 'draft') return owner || admin ? `<button class="btn primary block" data-pgo="submit">${ic('check', 18)} ${sendLabel(p)}</button>${admin && teamOn() ? `<button class="btn block" data-pgo="express" style="margin-top:8px">${ic('clock', 18)} Dernière minute : approuver directement</button>` : ''}` : '';
   if (p.status === 'pending') return `${myTurn ? `<div class="flow-2"><button class="btn danger" data-pgo="refuse">${ic('x', 18)} Refuser</button><button class="btn primary" data-pgo="approve">${ic('check', 18)} Approuver</button></div>` : `<p class="flow-wait">${ic('clock', 18)}<span>En attente de <b>${esc(personFull(p.approver, '—'))}</b> · étape&nbsp;${p.step + 1}&nbsp;/&nbsp;${flowOf(pfk(p)).length}</span></p>`}
     ${owner && !myTurn ? `<button class="btn block" data-pgo="cancel" style="margin-top:8px">Annuler la demande</button>` : ''}`;
-  if (p.status === 'approved') return owner || admin ? `<button class="btn block" data-pgo="close">Clôturer le permis (fin des travaux)</button>` : '';
+  if (p.status === 'approved') return owner || admin ? `<button class="btn block" data-pgo="close">${p.type === 'hot' ? (p.fire?.endAt ? 'Contrôle final et clôture' : 'Fin des travaux · surveillance incendie (1 h)') : 'Clôturer le permis (fin des travaux)'}</button>` : '';
   if (p.status === 'refused') return owner ? `<button class="btn primary block" data-pgo="redo">${ic('edit', 18)} Refaire une demande</button>` : '';
   return '';
 }
@@ -4095,17 +4219,24 @@ async function permitGo(p, op) {
     const miss = [...[{ k: 'holderName', l: 'titulaire' }, { k: 'holderEmail', l: 'email du titulaire' }, { k: 'description', l: 'description' }, { k: 'startDate', l: 'date de début' }].filter(f => isEmpty(p[f.k])).map(f => f.l),
       !T.custom && !T.noRams && !p.ramsId && 'RAMS approuvée', p.type === 'lifting' && !p.liftId && 'plan de levage validé', !p.zone && 'zone', (T.maxDays || T.maxWorkDays) && !p.endDate && 'date de fin', ...qMissing(T.f, p.x).map(f => f.l)].filter(Boolean);
     if (miss.length) { flagRequired(); toast('À compléter : ' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '…' : ''), 4500); return; }
-    if (p.type === 'coshh' && T.f.some(f => f.t === 'yn' && qShown(f, p.x) && p.x?.[f.k] === false) && !String(p.x?.noWhy || '').trim()) { flagRequired(); toast('Un « Non » doit être justifié avant l’envoi (mesures prises)', 4500); return; } // v5.39
+    const rk = riskMissing(T.f, p.x || {}); if (rk.length) { flagRequired(); toast(`Réponse à risque à justifier : ${rk[0].l}${rk.length > 1 ? ` (+${rk.length - 1})` : ''}`, 5000); return; } // v5.41
+    if (p.type === 'ladder') { await loadEqOpts(); const e = eqPick('ladder', p.x?.ladderEq); if (e && !e.ok) { flagRequired(); toast('Échelle : contrôle dépassé ou hors service — choisissez-en une autre (Code IV.2-14)', 5000); return; } }
     if (T.maxDays && p.endDate && (new Date(p.endDate) - new Date(p.startDate)) / 864e5 > T.maxDays) { toast(`${T.l} : ${T.maxDays} jour${T.maxDays > 1 ? 's' : ''} maximum — pour continuer, copiez le permis`, 4000); return; }
     if (T.maxWorkDays && p.endDate && workDays(p.startDate, p.endDate) > T.maxWorkDays) { toast(`${T.l} : ${T.maxWorkDays} jours ouvrables maximum`, 3500); return; }
     if (p.type === 'hot' && p.x?.extDue && p.x.extDue < (p.endDate || p.startDate)) { flagRequired(); toast('Extincteur : inspection dépassée à la date des travaux — changez d’extincteur', 4500); return; } // v5.36.2
-    if (p.type === 'lifting') { const l = await db.get('lifts', p.liftId); const is = l ? liftIssues(l, p.startDate || todayISO()) : ['plan de levage introuvable']; if (is.length) { toast('Levage non autorisé : ' + is[0], 4500); return; } }
+    if (p.type === 'lifting') { const l = await db.get('lifts', p.liftId); const is = l ? liftIssues(l, p.startDate || todayISO()) : ['plan de levage introuvable']; if (is.length) { toast('Levage non autorisé : ' + is[0], 4500); return; }
+      p.liftWind = l.windMax ?? null; // v5.41 : vent prévu comparé à la limite du lifting plan (Code IV.4-17)
+      if (l.windMax != null && +p.x?.windFc > +l.windMax) { flagRequired(); toast(`Vent prévu ${p.x.windFc} km/h > limite du lifting plan ${l.windMax} km/h : levage interdit, reportez-le`, 6000); return; } }
     if (!teamOn()) { p.status = 'approved'; p.submittedAt = new Date().toISOString(); await db.put('permits', p); render(); return; }
     const steps = flowOf(pfk(p));
     if (!steps.length) { const now = new Date().toISOString(); Object.assign(p, { status: 'approved', approver: null, step: 0, submittedAt: now, approvedAt: now, noSign: true }); await db.put('permits', p); toast('Enregistré : aucune signature n’est demandée pour ce document'); render(); return; } // v5.31 : circuit sans étape
     return stepPicker(0, p.owner || cloud.uid(), async id => { if (!id) return; p.status = 'pending'; p.step = 0; p.approver = id; p.submittedAt = new Date().toISOString(); p.refusal = null; await db.put('permits', p); toast(`Envoyé à ${personFull(id)} pour approbation`); render(); }, steps, T.custom ? 'ce document' : 'ce permis');
   }
   if (op === 'approve') {
+    if (p.type === 'roof' && !p.weather) { // v5.41 : météo remplie à la signature HSE (ou à la dernière si le circuit n'a pas de HSE)
+      const S = flowOf(pfk(p)), isH = s => [s?.job, ...(s?.jobs || [])].some(j => ['hsem', 'hse', 'prev', 'client_hse'].includes(j)), w = S.findIndex(isH);
+      if (p.step === (w >= 0 ? w : S.length - 1)) return roofWeatherSheet(p, () => permitGo(p, 'approve'));
+    }
     const note = '';
     const done = async next => {
       p.approvals = [...(p.approvals || []).filter(a => a.step !== p.step), { step: p.step, by: cloud.uid(), at: new Date().toISOString(), note }];
@@ -4128,6 +4259,8 @@ async function permitGo(p, op) {
     return;
   }
   if (op === 'cancel' && await confirmBox('Annuler la demande ?', '', 'Annuler la demande')) { p.status = 'cancelled'; p.approver = null; await db.put('permits', p); render(); return; }
+  if (op === 'close' && p.type === 'hot') return hotCloseSheet(p);
+  if (op === 'close' && p.type === 'ope') return opeCloseSheet(p);
   if (op === 'close' && await confirmBox('Clôturer le permis ?', 'À faire à la fin des travaux.', 'Clôturer', 'primary')) { p.status = 'closed'; p.closedAt = new Date().toISOString(); await db.put('permits', p); toast('Permis clôturé'); render(); return; }
   if (op === 'redo') {
     const { id, ref, status, step, approver, approvals, refusal, submittedAt, approvedAt, closedAt, createdAt, updatedAt, participants, ...rest } = p;
@@ -8473,7 +8606,7 @@ function cfgFilter(ST, p) {
   const set = kids.filter(el => el.dataset.sec === 'sec-set');
   const box = document.createElement('div'); box.className = 'card cfg-moved';
   const take = sel => { const n = view.querySelector(sel); return n ? (n.closest('.btns > div') || n.closest('label') || n) : null; };
-  const moves = { projet: ['[data-k="startDate"]', '[data-k="endDate"]'], org: ['[data-k="client"]', '[data-k="mainCompany"]'], modules: ['[data-pflag="aiOff"]'], docs: ['[data-k="ramsDays"]'] }[ST.k] || [];
+  const moves = { projet: ['[data-k="startDate"]', '[data-k="endDate"]'], org: ['[data-k="client"]', '[data-k="mainCompany"]'], modules: ['[data-pflag="aiOff"]'], docs: ['[data-k="ramsDays"]', '#cfg-permrules'] }[ST.k] || [];
   for (const sel of moves) { const n = take(sel); if (n) box.append(n); }
   const hide = el => { el.hidden = true; el.style.display = 'none'; }, show = el => { el.hidden = false; el.style.display = ''; };
   const famHead = kids.find(el => el.classList.contains('section-head') && /Familles/.test(el.textContent));
@@ -8630,6 +8763,13 @@ async function vProject(id, step) {
         <div><label class="f" style="margin-top:0">Entreprise générale</label><input class="in" data-k="mainCompany" value="${esc(p.mainCompany || '')}" placeholder="Nom affiché quand aucune entreprise n’est choisie" autocomplete="off"></div>
         <div><label class="f" style="margin-top:0">Validité d’une RAMS (jours)</label><input class="in" data-k="ramsDays" type="number" inputmode="numeric" min="7" max="365" value="${esc(p.ramsDays || '')}" placeholder="90"></div>
       </div>
+      <div id="cfg-permrules" class="cfg-permrules"><b>Règles des permis</b>
+        <label class="f">Espace confiné : seuils de gaz pour autoriser l’entrée</label>
+        <div class="gas-grid">${[['o2min', 'O2 min (%)'], ['o2max', 'O2 max (%)'], ['lie', 'LIE max (%)'], ['h2s', 'H2S max (ppm)'], ['co', 'CO max (ppm)']].map(([k, l]) => `<label><small>${l}</small><input class="in" data-gas="${k}" type="number" inputmode="decimal" step="0.1" min="0" value="${esc(p.gasLim?.[k] ?? '')}" placeholder="${GAS_DEF[k]}"></label>`).join('')}</div>
+        <p class="muted small" style="margin:6px 2px 0">Vide = valeur usuelle. Une mesure hors seuil affiche « Entrée interdite ».</p>
+        <label class="f">Accès toiture : liste des toitures du projet (une par ligne)</label>
+        <textarea class="in" data-lst="roofs" rows="3" placeholder="FSA&#10;DCH&#10;MYD">${esc((p.lists?.roofs || []).join('\n'))}</textarea>
+      </div>
       <div class="btns" style="margin-bottom:12px">
         <div><label class="f">Début du chantier</label><input class="in" data-k="startDate" type="date" value="${esc(p.startDate || '')}"></div>
         <div><label class="f">Fin prévue</label><input class="in" data-k="endDate" type="date" value="${esc(p.endDate || '')}"></div>
@@ -8665,6 +8805,10 @@ async function vProject(id, step) {
   view.addEventListener('input', e => {
     const k = e.target.dataset.k;
     if (k) { p[k] = k === 'code' ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : k === 'ramsDays' ? (e.target.value ? Math.min(365, Math.max(1, parseInt(e.target.value, 10) || 90)) : null) : e.target.value; if (PROJECT?.id === p.id) PROJECT[k] = p[k]; save(); drawRail(); }
+    const gk = e.target.dataset.gas; // v5.41 : seuils de gaz du projet
+    if (gk) { const v = parseFloat(e.target.value); p.gasLim = { ...(p.gasLim || {}) }; if (Number.isFinite(v) && v >= 0 && v <= 100) p.gasLim[gk] = v; else delete p.gasLim[gk]; if (PROJECT?.id === p.id) PROJECT.gasLim = p.gasLim; save(); }
+    const lk = e.target.dataset.lst; // v5.41 : listes de lieux propres au projet
+    if (lk) { p.lists = { ...(p.lists || {}), [lk]: e.target.value.split('\n').map(s => s.trim()).filter(Boolean).slice(0, 40).map(s => s.slice(0, 60)) }; if (PROJECT?.id === p.id) PROJECT.lists = p.lists; save(); }
     const spk = e.target.dataset.sp;
     if (spk) { const v = e.target.value.trim(); p.sp = { ...(p.sp || {}) }; if (v) p.sp[spk] = v.slice(0, 600); else delete p.sp[spk]; const ck = $(`[data-spck="${spk}"]`); if (ck) ck.innerHTML = spCheckTxt(v); if (PROJECT?.id === p.id) PROJECT.sp = p.sp; save(); }
     const mu = e.target.dataset.mu;
@@ -9002,7 +9146,7 @@ async function vSettings() {
     <div class="menu-list set-list">
       <button type="button" id="pw">${ic('lock')}<span class="grow"><b>Changer mon mot de passe</b></span>${ic('chevron')}</button>
       <button type="button" id="mfa">${ic('shield')}<span class="grow"><b>Double authentification</b><small>${cloud.mfaOn() ? 'Activée · code demandé à chaque nouvelle connexion' : isDesktop() ? 'Obligatoire sur ordinateur' : 'Désactivée · recommandée'}</small></span>${cloud.mfaOn() ? '<span class="set-on">Activée</span>' : ic('chevron')}</button>
-      <button type="button" id="lockset" hidden>${ic('lock')}<span class="grow"><b>Verrouiller avec Face ID</b><small>${lockCfg()?.id ? 'Activé · demandé à l’ouverture et après 5 min' : 'Face ID ou empreinte à chaque ouverture de l’app'}</small></span><span class="set-on">${lockCfg()?.id ? 'Activé' : ''}</span></button>
+      <button type="button" id="lockset" hidden>${ic('lock')}<span class="grow"><b>Verrouiller avec ${bioName()}</b><small>${lockCfg()?.id ? 'Activé · demandé à l’ouverture et après 5 min' : 'À chaque ouverture de l’app, sans retaper le mot de passe'}</small></span><span class="set-on">${lockCfg()?.id ? 'Activé' : ''}</span></button>
       ${isDesktop() ? '' : `<button type="button" id="pinset">${ic('lock')}<span class="grow"><b>Code à 4 chiffres</b><small>${lockCfg()?.pin ? 'Activé · ouvre l’app, aussi si Face ID ne marche pas' : 'Pour rouvrir l’app sans retaper le mot de passe'}</small></span>${lockCfg()?.pin ? '<span class="set-on">Activé</span>' : ic('chevron')}</button>`}
       <button type="button" id="logout" class="is-danger">${ic('logout')}<span class="grow"><b>Se déconnecter</b></span></button>
     </div>` : ''}
@@ -9026,7 +9170,7 @@ async function vSettings() {
   if (!isDesktop()) lockAvailable().then(ok => { const b = $('#lockset'); if (!b || !ok) return; b.hidden = false;
     b.onclick = async () => {
       if (lockCfg()?.id) { if (await confirmBox('Retirer le verrou Face ID ?', lockCfg()?.pin ? 'L’app s’ouvrira avec le code à 4 chiffres.' : 'L’app s’ouvrira sans Face ID sur ce téléphone.', 'Retirer')) { lockSave({ ...lockCfg(), id: null }); toast('Face ID retiré'); render(); } return; }
-      try { await lockEnable(); toast('Verrou Face ID activé'); render(); } catch { toast('Face ID n’a pas pu être activé sur ce téléphone', 5000); }
+      try { await lockEnable(); toast(`${bioName()} activé`); render(); } catch { toast(`${bioName()} n’a pas pu être activé sur ce téléphone`, 5000); }
     }; });
   $('#pinset')?.addEventListener('click', async () => {
     if (lockCfg()?.pin) {
@@ -10711,7 +10855,11 @@ async function afterAuth() {
 function offerPin() {
   if (isDesktop() || lockCfg()?.pin) return; try { if (localStorage.getItem('atlas-pin-asked')) return; localStorage.setItem('atlas-pin-asked', '1'); } catch { return; }
   setTimeout(async () => { if (document.querySelector('.sheet')) return;
-    if (await ask('Rouvrir l’app plus vite ?', 'Choisissez un code à 4 chiffres : vous n’aurez plus à retaper votre mot de passe sur ce téléphone. Face ID peut aussi s’activer dans Réglages.', [{ label: 'Choisir un code', value: true, cls: 'primary' }, { label: 'Plus tard', value: false }])) { if (await pinSetup()) toast('Code à 4 chiffres activé'); }
+    const bio = !lockCfg()?.id && await lockAvailable();
+    const c = await ask('Rouvrir l’app plus vite ?', bio ? `Ouvrez Atlas avec ${bioName()}, sans retaper votre mot de passe. Un code à 4 chiffres sert de secours.` : 'Choisissez un code à 4 chiffres : vous n’aurez plus à retaper votre mot de passe sur ce téléphone.',
+      [...(bio ? [{ label: `Activer ${bioName()}`, value: 'bio', cls: 'primary' }] : []), { label: 'Choisir un code', value: 'pin', cls: bio ? '' : 'primary' }, { label: 'Plus tard', value: false }]);
+    if (c === 'bio') { try { await lockEnable(); toast(`${bioName()} activé`); } catch { toast(`${bioName()} n’a pas pu être activé : choisissez un code`, 4500); } if (await pinSetup(lockCfg()?.id ? 'Code de secours' : '')) toast('Code à 4 chiffres activé'); }
+    else if (c === 'pin' && await pinSetup()) toast('Code à 4 chiffres activé');
   }, 1500);
 }
 const authShell = (title, sub, body) => `<div class="login auth2"><div class="login-logo"><img src="icons/icon-192.png" alt=""></div><h1>${title}</h1><p class="muted">${sub}</p>${body}</div>`;
@@ -10781,6 +10929,8 @@ async function showMfaSetup({ forced = false, done = null } = {}) {
 
 /** Verrou Face ID / empreinte (téléphone) : clé enregistrée sur cet appareil, demandée à l'ouverture et au retour après 5 min */
 const LOCK_KEY = 'atlas-lock';
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const bioName = () => isIOS() ? 'Face ID' : 'Empreinte digitale', bioIc = () => isIOS() ? 'faceid' : 'fingerprint';
 const lockCfg = () => { try { return JSON.parse(localStorage.getItem(LOCK_KEY) || 'null'); } catch { return null; } };
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -10807,8 +10957,8 @@ function pinPad(title, sub) {
     });
   });
 }
-async function pinSetup() {
-  const a = await pinPad('Choisissez un code', '4 chiffres, pour rouvrir l’app sur ce téléphone.'); if (!a) return false;
+async function pinSetup(title = '') {
+  const a = await pinPad(title || 'Choisissez un code', title ? `Si ${bioName()} ne vous reconnaît pas, ce code à 4 chiffres ouvre l’app.` : '4 chiffres, pour rouvrir l’app sur ce téléphone.'); if (!a) return false;
   if (PIN_WEAK.includes(a)) { toast('Code trop facile à deviner : choisissez-en un autre', 4000); return false; }
   const b = await pinPad('Confirmez le code', 'Tapez le même code une deuxième fois.'); if (!b) return false;
   if (a !== b) { toast('Les deux codes sont différents', 3500); return false; }
@@ -10835,10 +10985,11 @@ function showLock() {
     if (document.getElementById('app-lock')) return;
     const cfg = lockCfg() || {};
     const el = document.createElement('div'); el.id = 'app-lock'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Atlas verrouillé');
-    el.innerHTML = `<div class="al-in"><div class="login-logo"><img src="icons/icon-192.png" alt=""></div><h1>${esc(BRAND.name)}</h1><p>Application verrouillée</p>
+    const nm = String(cloud.myName?.() || ''), first = nm.includes('@') ? '' : nm.split(/\s+/)[0];
+    el.innerHTML = `<div class="al-in"><div class="al-logo"><img src="icons/icon-192.png" alt=""></div><h1>${first ? 'Bonjour ' + esc(first) : esc(BRAND.name)}</h1><p>${cfg.pin ? (cfg.id ? `Tapez votre code ou utilisez ${bioName()}` : 'Tapez votre code') : `Déverrouillez avec ${bioName()}`}</p>
       ${cfg.pin ? `<div class="pin-dots al-dots" aria-live="polite" aria-label="Code à 4 chiffres">${'<i></i>'.repeat(4)}</div>
-      <div class="pin-keys al-keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, cfg.id ? 'id' : '', 0, '⌫'].map(k => k === '' ? '<span></span>' : k === 'id' ? `<button type="button" class="al-go" aria-label="Face ID">${ic('lock', 22)}</button>` : `<button type="button" data-k="${k}" aria-label="${k === '⌫' ? 'Effacer' : k}">${k}</button>`).join('')}</div>`
-      : `<button type="button" class="btn big al-go">${ic('lock', 20)} Déverrouiller</button>`}<p class="al-err" role="alert"></p>
+      <div class="pin-keys al-keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, cfg.id ? 'id' : '', 0, '⌫'].map(k => k === '' ? '<span></span>' : k === 'id' ? `<button type="button" class="al-go al-bio" aria-label="${bioName()}">${ic(bioIc(), 30)}</button>` : k === '⌫' ? `<button type="button" class="al-del" data-k="⌫" aria-label="Effacer">Effacer</button>` : `<button type="button" data-k="${k}" aria-label="${k}">${k}</button>`).join('')}</div>`
+      : `<button type="button" class="al-go al-bigbio" aria-label="${bioName()}">${ic(bioIc(), 56)}<span>Toucher pour déverrouiller</span></button>`}<p class="al-err" role="alert"></p>
       <button type="button" class="btn ghost small al-pw">Utiliser mon mot de passe</button></div>`;
     document.body.append(el); document.body.classList.add('is-locked');
     const open = () => { el.remove(); document.body.classList.remove('is-locked'); resolve(); };

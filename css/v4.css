@@ -3652,3 +3652,31 @@ td.it-due.late { color: #C62828; font-weight: 600; }
 #topbar .lang-btn { min-width: 44px; height: 36px; padding: 0 8px; border-radius: 10px; font: 700 13px/1 var(--font, inherit); letter-spacing: .04em; border: 1px solid rgba(255,255,255,.35); color: inherit; background: transparent; }
 .ch-zones .eqr b, .ch-zones .eqr small { display: block; } .ch-zones .eqr small { color: var(--muted); font-size: 13px; }
 .items-table b.kv-no { color: #C62828; }
+/* v5.41 : règles des permis */
+.why { margin: 8px 0 4px; padding: 8px 10px; border-left: 3px solid #C62828; background: color-mix(in srgb, #C62828 7%, var(--surface)); border-radius: 8px; }
+.why .f { margin-top: 0; color: #9A1C1C; }
+.why-ro { margin: 0; font-size: 14px; }
+.flow-risk { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #C62828 9%, var(--surface)); color: #9A1C1C; }
+.flow-risk span { display: grid; gap: 3px; } .flow-risk small { color: var(--text); font-size: 13.5px; }
+.p-live { display: grid; gap: 8px; margin: 10px 0; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.p-live b { display: flex; align-items: center; gap: 6px; }
+.gas-last { font-weight: 700; padding: 6px 10px; border-radius: 8px; } .gas-last.ok { background: #E7F5EC; color: #1E6B3A; } .gas-last.ko { background: #FDECEC; color: #B42318; }
+.gas-t { width: 100%; border-collapse: collapse; font-size: 13.5px; } .gas-t th, .gas-t td { padding: 4px; text-align: left; border-top: 1px solid var(--line); } .gas-t tr.ko td { color: #B42318; font-weight: 600; }
+.gas-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; } .gas-grid small { display: block; color: var(--muted); font-size: 12.5px; }
+.cfg-permrules { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+/* v5.41 : écran de déverrouillage du téléphone, plus proche d'iOS */
+#app-lock { background: linear-gradient(180deg, #0F2D5C 0%, var(--c-navy) 60%); }
+#app-lock .al-logo img { width: 64px; height: 64px; border-radius: 16px; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+#app-lock h1 { font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
+#app-lock p { margin-bottom: 18px; font-size: 15.5px; }
+#app-lock .pin-dots { gap: 22px; margin: 6px 0 18px; } #app-lock .pin-dots i { width: 13px; height: 13px; border-width: 1.5px; }
+#app-lock .pin-keys button { border: 0; background: rgba(255,255,255,.14); font-size: 30px; font-weight: 400; -webkit-tap-highlight-color: transparent; }
+#app-lock .pin-keys .al-bio, #app-lock .pin-keys .al-del { background: transparent; }
+#app-lock .pin-keys .al-del { font-size: 16px; font-weight: 500; }
+#app-lock .pin-keys .al-bio:active, #app-lock .pin-keys .al-del:active { background: rgba(255,255,255,.12); }
+#app-lock .al-bigbio { display: grid; justify-items: center; gap: 14px; width: 100%; padding: 18px 0; margin-top: 12px; background: transparent; color: #fff; border: 0; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+#app-lock .al-bigbio svg { width: 64px; height: 64px; stroke-width: 1.4; }
+#app-lock .al-bigbio:active { opacity: .7; }
+#app-lock .al-pw, #app-lock .al-pw:hover, #app-lock .al-pw:focus { background: transparent; box-shadow: none; color: rgba(255,255,255,.9); font-weight: 600; }
+#app-lock .al-pw:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.gas-grid.g4 { grid-template-columns: repeat(2, 1fr); }
