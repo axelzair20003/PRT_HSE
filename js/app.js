@@ -577,7 +577,7 @@ function applyLook() {
   acc && acc !== LOOK_ACCENTS[0][0] ? st.setProperty('--ill-b', acc) : st.removeProperty('--ill-b');
 }
 /** v4.94 : circuits d'approbation du projet — chaque étape est une fonction du projet, « @lift » (lift director) ou « @client » */
-const FLOW_DEF = { permit: ['cm', 'hsem', 'client_cm', 'client_hse'], permit_hv: ['cm', 'hsem', 'client_cm'], permit_access: ['cm', 'hsem'], rams: ['@client'], lift: ['@lift', '@client'] };
+const FLOW_DEF = { permit: ['cm', 'hsem', 'client_cm', 'client_hse'], permit_hv: ['cm', 'hsem', 'client_cm'], permit_access: ['cm', 'hsem'], rams: ['cm', 'hsem', '@client'], lift: ['@lift', '@client'] };
 const FLOW_SHORT = { cm: 'CM', hsem: 'HSE M.', client_cm: 'CM client', client_hse: 'HSE client' };
 // v5.31 : un circuit enregistré (même vide = aucune signature) est pris tel quel ; types de documents personnalisés « dt_… »
 const flowIds = (kind, proj = PROJECT) => { const f = proj?.flows?.[kind]; return Array.isArray(f) ? f : (FLOW_DEF[kind] || ['@client']); };
@@ -1054,7 +1054,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
-  ['5.36.4', 'Décembre 2026', ['Permis haute tension : 3 signatures comme dans Smartsheet (Construction Manager, HSE Manager, Construction Manager client), sans HSE client.', 'Accès chantier et livraison (transport exceptionnel) : questions du formulaire Smartsheet (horaires, dimensions et poids, chauffeur et plaques, escorte, réceptionnaire, permis liés, visite préalable) et 2 signatures (Construction Manager, HSE Manager).', 'Ces circuits se règlent dans Studio → Types de documents.']],
+  ['5.36.4', 'Décembre 2026', ['Permis haute tension : 3 signatures comme dans Smartsheet (Construction Manager, HSE Manager, Construction Manager client), sans HSE client.', 'Accès chantier et livraison (transport exceptionnel) : questions du formulaire Smartsheet (horaires, dimensions et poids, chauffeur et plaques, escorte, réceptionnaire, permis liés, visite préalable) et 2 signatures (Construction Manager, HSE Manager).', 'Ces circuits se règlent dans Studio → Types de documents.', 'RAMS : listes du formulaire Smartsheet (type de document, activités à haut risque, zones du site), « Other Contractor », et 3 signatures (Construction Manager, HSE Manager, client).']],
   ['5.36.3', 'Décembre 2026', ['Permis « Passage et travaux sous haute tension » : questions du formulaire Smartsheet (lieux, plan du site, type de travaux, hauteur, tension, limiteurs, guetteur), 5 jours ouvrables maximum, RAMS facultative.', 'Ajout : gabarits de hauteur / portiques en place et distance de sécurité à la ligne confirmée ; référence du permis de transport exceptionnel si besoin.']],
   ['5.36.2', 'Décembre 2026', ['Permis feu (Hot Works) : détection incendie à neutraliser (et par qui), nom du surveillant incendie, contrôle des bouteilles et clapets anti-retour pour le soudage, le chalumeau et la découpe.', 'Un permis feu vaut 1 jour maximum, et il est refusé si l’inspection de l’extincteur est dépassée à la date des travaux.']],
   ['5.36', 'Décembre 2026', ['Permis de travail : les questions reprennent exactement les formulaires Smartsheet SAM2A (Special Conditions, Roof Access, Dig or Break Ground, Ladder, Lifting, OPE, Confined Space, Hot Works).', 'Nouvelle réponse « N/A » là où le formulaire la prévoit.', 'Les questions « si oui, préciser » n’apparaissent que quand elles servent, et ne sont obligatoires qu’à ce moment-là.', 'Les longues listes de contrôle s’affichent en lignes à cocher, plus lisibles sur téléphone.']],
@@ -3762,8 +3762,10 @@ async function incidentPDF(i) {
 const PSTATUS = { draft: { fr: 'Brouillon', c: '#9AA6B8', fg: '#fff' }, pending: { fr: 'En approbation', c: '#F5B400', fg: '#1A1A1A' }, approved: { fr: 'Approuvé', c: '#2E7D32', fg: '#fff' }, refused: { fr: 'Refusé', c: '#C62828', fg: '#fff' }, closed: { fr: 'Clôturé', c: '#0B2D5B', fg: '#fff' }, cancelled: { fr: 'Annulé', c: '#B26BC4', fg: '#fff' } };
 const pStatusChip = st => `<span class="stage-chip" style="--sc:${PSTATUS[st]?.c};--sf:${PSTATUS[st]?.fg}">${PSTATUS[st]?.fr || st}</span>`;
 // RAMS
-const RAMS_DOC_TYPES = ['Method Statement + Risk Assessment', 'Risk Assessment', 'Method Statement', 'Task Specific RA'];
-const RAMS_HRA = ['Work at height', 'Lifting operations', 'Excavation', 'Hot works', 'Confined space', 'Electrical works', 'Demolition', 'Work near live services', 'Plant and vehicle movement', 'Scaffolding', 'Roof work'];
+const RAMS_DOC_TYPES = ['RAMS', 'Lift Plan', 'WN RAMS', 'Rescue Plan']; // v5.36.4 : liste du formulaire Smartsheet « SAM2A RAMS Request »
+const RAMS_HRA = ['Work at Height', 'Temporary support installation / disassembling activities', 'Confined space work', 'Excavation / trenching > 1.5 m', 'Work with or near pressurised systems', 'Working near or with chemical storage > 100 L', 'Working with or near fuel / oil distribution lines', 'Work on or near energised electrical installations or services', 'Work in an area that may have a contaminated or flammable atmosphere', 'Work involving tilt-up or precast concrete', 'Work on, in or adjacent to a road or traffic corridor in use by traffic other than pedestrians', 'Work in or near water or other liquid with a risk of drowning', 'Lifting / Rigging', 'Not applicable'];
+const RAMS_AREAS = ['Construction - Site - ALL', 'Welfare - Offices', 'Welfare - Canteen', 'Welfare - Parking', 'Welfare - Attenuation pond', 'Construction - Cooling Tower', 'Construction - DC - Level 0', 'Construction - DC - Level 1', 'Construction - DC - Roof', 'Construction - DC - Externals', 'Construction - MCUB - Level 0', 'Construction - MCUB - Level 1', 'Construction - MCUB - Roof', 'Construction - MCUB - Externals', 'Construction - Fuel Yard', 'Construction - Gen Yard'];
+const withCur = (list, v) => [...new Set([...list, ...(Array.isArray(v) ? v : v ? [v] : [])])]; // garde les réponses des anciennes versions du formulaire
 const RAMS_PPE = ['Helmet', 'Safety shoes', 'High-vis clothing', 'Gloves', 'Safety glasses', 'Hearing protection', 'Harness', 'Dust mask FFP2/FFP3', 'Face shield'];
 const RSTATUS = { draft: { fr: 'Brouillon', c: '#9AA6B8', fg: '#fff' }, pending: { fr: 'En approbation', c: '#F5B400', fg: '#1A1A1A' }, approved: { fr: 'Approuvée', c: '#2E7D32', fg: '#fff' }, refused: { fr: 'Refusée', c: '#C62828', fg: '#fff' }, expired: { fr: 'Expirée', c: '#7A1010', fg: '#fff' } };
 const ramsState = r => r.status === 'approved' && r.validUntil && r.validUntil < todayISO() ? 'expired' : (r.status || 'draft');
@@ -4180,12 +4182,12 @@ async function vRams(id) {
     <div class="section-head"><span>Risques principaux</span><span class="muted small">risque résiduel</span></div>
     ${top.slice(0, 5).map(x => `<div class="card k-card"><div class="row" style="gap:10px"><span class="grow"><b>${esc(x.hazard || x.task || '—')}</b><small class="muted" style="display:block">${esc(x.task || '')}</small></span>${rCell(x.p1, x.e1, x.s1)}</div>${measuresHTML(x)}</div>`).join('') || '<div class="card muted small">Aucun risque saisi.</div>'}`;
   const fSheet = [
-    { k: 'ref', l: 'RAMS Number', t: 'text', req: 1 }, { k: 'name', l: 'RAMS Name', t: 'text', req: 1 }, { k: 'docType', l: 'Document type', t: 'sel', o: RAMS_DOC_TYPES, req: 1 },
+    { k: 'ref', l: 'RAMS Number', t: 'text', req: 1 }, { k: 'name', l: 'RAMS Name', t: 'text', req: 1 }, { k: 'docType', l: 'Document type', t: 'sel', o: withCur(RAMS_DOC_TYPES, r.docType), req: 1 }, { k: 'otherContractor', l: 'Other Contractor', t: 'text' },
     { k: 'description', l: 'Work description', t: 'area', req: 1 }, { k: 'createdDate', l: 'Date de création', t: 'date' }, { k: 'startDate', l: 'Start date', t: 'date', req: 1 }, { k: 'validUntil', l: 'Valid until (renouvellement 90 jours)', t: 'date', req: 1 },
     { k: 'link', l: 'RAMS link (SharePoint)', t: 'text' }, { k: 'folderLink', l: 'Folder link', t: 'text' }, { k: 'preparedBy', l: 'Prepared by', t: 'text', req: 1 },
     { k: 'contractorEhs', l: 'Contractor EHS (nom, téléphone)', t: 'text', req: 1 }, { k: 'packageLead', l: 'Package lead (nom, téléphone)', t: 'text' },
-    { k: 'projectLeadPhone', l: 'Téléphone du project lead', t: 'text' }, { k: 'ehsLeadPhone', l: 'Téléphone de l’' + ehsLeadL(), t: 'text' }, { k: 'areas', l: 'Areas', t: 'text', req: 1 },
-    { k: 'hra', l: 'HRA — activités à haut risque', t: 'multi', o: RAMS_HRA, req: 1 }, { k: 'equipment', l: 'Matériel et équipements', t: 'area' }, { k: 'chemicals', l: 'Chemicals (COSHH)', t: 'text' },
+    { k: 'projectLeadPhone', l: 'Téléphone du project lead', t: 'text' }, { k: 'ehsLeadPhone', l: 'Téléphone de l’' + ehsLeadL(), t: 'text' }, { k: 'areasSel', l: 'Area’s', t: 'multi', o: withCur(PROJECT?.ramsAreas?.length ? PROJECT.ramsAreas : RAMS_AREAS, r.areasSel), req: 1 }, { k: 'areas', l: 'Specific area’s', t: 'text' },
+    { k: 'hra', l: 'HRA — activités à haut risque', t: 'multi', o: withCur(RAMS_HRA, r.hra), req: 1 }, { k: 'equipment', l: 'Matériel et équipements', t: 'area' }, { k: 'chemicals', l: 'Chemicals (COSHH)', t: 'text' },
     { k: 'ppe', l: 'EPI obligatoires', t: 'multi', o: RAMS_PPE }, { k: 'training', l: 'Formations requises', t: 'text' }];
   const sheet = `<div class="section-head"><span>Fiche (frontsheet)</span></div>
     <div class="card" id="r-sheet">
@@ -4261,8 +4263,8 @@ async function vRams(id) {
 }
 async function ramsGo(r, op) {
   if (op === 'submit') {
-    const req = [['ref', 'n°'], ['name', 'nom'], ['description', 'description'], ['validUntil', 'validité'], ['preparedBy', 'préparée par'], ['contractorEhs', 'EHS entreprise'], ['areas', 'zones']];
-    const miss = [...req.filter(([k]) => isEmpty(r[k])).map(([, l]) => l), !(r.hra || []).length && 'activités à haut risque', !(r.risks || []).length && 'au moins un risque'].filter(Boolean);
+    const req = [['ref', 'n°'], ['name', 'nom'], ['description', 'description'], ['validUntil', 'validité'], ['preparedBy', 'préparée par'], ['contractorEhs', 'EHS entreprise']];
+    const miss = [...req.filter(([k]) => isEmpty(r[k])).map(([, l]) => l), isEmpty(r.areasSel) && isEmpty(r.areas) && 'zones', !(r.hra || []).length && 'activités à haut risque', !(r.risks || []).length && 'au moins un risque'].filter(Boolean);
     if (miss.length) { toast('À compléter : ' + miss.join(', '), 4500); return; }
     if (!teamOn()) { r.status = 'approved'; await db.put('rams', r); render(); return; }
     if (!flowOf('rams').length) { const now = new Date().toISOString(); Object.assign(r, { status: 'approved', approver: null, step: 0, approvals: [], submittedAt: now, approval: { by: cloud.uid(), at: now, noSign: true } }); await db.put('rams', r); toast('RAMS enregistrée : aucune signature n’est demandée sur ce projet'); render(); return; }

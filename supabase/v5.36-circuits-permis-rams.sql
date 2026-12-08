@@ -1,6 +1,7 @@
 -- v5.36.4 : circuits propres à certains permis (formulaires Smartsheet SAM2A)
 --   haute tension (type hv)  → clé « permit_hv »     : CM → HSE M. → CM client
 --   accès / transport (access) → clé « permit_access » : CM → HSE M.
+--   RAMS (par défaut, si le projet n'a pas réglé son circuit) : CM → HSE M. → client (formulaire SAM2A RAMS Request)
 -- La clé est déduite du type du permis ; le type ne peut plus changer une fois la demande envoyée ;
 -- une clé « permit_* » ne peut jamais être imposée par flowKey. Circuits réglables dans le Studio.
 create or replace function app_private.flow(pj text, k text) returns jsonb
@@ -10,7 +11,7 @@ language sql stable security definer set search_path = '' as $$
        from public.docs p where p.kind = 'project' and p.id = pj),
     case k when 'permit' then '["cm","hsem","client_cm","client_hse"]'::jsonb
       when 'permit_hv' then '["cm","hsem","client_cm"]'::jsonb when 'permit_access' then '["cm","hsem"]'::jsonb
-      when 'rams' then '["@client"]'::jsonb when 'lift' then '["@lift","@client"]'::jsonb
+      when 'rams' then '["cm","hsem","@client"]'::jsonb when 'lift' then '["@lift","@client"]'::jsonb
       else '["@client"]'::jsonb end);
 $$;
 
