@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.35';
+export const APP_VERSION = '5.36';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1053,6 +1053,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.36', 'Décembre 2026', ['Permis de travail : les questions reprennent exactement les formulaires Smartsheet SAM2A (Special Conditions, Roof Access, Dig or Break Ground, Ladder, Lifting, OPE, Confined Space).', 'Nouvelle réponse « N/A » là où le formulaire la prévoit.', 'Les questions « si oui, préciser » n’apparaissent que quand elles servent, et ne sont obligatoires qu’à ce moment-là.', 'Les longues listes de contrôle s’affichent en lignes à cocher, plus lisibles sur téléphone.']],
   ['5.35', 'Décembre 2026', ['SharePoint : chaque projet a son dossier SharePoint (et, si on veut, un dossier par module). Un bouton « Dossier SharePoint » l’ouvre depuis chaque module.', 'Documents liés : sur chaque permis, RAMS, levage, incident, équipement et produit dangereux, on colle le lien d’un fichier SharePoint ou OneDrive. Le fichier reste dans SharePoint, Atlas garde le lien.', 'Les PDF d’Atlas portent un nom clair (projet, module, référence, titre, date) et se rangent en deux gestes dans SharePoint, puis on colle leur lien dans la fiche.', 'Un document validé sans lien affiche « Pas encore rangé dans SharePoint ».']],
   ['5.34', 'Décembre 2026', ['Permis : bouton « Envoyer en PDF » pour transmettre un permis au client ou à une entreprise. Le statut est écrit en grand (approuvé, en attente, refusé…) pour qu’une demande ne passe jamais pour un permis approuvé.', 'Un type de document sans signature affiche « Enregistrer le permis » et « Permis valable » : un conducteur seul fait son permis en quelques gestes.', 'Types de documents : « Sélectionner » pour en supprimer plusieurs d’un coup. Un type jamais utilisé disparaît et libère sa place.', 'Les permis d’un type personnalisé affichent les étapes de leur propre circuit (et plus celles du permis de travail).', 'Désigner un poste client ne propose que des personnes du client.', 'Visuel : mode sombre corrigé dans le choix des verrous, configuration à la même largeur partout sur PC, compte des étapes identique dans l’espace créateur, plus de barre de recherche d’entreprise égarée.', 'Anglais et néerlandais : plus de 200 textes récents traduits.']],
   ['5.33', 'Décembre 2026', ['Circuits de signature contrôlés par le serveur à chaque étape : on ne confie une étape qu’à une personne qui a la fonction demandée, on ne signe ni sa propre demande ni deux fois le même document, et « qui peut demander » est vérifié à la création.', 'Remise d’un projet au choix : tout configuré pour la personne, rien de verrouillé, ou à la carte étape par étape. Les créateurs peuvent modifier les verrous ensuite ; le serveur les fait respecter.', 'Points de rassemblement : une liste de points, chacun placé sur le plan, tous affichés dans la carte Urgence.', 'Équipe du projet lisible à toute taille : postes clés à désigner, une ligne chiffrée par famille, liste au toucher avec filtre par entreprise et recherche, vue tableau et export Excel sur PC.']],
@@ -3770,28 +3771,31 @@ const kinneyLevel = r => r > 400 ? { l: 'Arrêt de l’activité', c: '#7A1010' 
 // champ de formulaire générique (permis, RAMS) ; data-x = clé dans l'objet « vals »
 function fieldHTML(f, v, dis = false) {
   if (dis) { // lecture seule : résumé lisible
-    const val = f.t === 'yn' ? (v === true ? 'Yes' : v === false ? 'No' : '') : f.t === 'multi' ? (v || []).join(' · ') : f.t === 'date' ? (v ? dateFR(v) : '') : (v ?? '');
+    const val = f.t === 'yn' ? (v === true ? 'Yes' : v === false ? 'No' : v === 'na' ? 'N/A' : '') : f.t === 'multi' ? (Array.isArray(v) ? v : []).join(' · ') : f.t === 'date' ? (v ? dateFR(v) : '') : (v ?? '');
     return `<div class="kv ${f.t === 'area' || f.t === 'multi' ? 'kv-long' : ''}"><span>${esc(f.l)}</span><b class="${f.t === 'yn' && v === false ? 'kv-no' : ''}">${esc(String(val)) || '<span class="muted">—</span>'}</b></div>`;
   }
   const lab = `<label class="f">${esc(f.l)}${f.req ? ' <span class="req">*</span>' : ''}</label>`;
   const d = dis ? 'disabled' : '';
-  if (f.t === 'yn') return lab + `<div class="seg yn" data-xyn="${f.k}"><button type="button" data-v="1" class="${v === true ? 'on' : ''}" ${d}>Yes</button><button type="button" data-v="0" class="${v === false ? 'on' : ''}" ${d}>No</button></div>`;
-  if (f.t === 'multi') return lab + `<div class="chips-wrap">${f.o.map(o => `<button type="button" class="pchip ${(v || []).includes(o) ? 'on' : ''}" data-xm="${f.k}" data-v="${esc(o)}" ${d}>${esc(o)}</button>`).join('')}</div>`;
+  if (f.t === 'yn') return lab + `<div class="seg yn" data-xyn="${f.k}"><button type="button" data-v="1" class="${v === true ? 'on' : ''}" ${d}>Yes</button><button type="button" data-v="0" class="${v === false ? 'on' : ''}" ${d}>No</button>${f.na ? `<button type="button" data-v="na" class="${v === 'na' ? 'on' : ''}" ${d}>N/A</button>` : ''}</div>`;
+  if (f.t === 'multi') return lab + `<div class="chips-wrap${f.o.some(o => o.length > 28) ? ' chk' : ''}">${f.o.map(o => `<button type="button" class="pchip ${(Array.isArray(v) ? v : []).includes(o) ? 'on' : ''}" data-xm="${f.k}" data-v="${esc(o)}" ${d}>${esc(o)}</button>`).join('')}</div>`;
   if (f.t === 'sel') return lab + `<select class="in" data-x="${f.k}" ${d}><option value="">— Choisir —</option>${f.o.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
   if (f.t === 'area') return lab + `<textarea class="in" data-x="${f.k}" ${d}>${esc(v || '')}</textarea>`;
   const type = { date: 'date', time: 'time', num: 'number' }[f.t] || 'text';
   return lab + `<input class="in" type="${type}" data-x="${f.k}" value="${esc(v ?? '')}" ${type === 'number' ? 'inputmode="decimal" min="0"' : ''} ${d}>`;
 }
 const isEmpty = v => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
+/** v5.36 : question conditionnelle — affichée (et obligatoire) seulement si la réponse à une autre question correspond */
+const qShown = (f, x = {}) => { if (!f.if) return true; const [k, want] = f.if, v = x[k]; return Array.isArray(v) ? v.includes(want) : v === want; };
+const qMissing = (fs, x = {}) => (fs || []).filter(f => f.req && qShown(f, x) && isEmpty(x[f.k]));
 /** Branche les champs fieldHTML d'un conteneur sur un objet ; onChange après chaque modification */
 function bindFields(root, obj, onChange) {
   root.addEventListener('input', e => { const k = e.target.dataset.x; if (!k || e.target.tagName === 'SELECT') return; obj[k] = e.target.type === 'number' ? (e.target.value === '' ? null : +e.target.value) : e.target.value; onChange(false); });
   root.addEventListener('change', e => { const k = e.target.dataset.x; if (k && e.target.tagName === 'SELECT') { obj[k] = e.target.value; onChange(true); } });
   root.addEventListener('click', e => {
     const m = e.target.closest('[data-xm]');
-    if (m && !m.disabled) { const k = m.dataset.xm, s = new Set(obj[k] || []); s.has(m.dataset.v) ? s.delete(m.dataset.v) : s.add(m.dataset.v); obj[k] = [...s]; m.classList.toggle('on', s.has(m.dataset.v)); onChange(true); return; }
+    if (m && !m.disabled) { const k = m.dataset.xm, s = new Set(Array.isArray(obj[k]) ? obj[k] : []); s.has(m.dataset.v) ? s.delete(m.dataset.v) : s.add(m.dataset.v); obj[k] = [...s]; m.classList.toggle('on', s.has(m.dataset.v)); onChange(true); return; }
     const y = e.target.closest('[data-xyn] [data-v]');
-    if (y && !y.disabled) { const k = y.closest('[data-xyn]').dataset.xyn; obj[k] = y.dataset.v === '1'; y.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === y)); onChange(true); }
+    if (y && !y.disabled) { const k = y.closest('[data-xyn]').dataset.xyn; obj[k] = y.dataset.v === 'na' ? 'na' : y.dataset.v === '1'; y.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === y)); onChange(true); }
   });
 }
 const shortRef = (prefix) => { const d = new Date(); return `${prefix}-${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${Array.from(crypto.getRandomValues(new Uint8Array(3)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('')}`; };
@@ -3924,7 +3928,8 @@ async function vPermit(id) {
     </div>
     ${liftBox}
     <div class="section-head"><span>Questions · ${esc(T.l)}</span></div>
-    <div class="card" id="p-type">${T.f.map(f => fieldHTML(f, p.x[f.k], !edit)).join('') || '<p class="muted">Pas de question propre à ce type.</p>'}</div>
+    <div class="card" id="p-type">${T.f.map(f => `<div data-fk="${esc(f.k)}" ${qShown(f, p.x) ? '' : 'hidden'}>${fieldHTML(f, p.x[f.k], !edit)}</div>`).join('') || '<p class="muted">Pas de question propre à ce type.</p>'}
+      ${(() => { const old = edit ? [] : Object.entries(p.x || {}).filter(([k, v]) => !isEmpty(v) && typeof v !== 'object' && !T.f.some(f => f.k === k)); return old.length ? `<p class="muted small" style="margin:10px 0 4px">Réponses d’une version précédente du formulaire</p>${old.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${esc(v === true ? 'Yes' : v === false ? 'No' : String(v))}</b></div>`).join('')}` : ''; })()}</div>
     <div class="section-head"><span>Location of Works</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
     <div class="card">
       ${placeHTML('p', p, plans[planId], { edit, req: true, ph: 'Zone du plan', h: 30 })}
@@ -3939,7 +3944,7 @@ async function vPermit(id) {
     ${p.status === 'draft' && (owner || admin) ? `<div class="done-bar ph-only"><button class="btn primary block" id="p-send">${ic('check', 20)} ${sendLabel(p)}</button></div>` : ''}`;
   if (edit) reqProgress(view);
   bindFields($('#p-common'), p, flush => flush ? save.flush() : save());
-  bindFields($('#p-type'), p.x, flush => flush ? save.flush() : save());
+  bindFields($('#p-type'), p.x, flush => { $('#p-type').querySelectorAll('[data-fk]').forEach(el => { const f = T.f.find(q => q.k === el.dataset.fk); if (f) el.hidden = !qShown(f, p.x); }); flush ? save.flush() : save(); });
   $('#p-liftsel')?.addEventListener('change', e => {
     const l = liftsOK.find(x => x.id === e.target.value); p.liftId = l?.id || null;
     if (l) Object.assign(p.x, { planNo: [l.ref, l.rev].filter(Boolean).join(' '), planApproved: true, whatLifted: p.x.whatLifted || l.title || '', supName: p.x.supName || l.supName || '' });
@@ -3980,7 +3985,7 @@ async function permitPDF(p, { T, fields, rams, company }) {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.text(`${p.ref || ''}  ·  ${PROJECT?.name || ''}`, W - M, 9.2, { align: 'right' }); doc.setTextColor(...INK); };
   const Tb = { theme: 'grid', margin: { left: M, right: M, top: 22 }, styles: { fontSize: 8.5, cellPadding: 2, textColor: INK, lineColor: [210, 216, 224], lineWidth: 0.2 }, headStyles: { fillColor: BR, textColor: 255, fontStyle: 'bold' }, didDrawPage: header };
   const kv = rows => ({ ...Tb, body: rows, columnStyles: { 0: { cellWidth: 60, textColor: MU }, 1: { fontStyle: 'bold' } }, theme: 'plain', styles: { ...Tb.styles, lineWidth: 0 } });
-  const val = (f, v) => v === true ? 'Oui' : v === false ? 'Non' : Array.isArray(v) ? v.join(', ') || '—' : v == null || v === '' ? '—' : f.t === 'date' ? dateFR(v) : String(v);
+  const val = (f, v) => v === true ? 'Oui' : v === false ? 'Non' : v === 'na' ? 'N/A' : Array.isArray(v) ? v.join(', ') || '—' : v == null || v === '' ? '—' : f.t === 'date' ? dateFR(v) : String(v);
   let y = 24;
   const section = t => { if (y > 255) { doc.addPage(); y = 24; } doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...BR); doc.text(t, M, y); doc.setDrawColor(...BR); doc.setLineWidth(0.5); doc.line(M, y + 2, W - M, y + 2); doc.setTextColor(...INK); y += 7; };
   const after = () => { y = doc.lastAutoTable.finalY + 8; };
@@ -3993,7 +3998,7 @@ async function permitPDF(p, { T, fields, rams, company }) {
   doc.autoTable({ ...kv([['Type', title], ['Référence', p.ref || '—'], ['Entreprise', company || '—'], ['Zone', p.zone || '—'], ['RAMS', rams || '—'],
     ...fields.filter(f => f.k !== 'description').map(f => [f.l, val(f, p[f.k])])]), startY: y }); after();
   if (p.description && tl.length > 3) { section('Description des travaux'); doc.autoTable({ ...Tb, startY: y, body: [[p.description]] }); after(); }
-  const qs = (T.f || []).filter(f => p.x?.[f.k] !== undefined && p.x?.[f.k] !== '' && p.x?.[f.k] !== null);
+  const qs = (T.f || []).filter(f => qShown(f, p.x || {}) && !isEmpty(p.x?.[f.k]));
   if (qs.length) { section('Questions du permis'); doc.autoTable({ ...kv(qs.map(f => [f.l, val(f, p.x[f.k])])), startY: y }); after(); }
   section('Approbations');
   const steps = flowOf(pfk(p)), rows = steps.map((S, k) => { const a = (p.approvals || []).find(x => x.step === k);
@@ -4022,7 +4027,7 @@ function permitButtons(p, owner, admin, myTurn) {
 async function permitGo(p, op) {
   const T = permitT(p) || { f: [] };
   if (op === 'express') { // admin : permis de dernière minute, approuvé sans passer par la boucle (RAMS facultative)
-    const miss = [...[{ k: 'holderName', l: 'titulaire' }, { k: 'description', l: 'description' }, { k: 'startDate', l: 'date de début' }].filter(f => isEmpty(p[f.k])).map(f => f.l), !p.zone && 'zone', ...T.f.filter(f => f.req && isEmpty(p.x?.[f.k])).map(f => f.l)].filter(Boolean);
+    const miss = [...[{ k: 'holderName', l: 'titulaire' }, { k: 'description', l: 'description' }, { k: 'startDate', l: 'date de début' }].filter(f => isEmpty(p[f.k])).map(f => f.l), !p.zone && 'zone', ...qMissing(T.f, p.x).map(f => f.l)].filter(Boolean);
     if (miss.length) { flagRequired(); toast('À compléter : ' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '…' : ''), 4500); return; }
     if (!await confirmBox('Permis de dernière minute', 'Le permis est approuvé tout de suite à ton nom, sans passer par les 4 étapes. Ce sera indiqué sur le permis.', 'Approuver')) return;
     const now = new Date().toISOString();
@@ -4031,7 +4036,7 @@ async function permitGo(p, op) {
   }
   if (op === 'submit') {
     const miss = [...[{ k: 'holderName', l: 'titulaire' }, { k: 'holderEmail', l: 'email du titulaire' }, { k: 'description', l: 'description' }, { k: 'startDate', l: 'date de début' }].filter(f => isEmpty(p[f.k])).map(f => f.l),
-      !T.custom && !p.ramsId && 'RAMS approuvée', p.type === 'lifting' && !p.liftId && 'plan de levage validé', !p.zone && 'zone', T.maxDays && !p.endDate && 'date de fin', ...T.f.filter(f => f.req && isEmpty(p.x?.[f.k])).map(f => f.l)].filter(Boolean);
+      !T.custom && !p.ramsId && 'RAMS approuvée', p.type === 'lifting' && !p.liftId && 'plan de levage validé', !p.zone && 'zone', T.maxDays && !p.endDate && 'date de fin', ...qMissing(T.f, p.x).map(f => f.l)].filter(Boolean);
     if (miss.length) { flagRequired(); toast('À compléter : ' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '…' : ''), 4500); return; }
     if (T.maxDays && p.endDate && (new Date(p.endDate) - new Date(p.startDate)) / 864e5 > T.maxDays) { toast(`${T.l} : ${T.maxDays} jours maximum`, 3500); return; }
     if (p.type === 'lifting') { const l = await db.get('lifts', p.liftId); const is = l ? liftIssues(l, p.startDate || todayISO()) : ['plan de levage introuvable']; if (is.length) { toast('Levage non autorisé : ' + is[0], 4500); return; } }
