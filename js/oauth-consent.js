@@ -26,7 +26,12 @@ async function run() {
     <p class="oc-muted">Vous pouvez couper cet accès à tout moment dans les réglages des connecteurs de ${esc(app)}.</p>
     <div class="oc-btns"><button class="oc-btn primary" id="oc-ok">Autoriser</button><button class="oc-btn" id="oc-no">Refuser</button></div>`;
   const busy = () => box.querySelectorAll('button').forEach(b => { b.disabled = true; });
-  $('#oc-ok').onclick = async () => { busy(); const r = await sb.auth.oauth.approveAuthorization(aid); if (r.error) fail('Autorisation impossible : ' + r.error.message); };
+  $('#oc-ok').onclick = async () => { busy();
+    // v5.42 : la double authentification d'Atlas reste obligatoire — Atlas enregistre que l'accord vient d'une session vérifiée
+    const cid = data?.client?.client_id || data?.client?.id;
+    const at = await sb.rpc('oauth_attest', { p_client: cid });
+    if (at.error) return fail(/two-factor/i.test(at.error.message) ? 'Validez d’abord la double authentification dans Atlas (ouvrez Atlas, entrez votre code), puis revenez et réessayez.' : 'Autorisation impossible : ' + at.error.message);
+    const r = await sb.auth.oauth.approveAuthorization(aid); if (r.error) fail('Autorisation impossible : ' + r.error.message); };
   $('#oc-no').onclick = async () => { busy(); const r = await sb.auth.oauth.denyAuthorization(aid); if (r.error) fail(r.error.message); };
 }
 run().catch(e => fail('Erreur : ' + e.message));
