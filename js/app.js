@@ -577,7 +577,7 @@ function applyLook() {
   acc && acc !== LOOK_ACCENTS[0][0] ? st.setProperty('--ill-b', acc) : st.removeProperty('--ill-b');
 }
 /** v4.94 : circuits d'approbation du projet — chaque étape est une fonction du projet, « @lift » (lift director) ou « @client » */
-const FLOW_DEF = { permit: ['cm', 'hsem', 'client_cm', 'client_hse'], permit_hv: ['cm', 'hsem', 'client_cm'], rams: ['@client'], lift: ['@lift', '@client'] };
+const FLOW_DEF = { permit: ['cm', 'hsem', 'client_cm', 'client_hse'], permit_hv: ['cm', 'hsem', 'client_cm'], permit_access: ['cm', 'hsem'], rams: ['@client'], lift: ['@lift', '@client'] };
 const FLOW_SHORT = { cm: 'CM', hsem: 'HSE M.', client_cm: 'CM client', client_hse: 'HSE client' };
 // v5.31 : un circuit enregistré (même vide = aucune signature) est pris tel quel ; types de documents personnalisés « dt_… »
 const flowIds = (kind, proj = PROJECT) => { const f = proj?.flows?.[kind]; return Array.isArray(f) ? f : (FLOW_DEF[kind] || ['@client']); };
@@ -588,7 +588,8 @@ const flowOf = (kind, proj = PROJECT) => flowIds(kind, proj).map(id => flowStep(
 /** v5.31 : types de documents du projet (en plus des permis, RAMS et plans de levage) */
 const docTypesOf = (proj = PROJECT) => (Array.isArray(proj?.docTypes) ? proj.docTypes : []).filter(t => t && t.id && !t.off);
 const docTypeOf = (key, proj = PROJECT) => docTypesOf(proj).find(t => t.id === key) || null;
-const pfk = p => p?.flowKey || (p?.type === 'hv' ? 'permit_hv' : 'permit'); // v5.36.4 : haute tension = 3 signatures (formulaire Smartsheet)
+const OWN_FLOW = ['hv', 'access']; // v5.36.4 : types de permis avec leur propre circuit (formulaires Smartsheet)
+const pfk = p => p?.flowKey || (OWN_FLOW.includes(p?.type) ? 'permit_' + p.type : 'permit');
 const permitT = p => p?.flowKey ? { fr: p.dtName || docTypeOf(p.flowKey)?.name || 'Document', l: p.dtName || docTypeOf(p.flowKey)?.name || 'Document', f: [], c: docTypeOf(p.flowKey)?.color || '#534AB7', custom: true } : PERMIT_TYPES[p?.type];
 /** entreprise (clé d'organigramme) et niveau d'une personne sur le projet — même logique que le serveur */
 let SUB_BY_NAME = {};
@@ -1053,7 +1054,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
-  ['5.36.4', 'Décembre 2026', ['Permis haute tension : 3 signatures comme dans Smartsheet (Construction Manager, HSE Manager, Construction Manager client), sans HSE client.']],
+  ['5.36.4', 'Décembre 2026', ['Permis haute tension : 3 signatures comme dans Smartsheet (Construction Manager, HSE Manager, Construction Manager client), sans HSE client.', 'Accès chantier et livraison (transport exceptionnel) : questions du formulaire Smartsheet (horaires, dimensions et poids, chauffeur et plaques, escorte, réceptionnaire, permis liés, visite préalable) et 2 signatures (Construction Manager, HSE Manager).', 'Ces circuits se règlent dans Studio → Types de documents.']],
   ['5.36.3', 'Décembre 2026', ['Permis « Passage et travaux sous haute tension » : questions du formulaire Smartsheet (lieux, plan du site, type de travaux, hauteur, tension, limiteurs, guetteur), 5 jours ouvrables maximum, RAMS facultative.', 'Ajout : gabarits de hauteur / portiques en place et distance de sécurité à la ligne confirmée ; référence du permis de transport exceptionnel si besoin.']],
   ['5.36.2', 'Décembre 2026', ['Permis feu (Hot Works) : détection incendie à neutraliser (et par qui), nom du surveillant incendie, contrôle des bouteilles et clapets anti-retour pour le soudage, le chalumeau et la découpe.', 'Un permis feu vaut 1 jour maximum, et il est refusé si l’inspection de l’extincteur est dépassée à la date des travaux.']],
   ['5.36', 'Décembre 2026', ['Permis de travail : les questions reprennent exactement les formulaires Smartsheet SAM2A (Special Conditions, Roof Access, Dig or Break Ground, Ladder, Lifting, OPE, Confined Space, Hot Works).', 'Nouvelle réponse « N/A » là où le formulaire la prévoit.', 'Les questions « si oui, préciser » n’apparaissent que quand elles servent, et ne sont obligatoires qu’à ce moment-là.', 'Les longues listes de contrôle s’affichent en lignes à cocher, plus lisibles sur téléphone.']],
@@ -1104,7 +1105,7 @@ let lastScreen = '';
 /** Guides pas à pas, montrés seulement à ceux qui ont le droit de faire l'action */
 function helpGuides() {
   const me = DIR[cloud.uid()] || {}, can = p => !cloud.enabled || cloud.canEdit(p), off = k => modOff(k);
-  const approver = teamOn() && ['permit', 'permit_hv', 'rams', 'lift'].some(k => flowIds(k).some(id => id === me.job || (id === '@client' && CLIENT_JOBS.includes(me.job)) || (id === '@lift' && (PROJECT?.liftDirectors || []).includes(cloud.uid()))));
+  const approver = teamOn() && ['permit', 'permit_hv', 'permit_access', 'rams', 'lift'].some(k => flowIds(k).some(id => id === me.job || (id === '@client' && CLIENT_JOBS.includes(me.job)) || (id === '@lift' && (PROJECT?.liftDirectors || []).includes(cloud.uid()))));
   return [
     [can('obs') && !off('observation'), 'eye', `Signaler ce que je vois (${modName('observation', 'Observation')})`, ['Sur l’accueil, touchez la tuile.', 'Choisissez le type : acte dangereux, condition dangereuse ou bonne pratique.', 'Prenez une photo et touchez la zone sur le plan.', 'Envoyez : la fiche part au HSE du chantier.']],
     [can('permit') && !off('permit'), 'permit', 'Demander un permis de travail', ['Ouvrez Permis puis « Nouveau ».', 'Choisissez le type de permis et la RAMS approuvée qui couvre le travail.', 'Indiquez la zone, les dates et les personnes.', 'Envoyez pour approbation : vous voyez à chaque instant chez qui il se trouve.']],
@@ -7868,7 +7869,7 @@ function orgCompanies(p, subs) {
 }
 const orgRoleName = (p, tier, id, ck) => (ck && p?.org?.cnames?.[ck]?.[id] || '').trim() || (orgOf(p).names?.[tier]?.[id] || '').trim() || jobName(id, p);
 const orgCompRoles = (p, c) => { const O = orgOf(p); return [...new Set([...(O.roles[c.tier] || []).filter(id => !(O.hide[c.key] || []).includes(id)), ...(O.add[c.key] || [])])]; };
-const orgNeed = (p, id) => ['permit', 'permit_hv', 'rams', 'lift'].some(kind => flowIds(kind, p).some(f => f === id || (f === '@client' && CLIENT_JOBS.includes(id)) || (f === '@lift' && id === '@lift')));
+const orgNeed = (p, id) => ['permit', 'permit_hv', 'permit_access', 'rams', 'lift'].some(kind => flowIds(kind, p).some(f => f === id || (f === '@client' && CLIENT_JOBS.includes(id)) || (f === '@lift' && id === '@lift')));
 /** à quelle entreprise du projet appartient une personne (compte ou personnel sans compte) */
 function orgKeyOf(p, comps, x) {
   const ln = x.id && p.compOf?.[x.id]; if (ln && comps.some(c => c.key === ln)) return ln; // v5.28.1 : entreprise choisie dans l'annuaire
@@ -7886,10 +7887,10 @@ function orgPeople(p, comps) {
   return out;
 }
 // ---------- v5.31 : types de documents et circuits modulables (FS-FLOW-01 à 08) ----------
-const BUILTIN_DT = [['permit', 'permit', 'Permis de travail', '#B45309'], ['permit_hv', 'permit', 'Permis haute tension', '#F59F00'], ['rams', 'rams', 'RAMS', '#0C447C'], ['lift', 'crane', 'Plan de levage', '#085041']];
+const BUILTIN_DT = [['permit', 'permit', 'Permis de travail', '#B45309'], ['permit_hv', 'permit', 'Permis haute tension', '#F59F00'], ['permit_access', 'permit', 'Accès chantier / transport exceptionnel', '#5C7CFA'], ['rams', 'rams', 'RAMS', '#0C447C'], ['lift', 'crane', 'Plan de levage', '#085041']];
 const DT_COLORS = ['#534AB7', '#0F6E56', '#993C1D', '#185FA5', '#993556', '#854F0B', '#3B6D11', '#5F5E5A'];
 const DT_ICONS = ['file', 'permit', 'clipboard', 'shield', 'alert', 'crane', 'building', 'check'];
-const dtList = p => [...BUILTIN_DT.filter(([k]) => !(p.modulesOff || []).includes(k === 'lift' ? 'lifts' : k === 'permit_hv' ? 'permit' : k)).map(([id, icon, name, color]) => ({ id, icon, name, color, builtin: true })), ...docTypesOf(p)];
+const dtList = p => [...BUILTIN_DT.filter(([k]) => !(p.modulesOff || []).includes(k === 'lift' ? 'lifts' : /^permit_/.test(k) ? 'permit' : k)).map(([id, icon, name, color]) => ({ id, icon, name, color, builtin: true })), ...docTypesOf(p)];
 const dtFlowTxt = (id, p) => { const n = flowIds(id, p).length; return n ? `${n} signature${n > 1 ? 's' : ''} · ${flowIds(id, p).map(x => flowStep(x, p).s).join(' → ')}` : 'Aucune signature : valable dès le dépôt'; };
 async function vDocTypes(projId) {
   if (!cloud.isAdmin() && cloud.enabled) return vNotFound();
@@ -8173,7 +8174,7 @@ function projTeamAll(p) {
 }
 /** fonctions dont un circuit a besoin pour signer */
 function teamKeyPosts(p, ppl) {
-  const kinds = ['permit', 'permit_hv', 'rams', 'lift', ...docTypesOf(p).map(t => t.id)], seen = new Set(), out = [];
+  const kinds = ['permit', 'permit_hv', 'permit_access', 'rams', 'lift', ...docTypesOf(p).map(t => t.id)], seen = new Set(), out = [];
   for (const k of kinds) for (const f of flowIds(k, p)) {
     const id = f === '@client' || f === '@lift' ? f : f.replace(/^@(up|same):/, '');
     if (!id || seen.has(id)) continue; seen.add(id);
