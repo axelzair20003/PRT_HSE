@@ -164,6 +164,20 @@ async function daily(): Promise<Msg[]> {
     if (parts.length) out.push({ to, title: 'Magasin', body: parts.join(' · '), url: '#/equipment', cat: 'eq',
       i18n: { en: { title: 'Store', body: [c.late ? `${c.late} late returns` : '', c.low ? `${c.low} low stock items` : ''].filter(Boolean).join(' · ') }, nl: { title: 'Magazijn', body: [c.late ? `${c.late} te late terugbrengingen` : '', c.low ? `${c.low} artikelen met lage voorraad` : ''].filter(Boolean).join(' · ') } } });
   }
+  // v5.40 : retour annoncé mais pas réceptionné depuis plus de 24 h → rappel au détenteur et au magasinier (on attend toujours la signature au comptoir)
+  const day1 = Date.now() - 864e5, wait: Record<string, number> = {}, hold: Record<string, number> = {};
+  for (const d of eqs || []) {
+    const e: any = d.data || {};
+    if (e.bulk || e.stock !== 'out' || !e.returning?.at || new Date(e.returning.at).getTime() > day1) continue;
+    wait[d.project] = (wait[d.project] || 0) + 1; if (e.holder) hold[e.holder] = (hold[e.holder] || 0) + 1;
+  }
+  for (const [u, n] of Object.entries(hold)) out.push({ to: [u], title: 'Retour pas encore réceptionné', body: (n > 1 ? `${n} retours annoncés attendent` : 'Votre retour annoncé attend') + ' le magasinier : passez au comptoir pour signer', url: '#/equipment', cat: 'eq',
+    i18n: { en: { title: 'Return not yet received', body: 'Your announced return is waiting for the storekeeper: come to the counter to sign' }, nl: { title: 'Terugbrenging nog niet ontvangen', body: 'Uw aangekondigde terugbrenging wacht op de magazijnier: kom naar de balie om te tekenen' } } });
+  for (const [project, n] of Object.entries(wait)) {
+    const to = await storekeepers(project); if (!to.length) continue;
+    out.push({ to, title: 'Retours à réceptionner', body: `${n} retour${n > 1 ? 's' : ''} annoncé${n > 1 ? 's' : ''} depuis plus de 24 h — touchez pour les voir`, url: '#/todo', cat: 'eq',
+      i18n: { en: { title: 'Returns to receive', body: `${n} return${n > 1 ? 's' : ''} announced more than 24 h ago` }, nl: { title: 'Terugbrengingen te ontvangen', body: `${n} terugbrenging${n > 1 ? 'en' : ''} meer dan 24 u geleden aangekondigd` } } });
+  }
   // documents d'entreprise (assurances, VCA…) et certificats du personnel : prévenir les admins 30 jours avant, 7 jours avant et le jour de l'expiration
   const in30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
   const { data: subsD } = await sb.from('docs').select('id, project, data').eq('kind', 'sub').eq('deleted', false);

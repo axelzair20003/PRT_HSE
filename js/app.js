@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.39.0';
+export const APP_VERSION = '5.40.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -908,13 +908,15 @@ const TAB_PERM = { audits: 'audit', obs: 'obs', inc: 'incident', events: 'event'
 const ROUTE_MOD = [[/^\/(audits|insp\/)/, 'inspection'], [/^\/(observations|obs\/)/, 'observation'], [/^\/(incidents|incident\/)/, 'incident'], [/^\/(events|event\/)/, 'communication'],
   [/^\/(permits|permit\/)/, 'permit'], [/^\/rams/, 'rams'], [/^\/(lifts|lift\/)/, 'lifts'], [/^\/(equipment|equip\/|eqreq|stock\/|scan)/, 'equipment'], [/^\/(chemicals|chem\/)/, 'hazard'],
   [/^\/(actions|action\/)/, 'action'], [/^\/(metrics|metric\/)/, 'metrics'], [/^\/kb/, 'kb']];
+// v5.40 : un compte d'entreprise (sous-traitant) voit en lecture les permis et RAMS de son entreprise, même sans le droit de les demander
+const permLvl = p => { const l = cloud.level(p); return l === 'false' && p === 'permit' && cloud.mySub() ? 'view' : l; };
 /** menu de gauche : on masque les modules désactivés pour le projet ou non ouverts pour le compte, et les titres de groupe vides */
 function applyNavAccess() {
   document.querySelectorAll('#tabbar a[data-tab]').forEach(a => {
     const t = a.dataset.tab, m = TAB_MOD[t], perm = TAB_PERM[t];
     if (m && a.lastChild?.nodeType === 3) { a.dataset.l ||= a.lastChild.textContent.trim(); NAV_TITLES[a.dataset.l] = m; const want = modName(m, a.dataset.l); if (a.lastChild.textContent.trim() !== want && (PROJECT?.labels?.[m] || a.dataset.named)) { a.lastChild.textContent = want; a.dataset.named = PROJECT?.labels?.[m] ? '1' : ''; } }
     if (t === 'studio' && a.lastChild?.nodeType === 3) a.lastChild.textContent = cloud.isOwner() ? 'Espace créateur' : 'Configuration';
-    a.hidden = t === 'studio' ? !cloud.isAdmin() : (m && modOff(m)) || (perm && cloud.enabled && cloud.level(perm) === 'false');
+    a.hidden = t === 'studio' ? !cloud.isAdmin() : (m && modOff(m)) || (perm && cloud.enabled && permLvl(perm) === 'false');
   });
   document.querySelectorAll('#tabbar .side-g').forEach(g => {
     let n = g.nextElementSibling, any = false;
@@ -1066,6 +1068,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.40.0', 'Décembre 2026', ['Sous-traitant : il voit en lecture les permis et RAMS établis pour son entreprise ; un gros sous-traitant peut aussi recevoir le droit de les demander.', 'Équipement : rappel le matin quand un retour annoncé n’est pas réceptionné depuis plus de 24 h (détenteur et magasinier).', 'Lecture de FDS par l’IA : respecte l’interrupteur « Assistant IA » du projet.']],
   ['5.39.0', 'Décembre 2026', ['Produits dangereux : inventaire du chantier comme dans Oasis (statut, lieu de stockage, type de contenant, quantité maximale, surveillance de santé).', 'Nouvelle demande de stockage COSHH (check-list de 30 points, HSE M. puis HSE client) : chaque zone approuvée devient un lieu de stockage.', 'Mentions H, P et EUH choisies dans la liste officielle CLP ; avertissements FDS de plus de 5 ans, produit hors UE, CMR et isocyanates ; seul le HSE valide ou refuse un produit.', 'Langue : bouton en haut à droite.']],
   ['5.38.0', 'Décembre 2026', ['Équipement : chaque rôle voit ce qui le concerne. Le chef d’équipe peut demander du matériel, la direction et le client consultent le registre avec la conformité (3 feux verts, contrôles), tout le monde peut signaler un problème sur une fiche.', 'Le sous-traitant enregistre ses machines ; elles attendent les 3 feux verts du HSE.', 'Retour au magasin : bandeau clair pour le magasinier avec le problème signalé et le bouton « Réceptionner » ; le matériel signalé passe « À contrôler ».']],
   ['5.37.0', 'Décembre 2026', ['Chaque permis (feu, espace confiné, levage, fouille…) est un type de document à part avec son propre circuit de signatures.', 'Un permis inutile peut être retiré du projet et rétabli plus tard ; les permis déjà créés restent consultables.', 'Un projet peut être remis à un sous-traitant dès sa création : il fait lui-même toute la configuration.']],
@@ -4798,8 +4801,7 @@ async function vRegItem(kind, id) {
     // v4.81 : FDS (PDF) → proposition de fiche par l'IA ; rien n'est écrit tant que la personne n'a pas validé
     $('#q-ai').onchange = async e => {
       const file = e.target.files[0]; e.target.value = ''; if (!file) return;
-      if (!cloud.enabled) return toast('L’IA fonctionne en mode équipe (connexion nécessaire).', 5000);
-      if (!navigator.onLine) return toast('Pas de réseau : l’IA a besoin d’une connexion.', 5000);
+      if (!aiReady()) return; // v5.39.1 : respecte aussi « Assistant IA » coupé sur le projet
       if (file.size > 8e6 || !/pdf$/i.test(file.type || file.name)) return toast(AI_ERR.file, 5000);
       const wait = openSheet(`<h3>Lecture de la FDS…</h3><p class="muted">L’IA lit le document. Cela prend 10 à 40 secondes : gardez l’app ouverte.</p><div class="ai-wait"><i></i></div>`);
       let res;
@@ -10462,7 +10464,7 @@ async function render() {
     document.body.classList.toggle('is-fiche', /^\/(obs|action|incident|permit|rams|event|equip|chem|metric|lift|eqreq|start)\/[^/]+$|^\/(settings|privacy|start|projects|companies|team)$/.test(path));
     lateBadge();
     try {
-      const args = m.slice(1), perm = routePerm(path), lvl = perm ? cloud.level(perm) : 'all';
+      const args = m.slice(1), perm = routePerm(path), lvl = perm ? permLvl(perm) : 'all';
       const offMod = ROUTE_MOD.find(([re]) => re.test(path))?.[1];
       if (offMod && modOff(offMod)) { setTop({ title: 'Module non activé', back: '#/' }); fresh.innerHTML = `<div class="card empty-state">${ic('lock', 32)}<b>Ce module n’est pas utilisé sur le projet ${esc(PROJECT?.name || '')}</b><span class="muted">${cloud.isAdmin() ? `Vous pouvez l’activer dans <a href="#/project/${esc(PROJECT.id)}">les paramètres du projet</a>.` : 'Demandez à l’administrateur HSE de l’activer si besoin.'}</span></div>`; return; }
       if (lvl === 'false') { setTop({ title: 'Accès non autorisé', back: '#/' }); fresh.innerHTML = `<div class="card empty-state">${ic('lock', 32)}<b>Ce module n’est pas ouvert pour votre compte</b><span class="small">Demandez l’accès à un administrateur.</span></div>`; lastPath = path; window.scrollTo(0, 0); return; }
