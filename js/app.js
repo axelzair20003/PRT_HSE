@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.37.0';
+export const APP_VERSION = '5.38.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1057,6 +1057,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.38.0', 'Décembre 2026', ['Équipement : chaque rôle voit ce qui le concerne. Le chef d’équipe peut demander du matériel, la direction et le client consultent le registre avec la conformité (3 feux verts, contrôles), tout le monde peut signaler un problème sur une fiche.', 'Le sous-traitant enregistre ses machines ; elles attendent les 3 feux verts du HSE.', 'Retour au magasin : bandeau clair pour le magasinier avec le problème signalé et le bouton « Réceptionner » ; le matériel signalé passe « À contrôler ».']],
   ['5.37.0', 'Décembre 2026', ['Chaque permis (feu, espace confiné, levage, fouille…) est un type de document à part avec son propre circuit de signatures.', 'Un permis inutile peut être retiré du projet et rétabli plus tard ; les permis déjà créés restent consultables.', 'Un projet peut être remis à un sous-traitant dès sa création : il fait lui-même toute la configuration.']],
   ['5.36.7', 'Décembre 2026', ['Nouveau projet : le bouton « Créer le projet » est aligné sur le formulaire (ordinateur).']],
   ['5.36.6', 'Décembre 2026', ['Sur ordinateur, les barres de défilement grises sont remplacées par des barres fines et discrètes, qui n’apparaissent qu’au survol.', 'Mode sombre : la colonne de tri des tableaux et les emplacements de logo sont de nouveau lisibles.']],
@@ -3183,10 +3184,10 @@ function themeChoiceSheet(at) {
     <button class="btn block" data-close style="margin-top:10px">Annuler</button>`,
   (el, close) => el.addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; close(); createObservation({ ...at, themeRef: b.dataset.t }); }));
 }
-async function createObservation({ planId = null, pin = null, zone = '', themeRef = null, subId = null } = {}) {
+async function createObservation({ planId = null, pin = null, zone = '', themeRef = null, subId = null, eqId = null, description = '' } = {}) {
   const o = await db.put('observations', {
-    owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, date: todayISO(), type: null, themeRef, subId, planId, pin, zone,
-    description: '', immediate: '', photos: [], scores: {}, rate: false, inspectors: cloud.enabled ? cloud.myName() : (await getSettings()).inspector || '',
+    owner: cloud.uid(), projectId: PROJECT?.id || DEFAULT_PROJECT, date: todayISO(), type: null, themeRef, subId, planId, pin, zone, ...(eqId ? { eqId } : {}),
+    description, immediate: '', photos: [], scores: {}, rate: false, inspectors: cloud.enabled ? cloud.myName() : (await getSettings()).inspector || '',
   });
   markFresh(o); location.hash = '#/obs/' + o.id;
 }
@@ -5244,7 +5245,7 @@ function eqLawHTML(e) {
   return `<details class="card eq-law"><summary>${ic('book', 18)} Ce que dit la loi · ${esc(P.l)}</summary><ul>${L.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>`;
 }
 function eqShareText(e) {
-  const G = e.gates, S = EQ_ST[eqState(e)];
+  const G = e.gates, S = eqSt(e);
   return [`${e.name || EQ_FR[e.sub] || e.sub || 'Équipement'} · ${eqRef(e)}`, eqType(e), [e.manufacturer, e.model, e.serial ? 'N° ' + e.serial : ''].filter(Boolean).join(' · '),
     `Statut : ${S.fr}${eqStocked(e) ? ' · ' + eqStockFR(e) : ''}`,
     G ? `3 feux verts : ${['g1', 'g2', 'g3'].map((g, i) => `${i + 1} ${['ok', 'na'].includes(G[g]?.st) ? '✓' : '✗'}`).join('  ')}` : '',
@@ -5337,9 +5338,10 @@ async function vEquip(id) {
   if (e.bulk) { location.replace('#/stock/' + e.id); return; }
   eqNorm(e); await loadDir();
   if (EQ_FRESH.has(id)) onCleanup(() => eqDropIfEmpty(id));
-  if (!eqMgr() && (cloud.viewAs() || !isMine(e))) return vEquipLite(e);
+  if (!eqMgr() && (cloud.viewAs() || !isMine(e)) && !(eqSubMode() && e.owner === cloud.uid() && !cloud.viewAs())) return vEquipLite(e);
+  if (eqSubMode()) { e.subId = cloud.mySub(); e.ownership = 'sub'; } // v5.38 : machine du sous-traitant, toujours à son entreprise
   const { subList, plans, planList } = await maps();
-  const st = EQ_ST[eqState(e)], plan = plans[e.planId] || planList[0] || null, P = eqP(e);
+  const st = eqSt(e), plan = plans[e.planId] || planList[0] || null, P = eqP(e);
   const ehs = eqIsEhs(), store = eqIsStore(), edit = cloud.canEdit('registers');
   setTop({ title: e.name || EQ_FR[e.sub] || e.sub || 'Nouvel équipement', sub: 'Équipement QHSE · ' + eqRef(e), back: '#/equipment' });
   const save = debounce(() => db.put('equipment', e), 300);
@@ -5355,7 +5357,9 @@ async function vEquip(id) {
       : e.stock === 'store' && usable ? `<button class="btn primary" id="q-as">${ic('user', 18)} Attribuer</button>`
       : e.stock === 'repair' ? `<button class="btn primary" id="q-back">${ic('check', 18)} Réparé · remettre au magasin</button>` : '')
     : (e.stock === 'store' && usable && cloud.canEdit('registers') ? (myReq ? `<a class="btn" href="#/eqreq/${myReq.id}">Demande envoyée</a>` : `<button class="btn primary" id="q-req">${ic('send', 18)} Demander ce matériel</button>`) : '');
-  view.innerHTML = `
+  const RT = e.stock === 'out' && e.returning ? e.returning : null;
+  view.innerHTML = `${RT ? `<div class="eq-retban${RT.damaged ? ' bad' : ''}">${ic(RT.damaged ? 'alert' : 'undo', 22)}<span class="grow"><b>Retour annoncé par ${esc(eqHolder(e))} · ${dateFR(String(RT.at || '').slice(0, 10))}</b>
+      <small>${RT.damaged ? 'Problème signalé' : 'En bon état selon lui'}${RT.note ? ' : « ' + esc(RT.note) + ' »' : ''}${RT.damaged ? ' · ne pas remettre en stock sans contrôle' : ''}</small></span>${store ? `<button class="btn primary" id="q-ret2">Réceptionner</button>` : ''}</div>` : ''}
     <div class="card inc-head" style="box-shadow:inset 4px 0 0 ${st.c}, var(--sh-2)">
       <div class="row wrap" style="gap:8px"><span class="stage-chip" style="--sc:${st.c};--sf:${st.fg}">${st.fr}</span>${stocked ? `<span class="chip eq-stock s-${esc(e.stock)}">${esc(eqStockFR(e))}</span>` : ''}<span class="grow"></span><span class="muted small">${eqRef(e)}</span></div>
       <div class="act-head-title">${esc(e.name || EQ_FR[e.sub] || e.sub || 'Nouvel équipement')}</div>
@@ -5455,7 +5459,7 @@ async function vEquip(id) {
     if (ev.target.closest('#q-label')) { save.flush(); eqLabelsPDF([e]); return; }
     if (ev.target.closest('#q-share')) { save.flush(); eqShare(e); return; }
     if (ev.target.closest('#q-as')) { save.flush(); if (!usable) { toast(eqWhyNot(e), 4000); return; } eqGive([e], [], { onDone: () => render() }); return; }
-    if (ev.target.closest('#q-ret')) { save.flush(); eqReturnSheet(e, () => render()); return; }
+    if (ev.target.closest('#q-ret, #q-ret2')) { save.flush(); eqReturnSheet(e, () => render()); return; }
     const sl = ev.target.closest('[data-slip]');
     if (sl) { const m = e.moves[+sl.dataset.slip]; eqSlipPDF({ kind: m.t === 'out' ? 'out' : 'in', items: [e], name: m.t === 'out' ? personFull(m.to, m.toName) : m.sig.name, operator: m.operator || '', training: m.training || null, due: m.due || null, sig: m.sig, date: m.date, by: personFull(m.by, m.byName || '') }); return; }
     if (ev.target.closest('#q-sig')) {
@@ -5610,7 +5614,9 @@ async function vScan() {
   } catch { msg('Caméra indisponible : autorisez-la dans les réglages, ou prenez une photo de l’étiquette.'); $('.scan-wrap')?.classList.add('off'); }
 }
 async function vEquipList() {
-  if (!eqMgr()) return vEquipAsk();
+  if (eqSubMode()) return vEquipSub();
+  if (!eqBoard()) return vEquipAsk();
+  const ro = !eqMgr() && !cloud.canEdit('registers');
   setTop({ title: 'Équipement QHSE', sub: PROJECT?.name || '' });
   await loadDir();
   const { subs, subList } = await maps();
@@ -5635,18 +5641,19 @@ async function vEquipList() {
     eqF.shown = list;
     view.querySelectorAll('[data-qst]').forEach(a => a.classList.toggle('sel', a.dataset.qst === eqF.st && !!eqF.st));
     const pk = e => eqF.sel ? ` data-pick="${e.id}"` : '', on = e => eqF.sel?.has(e.id) ? ' picked' : '';
-    $('#qbody').innerHTML = `<div class="inc-cards">${ltCut('equip', list, '#qbody').map(e => { const S = EQ_ST[eqState(e)]; return `<a class="card link inc-card${on(e)}"${pk(e)} href="#/equip/${e.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
+    $('#qbody').innerHTML = `<div class="inc-cards">${ltCut('equip', list, '#qbody').map(e => { const S = eqSt(e); return `<a class="card link inc-card${on(e)}"${pk(e)} href="#/equip/${e.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
         <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${eqNext(e) ? 'avant le ' + dateFR(eqNext(e)) : ''}</span></div>
         <div class="act-title">${esc(e.name || EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr)}</div>
         <div class="muted small act-meta"><span class="ellip">${esc([EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr, e.serial ? 'N° ' + e.serial : '', e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '))}</span>${subs[e.subId] ? subChip(subs[e.subId]) : ''}</div>
         ${eqStocked(e) && e.stock !== 'scrap' ? `<div class="row eq-card-f"><span class="small eq-stock-line s-${esc(e.stock)} grow">${esc(eqStockFR(e))}</span>${act(e)}</div>` : ''}</a>`; }).join('') || '<div class="empty">Aucun équipement pour ce filtre.</div>'}</div>
       ${list.length ? `<div class="card items-table-wrap inc-table"><table class="items-table"><thead><tr><th>Équipement</th><th>Statut</th><th>N° de série</th><th>Prochain contrôle</th><th>Magasin</th><th>Entreprise</th><th></th></tr></thead><tbody>
-        ${ltCut('equip', list, '#qbody').map(e => { const S = EQ_ST[eqState(e)]; return `<tr data-href="#/equip/${e.id}"${pk(e)} class="${on(e)}"><td>${eqF.sel ? `<span class="eq-pickbox">${eqF.sel.has(e.id) ? ic('check', 14) : ''}</span>` : ''}<a href="#/equip/${e.id}"><b>${esc(eqName(e))}</b></a><div class="muted small">${esc([EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr, e.zone ? 'zone ' + e.zone : '', eqRef(e)].filter(Boolean).join(' · '))}</div></td><td><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span></td><td>${esc(e.serial || '')}</td>
+        ${ltCut('equip', list, '#qbody').map(e => { const S = eqSt(e); return `<tr data-href="#/equip/${e.id}"${pk(e)} class="${on(e)}"><td>${eqF.sel ? `<span class="eq-pickbox">${eqF.sel.has(e.id) ? ic('check', 14) : ''}</span>` : ''}<a href="#/equip/${e.id}"><b>${esc(eqName(e))}</b></a><div class="muted small">${esc([EQ_FR[e.sub] || e.sub || e.subOther || EQ_CATS[e.cat]?.fr, e.zone ? 'zone ' + e.zone : '', eqRef(e)].filter(Boolean).join(' · '))}</div></td><td><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span></td><td>${esc(e.serial || '')}</td>
           <td>${eqNext(e) ? dateFR(eqNext(e)) : '—'}</td><td>${esc(eqStocked(e) ? eqStockFR(e) : '—')}</td><td>${esc(subs[e.subId]?.name || mainCo())}</td><td class="eq-act">${act(e)}</td></tr>`; }).join('')}</tbody></table></div>` : ''}${!mgr && cloud.canEdit('registers') ? `<div class="card eq-ask"><b>Vous ne trouvez pas ce qu’il vous faut ?</b><span class="muted small">Le magasinier vous répond et vous attribue le matériel.</span><button type="button" class="btn primary block" id="q-ask2">${ic('send', 18)} Faire une demande de matériel</button></div>` : ''}`;
     view.querySelectorAll('tr[data-href]').forEach(r => r.onclick = x => { if (eqF.sel || x.target.closest('a, button')) return; location.hash = r.dataset.href; });
     eqSelBar(list);
   };
   view.innerHTML = `<div class="eq-top">${mgr ? `<button class="btn primary big mod-new eq-cta" id="q-new">${ic('plus')}<span><span class="lbl-l">Enregistrer un équipement</span><span class="lbl-s">Nouvel équipement</span><small>Nouveau matériel arrivé sur le chantier · il passe par les 3 feux verts</small></span></button>`
+      : ro ? '<p class="eq-intro">Registre du chantier en lecture : état, contrôles et mise en service de chaque équipement. Vous pouvez signaler un problème depuis une fiche.</p>'
       : '<p class="eq-intro">Choisissez dans la liste le matériel « Utilisable · Au magasin » et touchez « Demander ». Si vous ne trouvez pas, faites une demande en bas de la liste.</p>'}
 </div>
     <div class="inc-tabs eq-tabs">${[['list', 'Équipements'], ['people', 'Par conducteur'], ...(bulkL.length ? [['stock', 'Stock']] : [])].map(([k, l]) => `<button type="button" class="${eqF.view === k ? 'on' : ''}" data-qv="${k}">${l}${k === 'people' && all.some(eqLate) ? ' <span class="eq-n">' + all.filter(eqLate).length + '</span>' : k === 'stock' && bulkL.some(stLow) ? ' <span class="eq-n">' + bulkL.filter(stLow).length + '</span>' : ''}</button>`).join('')}<a class="eq-reqtab" href="#/eqreqs">${mgr ? 'Demandes' : 'Mes demandes'}${nReq ? ` <span class="eq-n">${nReq}</span>` : ''}</a></div>
@@ -5654,7 +5661,7 @@ async function vEquipList() {
     ${eqF.view === 'list' ? `<div class="glance ev-glance eq-kpi"><a data-qst="store"><b>${all.filter(e => e.stock === 'store' && eqUsable(e)).length}</b><span>Disponible</span></a><a data-qst="assigned"><b>${all.filter(e => e.stock === 'out').length}</b><span>Attribué</span></a><a data-qst="todo" class="${n('overdue') + n('out') ? 'is-late' : ''}"><b>${n('gates') + n('overdue') + n('due') + n('out') + n('repair')}</b><span>À régler</span></a></div>
     <div class="btns eq-sels"><select class="in" id="q-fcat"><option value="">Tous les types</option>${Object.entries(EQ_CATS).filter(([k]) => !EQ_HIDE_CAT.includes(k) || all.some(e => e.cat === k)).map(([k, c]) => `<option value="${k}" ${eqF.cat === k ? 'selected' : ''}>${esc(c.fr || c.l)}</option>`).join('')}</select>
       <select class="in" id="q-fsub"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${eqF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
-    <button type="button" class="btn ${eqF.sel ? 'primary' : ''}" id="q-sel">${ic('check', 18)} ${eqF.sel ? 'Terminer la sélection' : 'Sélectionner plusieurs'}</button></div></div>` : ''}
+    ${mgr ? `<button type="button" class="btn ${eqF.sel ? 'primary' : ''}" id="q-sel">${ic('check', 18)} ${eqF.sel ? 'Terminer la sélection' : 'Sélectionner plusieurs'}</button>` : ''}</div></div>` : ''}
     <div id="qbody"></div>
     ${eqF.view === 'list' && (scrapL.length || eqF.scrap) ? `<button class="btn block ghost" id="q-scr" style="margin-top:12px">${eqF.scrap ? 'Revenir au matériel en service' : `Voir le matériel au rebut (${scrapL.length})`}</button>` : ''}
     ${!mgr && cloud.canEdit('registers') ? `<button class="btn block ghost" id="q-reg" style="margin-top:12px">${ic('plus', 18)} Enregistrer un équipement (ex. machine d’un sous-traitant)</button>` : ''}`;
@@ -5731,6 +5738,12 @@ function eqSelBar(list) {
 function eqIsStore() { return cloud.hasPerm('store'); }
 function eqIsEhs() { return cloud.hasPerm('eqEhs'); }
 const eqMgr = () => eqIsStore() || eqIsEhs();
+// v5.38 : qui voit le registre complet (direction, client, coordinateur) ; le sous-traitant ne voit que ses machines
+const EQ_FIELD = ['site', 'foreman', 'worker', 'crane', 'operator', 'rigger', 'firstaid', 'store', 'sub', 'visitor', 'other'];
+const eqBoard = () => eqMgr() || ['pm', 'cm', 'ctx'].includes(cloud.myJob()) || (cloud.level('registers') === 'view' && !EQ_FIELD.includes(cloud.myJob()));
+const eqSubMode = () => !eqMgr() && !!cloud.mySub();
+const EQ_RET_BAD = { fr: 'À contrôler', c: '#B45309', fg: '#fff' };
+const eqSt = e => e.stock === 'out' && e.returning?.damaged ? EQ_RET_BAD : EQ_ST[eqState(e)];
 /** recherche tolérante : chaque mot tapé doit se trouver (ou presque : 1 faute à partir de 4 lettres) dans le texte */
 function lev1(a, b) { if (Math.abs(a.length - b.length) > 1) return false; let i = 0, j = 0, d = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } } return d + (a.length - i) + (b.length - j) <= 1; }
 function fuzzyHit(toks, hay) { const words = hay.split(/[^a-z0-9]+/).filter(Boolean); return toks.every(t => hay.includes(t) || (t.length >= 4 && words.some(w => lev1(t, w.slice(0, t.length)) || lev1(t, w.slice(0, t.length + 1)) || lev1(t, w.slice(0, t.length - 1))))); }
@@ -5770,8 +5783,8 @@ async function vEquipAsk() {
     view.querySelectorAll('#ak-body tr[data-href]').forEach(r => r.onclick = x => { if (x.target.closest('a, button')) return; location.hash = r.dataset.href; });
     const lbl = $('#ak-free-l'); if (lbl) lbl.textContent = q && !list.length ? `Demander « ${askF.q.trim()} » au magasinier` : 'Faire une demande de matériel';
   };
-  view.innerHTML = `<div class="eq-ask-top"><p class="eq-intro">Cherchez le matériel et touchez <b>Demander</b> : le magasinier vous l’attribue.</p>
-    <div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>Mes demandes</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div></div>
+  view.innerHTML = `<div class="eq-ask-top"><p class="eq-intro">${canAsk ? 'Cherchez le matériel et touchez <b>Demander</b> : le magasinier vous l’attribue.' : 'Le matériel du chantier : ouvrez une fiche pour voir son état ou signaler un problème.'}</p>
+    ${canAsk || reqs.length ? `<div class="eq-tools eq-tools-1"><a class="btn" href="#/eqreqs">${ic('clipboard', 18)}<span>Mes demandes</span>${nReq ? `<span class="eq-n">${nReq}</span>` : ''}</a></div>` : ''}</div>
     ${mine.length ? `<section class="eqb"><div class="eqb-h"><b>Mon matériel</b><span class="eqb-n">${mine.length}</span></div><div class="card eqb-c">${mine.map(e => `<div class="eqr"><a class="grow eqr-l" href="#/equip/${e.id}"><span class="eqr-dot" style="--c:${eqLate(e) ? '#C62828' : '#1565C0'}"></span><span class="grow"><b class="ellip">${esc(eqName(e))}</b><small class="ellip">${esc([info(e), e.due ? (eqLate(e) ? 'retour en retard · ' : 'à rendre le ') + dateFR(e.due) : ''].filter(Boolean).join(' · '))}</small></span></a>${!e.received ? `<button type="button" class="btn small primary" data-rcv="${e.id}">Bien reçu</button>` : e.returning ? '<span class="eqr-tag ann">Retour annoncé</span>' : `<button type="button" class="btn small" data-ret="${e.id}">${ic('undo', 16)} Je le rapporte</button>`}</div>`).join('')}</div></section>` : ''}
     <div class="eq-fbar"><div class="lt-wrap eq-ask-s"><label class="lt-s">${ic('search', 18)}<input class="lt-q" id="ak-q" type="search" placeholder="Nom, type ou n° de série…" value="${esc(askF.q)}" aria-label="Rechercher" enterkeyhint="search" autocomplete="off"></label></div>
     <div class="glance ev-glance eq-kpi"><a data-ast="free"><b>0</b><span>Disponible</span></a><a data-ast="busy"><b>0</b><span>Déjà pris</span></a><a data-ast="all"><b>0</b><span>Tout</span></a></div>
@@ -5789,9 +5802,30 @@ async function vEquipAsk() {
     const r = ev.target.closest('[data-rcv]'); if (r) { ev.preventDefault(); const e = all.find(x => x.id === r.dataset.rcv); if (e) { e.received = { date: todayISO(), by: u }; await db.put('equipment', e); toast('Réception confirmée'); render(); } }
   });
 }
+/** v5.38 : conformité en lecture (direction, client, coordinateur) : 3 feux verts, contrôles, documents */
+function eqConfHTML(e) {
+  const G = e.gates, GL = [['g1', 'Commande'], ['g2', 'Livraison'], ['g3', 'Mise en service']], gs = s => s === 'ok' ? ['ok', 'Validé'] : s === 'na' ? ['ok', 'Sans objet'] : ['todo', 'À faire'];
+  const reqs = eqReqs(e);
+  return `<div class="section-head"><span>Conformité</span></div><div class="card eq-conf">
+    ${G ? `<div class="eq-conf-g">${GL.map(([k, l]) => { const [c, t] = gs(G[k]?.st); return `<span class="eq-cg ${c}">${ic(c === 'ok' ? 'check' : 'clock', 14)}<b>${l}</b><small>${t}</small></span>`; }).join('')}</div>` : ''}
+    ${reqs.length ? `<table class="eq-conf-t"><tbody>${reqs.map(r => `<tr><td>${esc(EQ_REQ[r][0])}</td><td>${e.last?.[r] ? dateFR(e.last[r]) : '—'}</td><td class="${e.next?.[r] && e.next[r] < todayISO() ? 'late' : ''}">${e.next?.[r] ? 'avant le ' + dateFR(e.next[r]) : '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small" style="margin:0">Aucun contrôle périodique exigé.</p>'}
+    <div class="eq-conf-d">${e.certLink ? `<a class="btn small-btn" href="${esc(e.certLink)}" target="_blank" rel="noopener">${ic('file', 16)} Certificats</a>` : ''}${e.manualLink ? `<a class="btn small-btn" href="${esc(e.manualLink)}" target="_blank" rel="noopener">${ic('file', 16)} Notice</a>` : ''}${!e.certLink && !e.manualLink ? '<span class="muted small">Aucun document relié.</span>' : ''}</div></div>`;
+}
+/** v5.38 : le sous-traitant enregistre ses machines ; elles attendent les 3 feux verts du HSE */
+async function vEquipSub() {
+  const sid = cloud.mySub(), { subs } = await maps();
+  setTop({ title: 'Mes machines', sub: subs[sid]?.name || PROJECT?.name || '' });
+  const list = (await pAll('equipment')).filter(e => !e.deleted && !e.bulk && (e.subId === sid || (e.owner && e.owner === cloud.uid()))).map(eqNorm).sort((a, b) => eqName(a).localeCompare(eqName(b), 'fr'));
+  view.innerHTML = `<p class="eq-intro">Chaque machine que votre entreprise amène sur le chantier passe par les <b>3 feux verts</b> du HSE (commande, livraison, mise en service) avant d’être utilisée. Joignez la déclaration CE, la notice en FR ou NL et le dernier rapport de contrôle.</p>
+    ${cloud.canEdit('registers') ? `<button class="btn primary big block" id="sq-new">${ic('plus')} Enregistrer une machine</button>` : ''}
+    <div class="inc-cards" style="margin-top:12px">${list.map(e => { const S = eqSt(e); return `<a class="card link inc-card" href="#/equip/${e.id}" style="box-shadow:inset 4px 0 0 ${S.c}, var(--sh-1)">
+      <div class="row" style="gap:8px"><span class="stage-chip" style="--sc:${S.c};--sf:${S.fg}">${S.fr}</span><span class="grow"></span><span class="muted small">${eqRef(e)}</span></div>
+      <div class="act-title">${esc(eqName(e))}</div><div class="muted small act-meta"><span class="ellip">${esc([eqType(e), e.serial ? 'N° ' + e.serial : '', eqNext(e) ? 'contrôle avant le ' + dateFR(eqNext(e)) : ''].filter(Boolean).join(' · '))}</span></div></a>`; }).join('') || '<div class="empty">Aucune machine enregistrée pour votre entreprise.</div>'}</div>`;
+  $('#sq-new')?.addEventListener('click', () => newEquip({ cat: 'plant', sub: 'Excavator', ownership: 'sub', subId: sid, reqs: ['ii', 'ei'] }));
+}
 /** fiche vue par le conducteur : l'essentiel, sans gestion */
 async function vEquipLite(e) {
-  const u = cloud.uid(), S = EQ_ST[eqState(e)], usable = eqUsable(e);
+  const u = cloud.uid(), S = eqSt(e), usable = eqUsable(e);
   setTop({ title: eqName(e), sub: 'Matériel · ' + eqRef(e), back: '#/equipment' });
   const myReq = (await pAll('eqreqs')).find(r => !r.deleted && r.eqId === e.id && r.owner === u && r.status === 'pending');
   const mine = e.stock === 'out' && e.holder === u;
@@ -5807,12 +5841,15 @@ async function vEquipLite(e) {
         ${!mine && e.stock === 'store' && usable && cloud.canEdit('registers') ? (myReq ? `<a class="btn" href="#/eqreq/${myReq.id}">Demande envoyée</a>` : `<button class="btn primary" id="l-ask">${ic('send', 18)} Demander ce matériel</button>`) : ''}
         ${!usable && !mine ? `<p class="muted small" style="margin:0">Pas disponible pour le moment.</p>` : ''}
         ${mine ? `<button class="btn danger" id="l-ko">${ic('alert', 18)} Signaler un problème · hors service</button>` : ''}
-      </div></div>
+      </div>
+      ${!mine && cloud.canEdit('obs') ? `<div class="flow-2" style="display:grid;margin-top:8px"><button class="btn danger" id="l-obs">${ic('alert', 18)} Signaler un problème</button></div>` : ''}</div>
+    ${eqBoard() ? eqConfHTML(e) : ''}
     ${e.manualLink ? `<a class="btn block" href="${esc(e.manualLink)}" target="_blank" rel="noopener" style="margin-bottom:12px">${ic('file', 18)} Notice d’utilisation</a>` : ''}`;
   $('#l-rcv')?.addEventListener('click', async () => { e.received = { date: todayISO(), by: u }; await db.put('equipment', e); toast('Réception confirmée'); render(); });
   $('#l-ret')?.addEventListener('click', () => eqAnnounceSheet(e, render));
   $('#l-unret')?.addEventListener('click', () => eqCancelAnnounce(e, render));
   $('#l-ask')?.addEventListener('click', () => newEqReq({ eqId: e.id, cat: e.cat, what: eqName(e) }));
+  $('#l-obs')?.addEventListener('click', () => createObservation({ eqId: e.id, zone: e.zone || '', subId: e.subId || null, description: `Équipement ${eqRef(e)} · ${eqName(e)} : ` }));
   $('#l-ko')?.addEventListener('click', async () => {
     if (!await confirmBox('Mettre hors service ?', 'Le magasinier et l’EHS verront le problème. Ne l’utilisez plus.', 'Hors service')) return;
     e.outOfService = true; await db.put('equipment', e); toast('Signalé : hors service'); render();
@@ -5852,7 +5889,7 @@ function eqPickSheet(eqs, { title = 'Choisir le matériel', pre = [], cat = '', 
   if (!free.length && !bulk.length) {
     const wait = eqs.filter(e => !e.bulk && !e.deleted && eqStocked(e) && e.stock === 'store' && !eqUsable(e)).slice(0, 12);
     openSheet(`<h3>Rien n’est prêt à être attribué</h3><p class="muted small" style="margin-top:0">Un équipement doit être « Utilisable » : ses 3 feux verts et ses contrôles à jour.</p>
-      ${wait.length ? `<div class="eq-person-l">${wait.map(e => `<a href="#/equip/${e.id}" data-close><span class="grow ellip">${esc(eqName(e))}</span><small>${esc(eqState(e) === 'gates' ? ['g1', 'g2', 'g3'].filter(g => !['ok', 'na'].includes(e.gates?.[g]?.st)).map(g => 'feu ' + g.slice(1)).join(', ') + ' à faire' : EQ_ST[eqState(e)].fr)}</small></a>`).join('')}</div>` : '<p class="small">Aucun équipement au magasin : enregistrez-en un d’abord.</p>'}
+      ${wait.length ? `<div class="eq-person-l">${wait.map(e => `<a href="#/equip/${e.id}" data-close><span class="grow ellip">${esc(eqName(e))}</span><small>${esc(eqState(e) === 'gates' ? ['g1', 'g2', 'g3'].filter(g => !['ok', 'na'].includes(e.gates?.[g]?.st)).map(g => 'feu ' + g.slice(1)).join(', ') + ' à faire' : eqSt(e).fr)}</small></a>`).join('')}</div>` : '<p class="small">Aucun équipement au magasin : enregistrez-en un d’abord.</p>'}
       <div style="display:grid;gap:10px;margin-top:12px"><button class="btn block" data-close>Fermer</button></div>`);
     return;
   }
@@ -6105,13 +6142,13 @@ async function homeInbox(acts, subs, prof, opt = {}) {
       ...rams.filter(r => r.owner === u && (r.status === 'pending' || (r.status === 'refused' && recent(r.refusal?.at)))).map(r => R('#/rams/' + r.id, r.ref, `RAMS · ${r.name || ''}`, r.status === 'refused' ? (r.refusal?.note || 'Refusée') : `En attente · étape ${(r.step || 0) + 1}/${flowOf('rams').length}`, r.startDate, RSTATUS[r.status] ? { t: RSTATUS[r.status].fr, c: RSTATUS[r.status].c, fg: RSTATUS[r.status].fg } : null, r.status === 'refused'))] },
     { k: 'met', t: 'Indicateurs HSE à valider ou à corriger', c: '#0B7285', icon: 'chart', rows: [...mets.filter(canValidate).map(m => R('#/metric/' + m.id, metRef(m), `Indicateurs ${metLabel(m)}`, `${nf(metHours(m))} h · par ${personFull(m.owner, m.reporterName || '—')}`, null, { t: 'À valider', c: '#F5B400', fg: '#1A1A1A' })),
       ...mets.filter(m => m.owner === u && m.status === 'returned').map(m => R('#/metric/' + m.id, metRef(m), `Indicateurs ${metLabel(m)}`, m.returned?.note || 'Renvoyé', null, { t: 'Renvoyé', c: '#C62828' }, true))] },
-    { k: 'eq', t: 'Équipements à contrôler', c: '#AD1457', icon: 'extinguisher', rows: eqs.map(e => R('#/equip/' + e.id, eqRef(e), e.name || e.sub || eqType(e), [eqType(e), e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '), eqNext(e), { t: EQ_ST[eqState(e)].fr, c: EQ_ST[eqState(e)].c, fg: EQ_ST[eqState(e)].fg }, eqState(e) === 'overdue')) },
+    { k: 'eq', t: 'Équipements à contrôler', c: '#AD1457', icon: 'extinguisher', rows: eqs.map(e => R('#/equip/' + e.id, eqRef(e), e.name || e.sub || eqType(e), [eqType(e), e.zone ? 'Zone ' + e.zone : ''].filter(Boolean).join(' · '), eqNext(e), { t: eqSt(e).fr, c: eqSt(e).c, fg: eqSt(e).fg }, eqState(e) === 'overdue')) },
     { k: 'mann', t: 'Retours de matériel annoncés', c: '#B45309', icon: 'undo', rows: annRet.map(e => R('#/equip/' + e.id, eqRef(e), eqName(e), ['Rapporté par ' + eqHolder(e), e.returning.damaged ? 'problème signalé' : '', e.returning.note || ''].filter(Boolean).join(' · '), String(e.returning.at || '').slice(0, 10), e.returning.damaged ? { t: 'À contrôler', c: '#C62828' } : { t: 'Retour annoncé', c: '#F5B400', fg: '#1A1A1A' })) },
     { k: 'mreq', t: 'Demandes de matériel à traiter', c: '#B45309', icon: 'clipboard', rows: mreq.map(r => R('#/eqreq/' + r.id, rqRef(r), `${r.qty > 1 ? r.qty + ' × ' : ''}${r.what}`, personFull(r.owner, r.byName), r.from, { t: 'À traiter', c: '#F5B400', fg: '#1A1A1A' })) },
     { k: 'gate', t: 'Équipements : feux verts à valider', c: '#5C6B7A', icon: 'extinguisher', rows: gateEq.map(e => R('#/equip/' + e.id, eqRef(e), e.name || EQ_FR[e.sub] || e.sub || eqType(e), !e.gates.g1?.st ? 'Feu 1 · commande' : !e.gates.g2?.st ? 'Feu 2 · documents de livraison, puis feu 3' : 'Feu 3 · mise en service', e.arrival, { t: 'Mise en service', c: '#5C6B7A' })) },
     { k: 'mret', t: 'Retours de matériel en retard', c: '#C62828', icon: 'clock', rows: lateRet.map(e => R('#/equip/' + e.id, eqRef(e), eqName(e), 'Chez ' + eqHolder(e), e.due, { t: 'En retard', c: '#C62828' }, true)) },
     { k: 'mlow', t: 'Stock bas', c: '#B45309', icon: 'alert', rows: lowSt.map(a => R('#/stock/' + a.id, '', a.name, `${a.qty || 0} ${a.unit || 'pièces'} · alerte à ${a.min || 0}`, null, { t: 'Stock bas', c: '#B45309' })) },
-    { k: 'mymat', t: 'Matériel attribué à moi', c: '#2E7D32', icon: 'extinguisher', rows: myEq.map(e => R('#/equip/' + e.id, eqRef(e), eqName(e), [e.operator ? 'Opérateur : ' + e.operator : eqType(e), e.due ? 'retour le ' + dateFR(e.due) : ''].filter(Boolean).join(' · '), e.due || eqNext(e), !e.received ? { t: 'À confirmer', c: '#F5B400', fg: '#1A1A1A' } : e.returning ? { t: 'Retour annoncé', c: '#1565C0' } : eqLate(e) ? { t: 'Retour en retard', c: '#C62828' } : { t: EQ_ST[eqState(e)].fr, c: EQ_ST[eqState(e)].c, fg: EQ_ST[eqState(e)].fg }, eqLate(e) || eqState(e) === 'overdue')) },
+    { k: 'mymat', t: 'Matériel attribué à moi', c: '#2E7D32', icon: 'extinguisher', rows: myEq.map(e => R('#/equip/' + e.id, eqRef(e), eqName(e), [e.operator ? 'Opérateur : ' + e.operator : eqType(e), e.due ? 'retour le ' + dateFR(e.due) : ''].filter(Boolean).join(' · '), e.due || eqNext(e), !e.received ? { t: 'À confirmer', c: '#F5B400', fg: '#1A1A1A' } : e.returning ? { t: 'Retour annoncé', c: '#1565C0' } : eqLate(e) ? { t: 'Retour en retard', c: '#C62828' } : { t: eqSt(e).fr, c: eqSt(e).c, fg: eqSt(e).fg }, eqLate(e) || eqState(e) === 'overdue')) },
     { k: 'evinv', t: 'Formations et réunions où je suis invité', c: '#6A1B9A', icon: 'megaphone', rows: evInv.map(e => R('#/event/' + e.id, '', `${(EVENT_TYPES[e.type] || EVENT_TYPES.comm).l} · ${e.title || ''}`, [e.time ? 'à ' + e.time : '', e.zone ? 'zone ' + e.zone : '', e.presenter ? 'par ' + e.presenter : ''].filter(Boolean).join(' · '), e.date, { t: e.date === todayISO() ? 'Aujourd’hui' : 'Invité', c: '#6A1B9A' })) },
     { k: 'scert', t: 'Certificats du personnel à renouveler', c: '#0B7285', icon: 'users', rows: (admin ? Object.values(subs) : []).filter(x => !x.archived).flatMap(x => staffAlerts(x).map(({ w, c }) => R('#/sub/' + x.id, '', `${w.name} · ${c.type}`, x.name, c.expiry, { t: docState(c).fr, c: docState(c).c }, docState(c).k === 'expired'))) },
     { k: 'sdoc', t: 'Documents d’entreprise à renouveler', c: '#6D4C41', icon: 'file', rows: (admin ? Object.values(subs) : []).filter(x => !x.archived).flatMap(x => subDocAlerts(x).map(d => R('#/sub/' + x.id, '', `${x.name} · ${d.type}`, d.label || '', d.expiry, { t: docState(d).fr, c: docState(d).c }, docState(d).k === 'expired'))) },
@@ -6361,7 +6398,7 @@ async function vMap(q) {
       c: l => liftCol(l), what: l => [l.crane?.model, l.maxLoad ? l.maxLoad + ' t' : '', l.radius ? l.radius + ' m' : ''].filter(Boolean).join(' · '), text: l => l.title || l.ref, href: '#/lift/', date: l => l.startDate || '', one: 'levage',
       key: [], F: [] },
     equip: { L: eqs, mod: 'registers', ok: () => true, el: e => { eqNorm(e); return EQ_FR[e.sub] || e.sub || EQ_CATS[e.cat]?.fr || 'Autre'; }, icon: e => EQ_IC[eqNorm(e).sub] || 'shield',
-      c: e => EQ_PST[eqState(e)], what: e => EQ_ST[eqState(e)].fr, text: e => e.name || eqType(e), href: '#/equip/', date: e => eqNext(e) || '', due: true, one: 'équipement',
+      c: e => EQ_PST[eqState(e)], what: e => eqSt(e).fr, text: e => e.name || eqType(e), href: '#/equip/', date: e => eqNext(e) || '', due: true, one: 'équipement',
       key: [[PST.ok, 'Contrôle à jour'], [PST.watch, 'Contrôle bientôt'], [PST.bad, 'Contrôle en retard'], [PST.off, 'Hors service']],
       F: [['st', 'État du contrôle', Object.entries(EQ_ST).map(([k, v]) => [k, v.fr]), e => eqState(e)], ['cat', 'Catégorie', Object.entries(EQ_CATS).map(([k, v]) => [k, v.fr || v.l]), e => eqNorm(e).cat], ['own', 'Propriétaire', Object.entries(EQ_OWN), e => e.ownership]] },
     chem: { L: chems, mod: 'registers', ok: () => true, el: () => '', icon: () => 'flask', c: x => CH_ST_C[chStage(x)] || PST.watch,
@@ -6393,7 +6430,7 @@ async function vMap(q) {
     if (cloud.can('incident')) for (const i of incs) if (onPlan(i) && incOpen(i)) add(i, incGrave(i) ? 'grave' : 'inc', incGrave(i) ? 3 : 2, { id: 'g:inc:' + i.id, icon: 'alert', color: incGrave(i) ? PST.bad : PST.watch, what: incGrave(i) ? 'Incident grave' : 'Incident ouvert', text: i.title || i.ref, href: '#/incident/' + i.id, date: i.date });
     for (const a of acts) if (onPlan(a) && a.status !== 'Closed') add(a, isLate(a) ? 'late' : 'act', isLate(a) ? 2 : 1, { id: 'a:' + a.id, icon: 'action', color: isLate(a) ? PST.bad : PST.watch, what: isLate(a) ? 'Action en retard' : 'Action ouverte', text: a.corrective || a.observation, href: '#/action/' + a.id, date: a.dueDate });
     for (const o of obs) if (onPlan(o) && (o.date || '') >= since() && (o.type === 'act' || o.type === 'condition')) add(o, o.type === 'act' ? 'unsafe' : 'cond', o.type === 'act' ? 2 : 1, { id: 'o:' + o.id, icon: 'eye', color: OBS_ST[o.type], what: OBS_TYPES[o.type]?.l || 'Observation', text: o.description, href: '#/obs/' + o.id, date: o.date });
-    if (cloud.can('registers')) for (const e of eqs) if (onPlan(e) && ['overdue', 'out'].includes(eqState(e))) add(e, 'eq', 1, { id: 'g:equip:' + e.id, icon: EQ_IC[eqNorm(e).sub] || 'shield', color: EQ_PST[eqState(e)], what: EQ_ST[eqState(e)].fr, text: e.name || eqType(e), href: '#/equip/' + e.id, date: eqNext(e) });
+    if (cloud.can('registers')) for (const e of eqs) if (onPlan(e) && ['overdue', 'out'].includes(eqState(e))) add(e, 'eq', 1, { id: 'g:equip:' + e.id, icon: EQ_IC[eqNorm(e).sub] || 'shield', color: EQ_PST[eqState(e)], what: eqSt(e).fr, text: e.name || eqType(e), href: '#/equip/' + e.id, date: eqNext(e) });
     return [...m.values()];
   };
   const RISK_TXT = [['grave', 'incident grave', 'incidents graves'], ['inc', 'incident', 'incidents'], ['late', 'action en retard', 'actions en retard'], ['unsafe', 'acte dangereux', 'actes dangereux'], ['cond', 'condition dangereuse', 'conditions dangereuses'], ['act', 'action ouverte', 'actions ouvertes'], ['eq', 'équipement non conforme', 'équipements non conformes']];
@@ -9523,7 +9560,7 @@ async function projDossier(p) {
   const evs = (await get('events')).map(evNorm);
   add('Formations et toolbox', ['Date', 'Type', 'Sujet', 'Animé par', 'Participants', 'Zone'], evs.map(e => [D(e.date), (EVENT_TYPES[e.type] || EVENT_TYPES.comm).l, e.title || '', e.presenter || '', (e.attendees || []).length || e.headcount || '', e.zone || '']), [12, 18, 40, 20, 12, 10]);
   const eqs = await get('equipment');
-  add('Équipements', ['Nom', 'Type', 'État', 'Prochain contrôle', 'Zone', 'Entreprise'], eqs.map(e => [e.name || '', EQ_FR[e.sub] || e.sub || '', EQ_ST[eqState(e)]?.fr || '', D(eqNext(e)), e.zone || '', co(e)]), [24, 24, 18, 16, 10, 22]);
+  add('Équipements', ['Nom', 'Type', 'État', 'Prochain contrôle', 'Zone', 'Entreprise'], eqs.map(e => [e.name || '', EQ_FR[e.sub] || e.sub || '', eqSt(e)?.fr || '', D(eqNext(e)), e.zone || '', co(e)]), [24, 24, 18, 16, 10, 22]);
   const chems = await get('chemicals');
   add('Produits dangereux', ['Produit', 'Fabricant', 'Entreprise', 'Zone'], chems.map(c => [c.name || '', c.manufacturer || '', co(c), c.zone || '']), [30, 22, 22, 10]);
   await loadStaff();

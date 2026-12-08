@@ -1449,7 +1449,7 @@ h1, h2, h3, .section-head { letter-spacing: -0.01em; text-wrap: balance; }
 .eq-pk-t { display: grid; gap: 1px; min-width: 0; }
 
 /* v4.63 — demandes visibles aussi sur PC, stock en quantité, vue par conducteur */
-.rq-cards { display: grid; gap: 10px; }
+.rq-cards { display: grid; gap: 10px; } .rq-cards > * { min-width: 0; }
 @media (min-width: 1024px) { .rq-cards { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); } }
 .eq-tabs { margin: 0 0 12px; }
 .eq-tabs .eq-n { margin-left: 4px; }
@@ -3622,3 +3622,16 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; c
 /* v5.37 : remise du projet visible en haut du hub */
 button.hub-step.hub-ho { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; margin: 10px 0 2px; border: 1px dashed var(--brand-2, #2563EB); }
 button.hub-step.hub-ho .hub-dot { background: color-mix(in srgb, var(--brand-2, #2563EB) 14%, transparent); color: var(--brand-2, #2563EB); }
+/* v5.38 : retour annoncé (magasinier) et conformité en lecture */
+.eq-retban { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 12px; border-radius: 14px; background: color-mix(in srgb, #1565C0 10%, var(--surface)); color: var(--text); border: 1px solid color-mix(in srgb, #1565C0 35%, transparent); }
+.eq-retban.bad { background: color-mix(in srgb, #B45309 13%, var(--surface)); border-color: color-mix(in srgb, #B45309 45%, transparent); }
+.eq-retban > .ic { color: #1565C0; flex: none; } .eq-retban.bad > .ic { color: #B45309; }
+.eq-retban b { display: block; font-size: 15px; } .eq-retban small { display: block; color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+.eq-retban .btn { flex: none; }
+.eq-conf { display: grid; gap: 12px; }
+.eq-conf-g { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.eq-cg { display: grid; justify-items: center; gap: 2px; padding: 8px 4px; border-radius: 12px; background: var(--surface-2, #F2F4F7); text-align: center; }
+.eq-cg b { font-size: 13px; } .eq-cg small { font-size: 12px; color: var(--muted); }
+.eq-cg.ok { color: #1E6B3A; background: color-mix(in srgb, #2E7D32 10%, var(--surface)); } .eq-cg.todo { color: #8A4B08; }
+.eq-conf-t { width: 100%; border-collapse: collapse; font-size: 14px; } .eq-conf-t td { padding: 6px 4px; border-top: 1px solid var(--line, #E3E7ED); } .eq-conf-t td.late { color: #C62828; font-weight: 600; }
+.eq-conf-d { display: flex; flex-wrap: wrap; gap: 8px; }

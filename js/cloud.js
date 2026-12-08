@@ -30,6 +30,9 @@ try { VIEW = JSON.parse(localStorage.getItem('viewAs') || 'null'); } catch { VIE
 export const viewAs = () => (VIEW && realAdmin() ? VIEW : null);
 export function setViewAs(v) { VIEW = v || null; try { v ? localStorage.setItem('viewAs', JSON.stringify(v)) : localStorage.removeItem('viewAs'); } catch { /* stockage indisponible */ } }
 export const isAdmin = () => !viewAs() && realAdmin();
+/** v5.38 : fonction et entreprise de la personne (ou de l’aperçu « Voir comme ») */
+export const myJob = () => (viewAs() ? viewAs().job : profile?.job) || '';
+export const mySub = () => (viewAs() ? viewAs().perms?.ownSub : profile?.perms?.ownSub) || null;
 /** v4.92 : créateur de l'app (au-dessus des admins de chantier). Tant que le serveur n'a pas la colonne, les admins comptent comme créateurs. */
 export const isOwner = () => !viewAs() && realAdmin() && (!enabled || profile?.owner !== false);
 /** v5.14 : admin de chantier = admin (pas créateur) limité à certains chantiers ; null = pas de limite */
@@ -469,7 +472,7 @@ export const level = p => {
 export const canEdit = p => ['true', 'all'].includes(level(p));
 /** droits proposés selon la fonction (l'admin peut toujours les ajuster) */
 export const JOB_PERMS = {
-  sub:        { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: false },
+  sub:        { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: true },
   other:      { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: false },
   site:       { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: true, event: true, registers: true },
   hse:        { obs: 'all', audit: 'all', details: true, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true, eqEhs: true },
@@ -477,16 +480,16 @@ export const JOB_PERMS = {
   cm:         { obs: 'all', audit: 'view', details: false, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true },
   pm:         { obs: 'all', audit: 'view', details: false, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true },
   client_cm:  { obs: 'view', audit: 'view', details: false, export: true, actions: 'view', team: true, teamActions: true, incident: 'view', permit: 'view', event: 'view', registers: 'view' },
-  client_hse: { obs: 'all', audit: 'all', details: true, export: true, actions: 'all', team: true, teamActions: true, incident: 'view', permit: 'view', event: true, registers: true },
+  client_hse: { obs: 'all', audit: 'all', details: true, export: true, actions: 'all', team: true, teamActions: true, incident: 'view', permit: 'view', event: true, registers: 'view' },
   ctx:        { obs: 'all', audit: 'view', details: false, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true },
   prev:       { obs: 'all', audit: 'all', details: true, export: true, actions: 'all', team: true, teamActions: true, incident: 'all', permit: 'all', event: true, registers: true, eqEhs: true },
   css:        { obs: 'all', audit: 'view', details: true, export: true, actions: 'view', team: true, teamActions: true, incident: 'view', permit: 'view', event: 'view', registers: 'view' },
-  firstaid:   { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: false, event: false, registers: false },
-  foreman:    { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: true, event: true, registers: false },
-  worker:     { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: false },
-  crane:      { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: false, event: false, registers: false },
-  operator:   { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: false, event: false, registers: false },
-  rigger:     { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: false, event: false, registers: false },
+  firstaid:   { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: false, event: false, registers: 'view' },
+  foreman:    { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: true, event: true, registers: true },
+  worker:     { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: 'view' },
+  crane:      { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: false, event: false, registers: 'view' },
+  operator:   { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: false, event: false, registers: 'view' },
+  rigger:     { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: true, permit: false, event: false, registers: 'view' },
   store:      { obs: true, audit: false, details: false, export: false, actions: true, team: false, teamActions: false, incident: false, permit: false, event: false, registers: true, store: true },
   visitor:    { obs: true, audit: false, details: false, export: false, actions: false, team: false, teamActions: false, incident: false, permit: false, event: false, registers: false },
 };
