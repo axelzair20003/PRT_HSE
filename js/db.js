@@ -52,7 +52,14 @@ export async function byIndex(store, index, value) {
   const rows = await tx([store], 'readonly', t => req(t.objectStore(store).index(index).getAll(value)));
   return rows.filter(r => !r.deleted);
 }
+// v5.35 : les liens SharePoint d'une fiche ne sont jamais écrasés par une copie plus ancienne de la fiche
+// (un écran ouvert enregistre sa propre copie : on garde la liste de liens la plus récente)
+const LINK_STORES = new Set(['permits', 'rams', 'lifts', 'incidents', 'equipment', 'chemicals']);
 export async function put(store, obj) {
+  if (obj.id && LINK_STORES.has(store)) {
+    const prev = await get(store, obj.id).catch(() => null);
+    if (prev?.linksAt && (!obj.linksAt || prev.linksAt > obj.linksAt)) { obj.links = prev.links; obj.linksAt = prev.linksAt; }
+  }
   if (!obj.id) obj.id = uid();
   if (!obj.createdAt) obj.createdAt = new Date().toISOString();
   obj.updatedAt = new Date().toISOString();

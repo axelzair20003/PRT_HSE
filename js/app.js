@@ -14,7 +14,7 @@ import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.34';
+export const APP_VERSION = '5.35';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1053,6 +1053,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.35', 'Décembre 2026', ['SharePoint : chaque projet a son dossier SharePoint (et, si on veut, un dossier par module). Un bouton « Dossier SharePoint » l’ouvre depuis chaque module.', 'Documents liés : sur chaque permis, RAMS, levage, incident, équipement et produit dangereux, on colle le lien d’un fichier SharePoint ou OneDrive. Le fichier reste dans SharePoint, Atlas garde le lien.', 'Les PDF d’Atlas portent un nom clair (projet, module, référence, titre, date) et se rangent en deux gestes dans SharePoint, puis on colle leur lien dans la fiche.', 'Un document validé sans lien affiche « Pas encore rangé dans SharePoint ».']],
   ['5.34', 'Décembre 2026', ['Permis : bouton « Envoyer en PDF » pour transmettre un permis au client ou à une entreprise. Le statut est écrit en grand (approuvé, en attente, refusé…) pour qu’une demande ne passe jamais pour un permis approuvé.', 'Un type de document sans signature affiche « Enregistrer le permis » et « Permis valable » : un conducteur seul fait son permis en quelques gestes.', 'Types de documents : « Sélectionner » pour en supprimer plusieurs d’un coup. Un type jamais utilisé disparaît et libère sa place.', 'Les permis d’un type personnalisé affichent les étapes de leur propre circuit (et plus celles du permis de travail).', 'Désigner un poste client ne propose que des personnes du client.', 'Visuel : mode sombre corrigé dans le choix des verrous, configuration à la même largeur partout sur PC, compte des étapes identique dans l’espace créateur, plus de barre de recherche d’entreprise égarée.', 'Anglais et néerlandais : plus de 200 textes récents traduits.']],
   ['5.33', 'Décembre 2026', ['Circuits de signature contrôlés par le serveur à chaque étape : on ne confie une étape qu’à une personne qui a la fonction demandée, on ne signe ni sa propre demande ni deux fois le même document, et « qui peut demander » est vérifié à la création.', 'Remise d’un projet au choix : tout configuré pour la personne, rien de verrouillé, ou à la carte étape par étape. Les créateurs peuvent modifier les verrous ensuite ; le serveur les fait respecter.', 'Points de rassemblement : une liste de points, chacun placé sur le plan, tous affichés dans la carte Urgence.', 'Équipe du projet lisible à toute taille : postes clés à désigner, une ligne chiffrée par famille, liste au toucher avec filtre par entreprise et recherche, vue tableau et export Excel sur PC.']],
   ['5.32', 'Décembre 2026', ['Les comptes, invitations et droits se règlent directement dans l’étape « Personnes et accès ». ', 'Configuration du projet en 6 étapes, dans l’ordre où l’on règle un chantier : le projet, entreprises et organigramme, personnes et accès, modules, documents et circuits, plan et zones, plus un bloc Contrôle (propriétaire, verrous, historique, archivage). Chaque réglage n’est plus qu’à un seul endroit, chaque étape a son voyant, et une étape verrouillée par le créateur s’ouvre en lecture seule.']],
@@ -1129,6 +1130,81 @@ function feedbackSheet(done) {
     };
   });
 }
+/** v5.35 : SharePoint niveau 1 — Atlas garde la fiche et le lien, le fichier vit dans SharePoint (sans connexion Microsoft) */
+const SP_MODS = [['permit', 'Permis'], ['rams', 'RAMS'], ['lift', 'Levages'], ['incident', 'Incidents'], ['equip', 'Équipement QHSE'], ['chem', 'Produits dangereux'], ['insp', 'Inspections']];
+const SP_ROUTE = { permit: ['permits', 'permit', 'Permis'], rams: ['rams', 'rams', 'RAMS'], lift: ['lifts', 'lift', 'Levage'], incident: ['incidents', 'incident', 'Incident'], equip: ['equipment', 'equip', 'Equipement'], chem: ['chemicals', 'chem', 'Produit'] };
+const SP_LIST = { permits: 'permit', rams: 'rams', lifts: 'lift', incidents: 'incident', equipment: 'equip', chemicals: 'chem', audits: 'insp' };
+function spInfo(u) {
+  try { const x = new URL(u); if (x.protocol !== 'https:') return null;
+    const h = x.hostname.toLowerCase(), ms = /(^|\.)sharepoint\.(com|us|de|cn)$/.test(h) || h === 'onedrive.live.com' || h === '1drv.ms' || /(^|\.)sharepoint-df\.com$/.test(h);
+    const code = (x.pathname.match(/^\/:([a-z]):\//i) || [])[1]?.toLowerCase();
+    const seg = decodeURIComponent(x.pathname.split('/').filter(Boolean).pop() || ''), ext = (seg.match(/\.([a-z0-9]{2,5})$/i) || [])[1]?.toLowerCase();
+    const kind = code === 'f' ? 'Dossier' : ext === 'pdf' || code === 'b' ? 'PDF' : ['doc', 'docx'].includes(ext) || code === 'w' ? 'Word' : ['xls', 'xlsx', 'xlsm', 'csv'].includes(ext) || code === 'x' ? 'Excel' : ['ppt', 'pptx'].includes(ext) || code === 'p' ? 'PowerPoint' : ['dwg', 'dxf'].includes(ext) ? 'Plan' : ['jpg', 'jpeg', 'png', 'heic'].includes(ext) || code === 'i' ? 'Image' : 'Fichier';
+    return { ms, kind, name: ext ? seg.replace(/\.[^.]+$/, '') : '', host: h };
+  } catch { return null; }
+}
+function spCheckTxt(u) {
+  if (!u) return '';
+  const i = spInfo(u);
+  return !i ? `<span class="sp-bad">${ic('alert', 13)} Lien non valable : il doit commencer par https://</span>` : i.ms ? `<span class="sp-ok">${ic('check', 13)} Lien SharePoint / OneDrive reconnu</span>` : `<span class="sp-warn">${ic('alert', 13)} Ce n’est pas un lien SharePoint (${esc(i.host)}). Il sera quand même ouvert.</span>`;
+}
+const spUrl = mod => PROJECT?.sp?.[mod] || PROJECT?.sp?.root || '';
+const spOpenBtn = (mod, cls = 'btn small-btn') => spUrl(mod) ? `<a class="${cls} sp-open" href="${esc(spUrl(mod))}" target="_blank" rel="noopener noreferrer">${ic('share', 16)} Dossier SharePoint</a>` : '';
+/** nom de fichier rangé : Projet_Module_Référence_Titre_Date.pdf (lettres, chiffres, - et _ seulement) */
+function spFileName(mod, ref, title, ext = 'pdf') {
+  const c = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return [c(PROJECT?.code || PROJECT?.name).slice(0, 20) || 'Atlas', SP_ROUTE[mod]?.[2] || (mod === 'insp' ? 'Inspection' : c(mod)), c(ref).slice(0, 20), c(title).slice(0, 40), todayISO()].filter(Boolean).join('_') + '.' + ext;
+}
+const LINK_IC = { PDF: 'file', Word: 'file', Excel: 'chart', PowerPoint: 'board', Plan: 'map', Image: 'camera', Dossier: 'list', Fichier: 'file' };
+const isDone = d => ['approved', 'closed', 'validated'].includes(d?.status) || ['closed', 'review'].includes(d?.stage);
+function spLinksHTML(mod, d, edit) {
+  const L = Array.isArray(d.links) ? d.links : [], folder = spUrl(mod);
+  return `<section class="sp-links" data-spdoc="${esc(d.id)}" data-spmod="${mod}"><div class="section-head"><span>Documents liés</span>${folder ? spOpenBtn(mod, 'link-btn') : ''}</div>
+    <div class="card">${L.length ? L.map((x, i) => { const inf = spInfo(x.u) || { kind: 'Fichier', ms: false };
+      return `<div class="sp-row"><a class="sp-a" href="${esc(x.u)}" target="_blank" rel="noopener noreferrer"><span class="sp-ic" aria-hidden="true">${ic(LINK_IC[inf.kind] || 'file', 18)}</span><span class="grow"><b>${esc(x.n || inf.name || 'Document')}</b><small>${esc([inf.kind, inf.ms ? 'SharePoint' : inf.host, x.at ? dateFR(String(x.at).slice(0, 10)) : ''].filter(Boolean).join(' · '))}</small></span>${ic('share', 16)}</a>${edit ? `<button type="button" class="icon-btn sp-del" data-spdel="${i}" aria-label="Retirer ce lien">${ic('x', 16)}</button>` : ''}</div>`; }).join('')
+      : `<p class="muted small sp-empty">${isDone(d) && folder ? `${ic('alert', 14)} Pas encore rangé dans SharePoint. Rangez le document dans le dossier, puis collez son lien ici.` : 'Lettre de méthode, plan, certificat, fiche technique… Le fichier reste dans SharePoint, Atlas garde le lien.'}</p>`}
+    ${edit ? `<button type="button" class="btn block sp-add" data-spadd>${ic('link', 18)} Lier un document SharePoint</button>` : ''}</div></section>`;
+}
+async function spMount(path, view, lvl) {
+  const m = path.match(/^\/(permit|rams|lift|incident|equip|chem)\/([^/]+)$/), ml = path.match(/^\/(permits|rams|lifts|incidents|equipment|chemicals|audits)$/);
+  if (ml && spUrl(SP_LIST[ml[1]]) && !view.querySelector('.sp-top')) view.insertAdjacentHTML('afterbegin', `<div class="sp-top">${spOpenBtn(SP_LIST[ml[1]])}</div>`);
+  if (!m) return;
+  const mod = m[1], [store] = SP_ROUTE[mod], d = await db.get(store, m[2]); if (!d) return;
+  const own = !teamOn() || d.owner === cloud.uid(), edit = lvl !== 'view' && (own || cloud.isAdmin() || (['equip', 'chem'].includes(mod) && cloud.canEdit('registers')));
+  const put = () => { view.querySelector('.sp-links')?.remove(); const h = spLinksHTML(mod, d, edit), bar = view.querySelector('.done-bar'); bar ? bar.insertAdjacentHTML('beforebegin', h) : view.insertAdjacentHTML('beforeend', h); };
+  put();
+  // l'écran se redessine parfois lui-même : on remet le bloc s'il a disparu
+  const mo = new MutationObserver(() => { if (!document.body.contains(view)) return mo.disconnect(); if (!view.querySelector('.sp-links')) put(); });
+  mo.observe(view, { childList: true });
+}
+async function spAddSheet(store, id, mod, after) {
+  openSheet(`<h3>Lier un document</h3><p class="muted small" style="margin-top:0">Dans SharePoint ou OneDrive, touchez « … » puis « Copier le lien », et collez-le ici.</p>
+    <label class="f">Lien</label><input class="in" id="sp-u" type="url" inputmode="url" autocomplete="off" placeholder="https://…sharepoint.com/…"><p class="sp-check small" id="sp-ck"></p>
+    <label class="f">Nom affiché</label><input class="in" id="sp-n" maxlength="80" autocomplete="off" placeholder="ex. Lifting plan grue 2 — R1">
+    <p class="login-err" id="sp-err"></p>
+    <div style="display:grid;gap:10px;margin-top:8px"><button class="btn primary block" id="sp-go">Enregistrer le lien</button>${spUrl(mod) ? spOpenBtn(mod, 'btn block') : ''}<button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+    const u = el.querySelector('#sp-u'), n = el.querySelector('#sp-n');
+    u.addEventListener('input', () => { el.querySelector('#sp-ck').innerHTML = spCheckTxt(u.value.trim()); const i = spInfo(u.value.trim()); if (i?.name && !n.dataset.touched) n.value = i.name.slice(0, 80); });
+    n.addEventListener('input', () => { n.dataset.touched = '1'; });
+    el.querySelector('#sp-go').onclick = async () => {
+      const url = u.value.trim(), i = spInfo(url);
+      if (!i) { el.querySelector('#sp-err').textContent = 'Collez un lien qui commence par https://'; return; }
+      if (!n.value.trim() && !i.name) { el.querySelector('#sp-err').textContent = 'Donnez un nom à ce document : le lien n’en contient pas.'; n.focus(); return; }
+      const d = await db.get(store, id); if (!d) return;
+      d.links = [...(Array.isArray(d.links) ? d.links : []), { u: url.slice(0, 1200), n: (n.value.trim() || i.name).slice(0, 80), by: cloud.uid() || '', at: new Date().toISOString() }].slice(-20); d.linksAt = new Date().toISOString();
+      await db.put(store, d); close(); toast('Document lié'); after?.();
+    };
+    setTimeout(() => u.focus(), 50);
+  });
+}
+document.addEventListener('click', async e => {
+  const box = e.target.closest('.sp-links'); if (!box) return;
+  const mod = box.dataset.spmod, id = box.dataset.spdoc, [store] = SP_ROUTE[mod] || [];
+  if (e.target.closest('[data-spadd]')) return spAddSheet(store, id, mod, () => render());
+  const del = e.target.closest('[data-spdel]');
+  if (del) { const d = await db.get(store, id), x = d?.links?.[+del.dataset.spdel]; if (!x || !await confirmBox(`Retirer le lien « ${x.n || 'document'} » ?`, 'Le fichier reste dans SharePoint : seul le lien disparaît d’Atlas.', 'Retirer')) return;
+    d.links = d.links.filter((_, i) => i !== +del.dataset.spdel); d.linksAt = new Date().toISOString(); await db.put(store, d); toast('Lien retiré'); render(); }
+});
 /** v5.33 : points de rassemblement — liste { id, name, planId, pin } ; l'ancien champ texte « assembly » reste lu */
 function musterOf(p) {
   if (Array.isArray(p?.muster)) return p.muster.filter(m => m && typeof m === 'object');
@@ -2552,15 +2628,21 @@ async function exportPowerBI(opts = {}) {
   const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', cellDates: true, compression: true });
   readySheet(new File([out], `AuditHSE-${opts.only ? opts.only.replace(/\s+/g, '-') : 'donnees'}-${todayISO()}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
 }
-function readySheet(file) {
+function readySheet(file, sp = null) {
   // Le partage iOS doit être déclenché par un tap : d'où cette 2e étape
+  // v5.35 : sp = { mod, store, id } → ranger dans SharePoint (dossier du module) puis coller le lien du fichier rangé
+  const folder = sp ? spUrl(sp.mod) : '';
   openSheet(`<h3>Fichier prêt</h3><p><b>${esc(file.name)}</b> · ${(file.size / 1024).toFixed(0)} Ko</p>
+    ${folder ? `<p class="muted small sp-steps">Pour le ranger dans SharePoint : ${canShareFile(file) ? 'touchez « Partager », choisissez l’app SharePoint ou OneDrive et le dossier du projet' : 'téléchargez-le, ouvrez le dossier SharePoint et déposez-le'}. Ensuite, collez son lien dans la fiche.</p>` : ''}
     <div style="display:grid;gap:10px">
-      ${canShareFile(file) ? '<button class="btn block primary" data-s>Partager (Mail, WhatsApp, Teams…)</button>' : ''}
-      <button class="btn block" data-d>Télécharger / Enregistrer</button><button class="btn block" data-close>Fermer</button></div>`,
+      ${canShareFile(file) ? '<button class="btn block primary" data-s>Partager (Mail, WhatsApp, Teams, SharePoint…)</button>' : ''}
+      <button class="btn block${canShareFile(file) ? '' : ' primary'}" data-d>Télécharger / Enregistrer</button>
+      ${folder ? `${spOpenBtn(sp.mod, 'btn block')}${sp.store ? `<button class="btn block" data-spl>${ic('link', 18)} J’ai rangé le fichier : coller son lien</button>` : ''}` : ''}
+      <button class="btn block" data-close>Fermer</button></div>`,
     (el, close) => {
-      el.querySelector('[data-s]')?.addEventListener('click', async () => { await shareFile(file); close(); });
-      el.querySelector('[data-d]').addEventListener('click', () => { download(file, file.name); close(); });
+      el.querySelector('[data-s]')?.addEventListener('click', async () => { await shareFile(file); if (!folder) close(); });
+      el.querySelector('[data-d]').addEventListener('click', () => { download(file, file.name); if (!folder) close(); });
+      el.querySelector('[data-spl]')?.addEventListener('click', () => { close(); spAddSheet(sp.store, sp.id, sp.mod, () => render()); });
     });
 }
 
@@ -3668,8 +3750,8 @@ async function incidentPDF(i) {
   if (ph.length) { if (y > 200) { doc.addPage(); header(); y = 24; } section('Photos'); const w = (CW - 6) / 2, h = w * 0.75; ph.forEach((u, k) => { const x = M + (k % 2) * (w + 6), yy = y + Math.floor(k / 2) * (h + 6); if (yy + h > 285) return; try { doc.addImage(u, 'JPEG', x, yy, w, h, undefined, 'FAST'); } catch { /* image illisible */ } }); }
   const n = doc.getNumberOfPages();
   for (let k = 1; k <= n; k++) { doc.setPage(k); doc.setFontSize(7.5); doc.setTextColor(...MU); doc.text(`${BRAND.name} · ${i.ref || ''}`, M, 290); doc.text(`Page ${k} / ${n}`, W - M, 290, { align: 'right' }); }
-  const file = new File([doc.output('blob')], `${i.ref || 'incident'}.pdf`, { type: 'application/pdf' });
-  readySheet(file);
+  const file = new File([doc.output('blob')], spFileName('incident', i.ref, i.title || i.what || 'incident'), { type: 'application/pdf' });
+  readySheet(file, { mod: 'incident', store: 'incidents', id: i.id });
 }
 
 const PSTATUS = { draft: { fr: 'Brouillon', c: '#9AA6B8', fg: '#fff' }, pending: { fr: 'En approbation', c: '#F5B400', fg: '#1A1A1A' }, approved: { fr: 'Approuvé', c: '#2E7D32', fg: '#fff' }, refused: { fr: 'Refusé', c: '#C62828', fg: '#fff' }, closed: { fr: 'Clôturé', c: '#0B2D5B', fg: '#fff' }, cancelled: { fr: 'Annulé', c: '#B26BC4', fg: '#fff' } };
@@ -3849,6 +3931,7 @@ async function vPermit(id) {
     </div>
     ${(p.approvals || []).length || p.status !== 'draft' ? `<div class="section-head"><span>Approbations</span></div>
     <div class="card"><ol class="history">${[...(p.express ? [`<li class="h-approve"><span><b>Permis de dernière minute</b> <span class="muted">approuvé directement par ${esc(personFull(p.express.by))} · ${dateFR(p.express.at.slice(0, 10))}</span></span></li>`] : []), ...(p.approvals || []).map(a => `<li class="h-approve"><span><b>Étape ${a.step + 1} · ${esc(flowL(pfk(p), a.step))}</b> <span class="muted">approuvé par ${esc(personFull(a.by))}</span>${a.note ? `<q>${esc(a.note)}</q>` : ''}</span><small>${dtFR(a.at)}</small></li>`),
+      ['approved', 'closed'].includes(p.status) && !(p.approvals || []).length && !p.express ? `<li class="h-approve"><span><b>Aucune signature demandée</b> <span class="muted">valable dès l’enregistrement</span></span></li>` : '',
       p.status === 'pending' ? `<li><span><b>Étape ${p.step + 1} · ${esc(flowL(pfk(p), p.step))}</b> <span class="muted">en attente de ${esc(personFull(p.approver, '—'))}</span></span><small></small></li>` : '',
       p.status === 'refused' ? `<li class="h-refuse"><span><b>Refusé</b> <span class="muted">par ${esc(personFull(p.refusal?.by))}</span><q>${esc(p.refusal?.note || '')}</q></span><small>${dtFR(p.refusal?.at)}</small></li>` : '',
       p.submittedAt ? `<li><span><b>Demandé</b> <span class="muted">par ${esc(personFull(p.owner, p.holderName))}</span></span><small>${dtFR(p.submittedAt)}</small></li>` : ''].reverse().join('')}</ol></div>` : ''}
@@ -3882,7 +3965,7 @@ async function vPermit(id) {
 }
 /** v5.34 : PDF du permis à envoyer (client, sous-traitant…) — le statut est écrit en grand pour qu'une demande ne passe jamais pour un permis approuvé */
 async function permitPDF(p, { T, fields, rams, company }) {
-  toast('Préparation du PDF…');
+  toast('Préparation du PDF…', 1200);
   const { jsPDF } = await lib('pdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const W = 210, M = 14, CW = W - 2 * M, BR = [11, 45, 91], INK = [15, 27, 45], MU = [85, 97, 112];
@@ -3924,7 +4007,7 @@ async function permitPDF(p, { T, fields, rams, company }) {
   if (ph.length) { if (y > 200) { doc.addPage(); header(); y = 24; } section('Photos'); const w = (CW - 6) / 2, h = w * 0.75; ph.forEach((u, k) => { const x = M + (k % 2) * (w + 6), yy = y + Math.floor(k / 2) * (h + 6); if (yy + h > 285) return; try { doc.addImage(u, 'JPEG', x, yy, w, h); } catch { /* image illisible */ } }); }
   const n = doc.getNumberOfPages();
   for (let k = 1; k <= n; k++) { doc.setPage(k); doc.setFontSize(7.5); doc.setTextColor(...MU); doc.text(`${BRAND.name} · ${p.ref || ''} · édité le ${dtFR(new Date().toISOString())}`, M, 290); doc.text(`Page ${k} / ${n}`, W - M, 290, { align: 'right' }); }
-  readySheet(new File([doc.output('blob')], `${(p.ref || 'permis').replace(/[^\w-]+/g, '-')}.pdf`, { type: 'application/pdf' }));
+  readySheet(new File([doc.output('blob')], spFileName('permit', p.ref, p.dtName || p.description || title), { type: 'application/pdf' }), { mod: 'permit', store: 'permits', id: p.id });
 }
 /** v5.34 : sans signature demandée, le permis est valable dès qu'on l'enregistre */
 const sendLabel = p => teamOn() && flowOf(pfk(p)).length ? 'Envoyer pour approbation' : 'Enregistrer le permis';
@@ -8309,6 +8392,11 @@ async function vProject(id, step) {
         <div><label class="f">Site</label><input class="in" data-k="site" value="${esc(p.site)}" placeholder="ex. Ville"></div>
       </div>
       <label class="f">Contact HSE <span class="muted small">(reçoit les emails du bouton Aide et les idées)</span></label><input class="in" data-k="helpEmail" type="email" inputmode="email" autocomplete="off" value="${esc(p.helpEmail || '')}" placeholder="ex. responsable.hse@entreprise.com">
+      <label class="f">Dossier SharePoint du projet <span class="muted small">(les documents lourds y sont rangés ; Atlas garde le lien)</span></label>
+      <input class="in" data-sp="root" type="url" inputmode="url" autocomplete="off" value="${esc(p.sp?.root || '')}" placeholder="https://entreprise.sharepoint.com/sites/…">
+      <p class="sp-check small" data-spck="root">${spCheckTxt(p.sp?.root)}</p>
+      <details class="sp-more"${SP_MODS.some(([k]) => p.sp?.[k]) ? ' open' : ''}><summary>Un dossier par module <span class="muted small">(facultatif)</span></summary>
+        ${SP_MODS.map(([k, l]) => `<label class="f">${esc(l)}</label><input class="in" data-sp="${k}" type="url" inputmode="url" autocomplete="off" value="${esc(p.sp?.[k] || '')}" placeholder="Vide = dossier du projet"><p class="sp-check small" data-spck="${k}">${spCheckTxt(p.sp?.[k])}</p>`).join('')}</details>
       <label class="f">Logos du rapport PDF <span class="muted small">(2 maximum)</span></label>
       <div class="logo-slots">${[['logoId', 'Logo 1'], ['logo2Id', 'Logo 2']].map(([k, l]) => `<div class="logo-slot">
         <div class="logo-box" data-lbox="${k}">${p[k] ? '<img alt="">' : `<span class="muted small">${l}</span>`}</div>
@@ -8416,6 +8504,8 @@ async function vProject(id, step) {
   view.addEventListener('input', e => {
     const k = e.target.dataset.k;
     if (k) { p[k] = k === 'code' ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : k === 'ramsDays' ? (e.target.value ? Math.min(365, Math.max(1, parseInt(e.target.value, 10) || 90)) : null) : e.target.value; if (PROJECT?.id === p.id) PROJECT[k] = p[k]; save(); drawRail(); }
+    const spk = e.target.dataset.sp;
+    if (spk) { const v = e.target.value.trim(); p.sp = { ...(p.sp || {}) }; if (v) p.sp[spk] = v.slice(0, 600); else delete p.sp[spk]; const ck = $(`[data-spck="${spk}"]`); if (ck) ck.innerHTML = spCheckTxt(v); if (PROJECT?.id === p.id) PROJECT.sp = p.sp; save(); }
     const mu = e.target.dataset.mu;
     if (mu != null) { const list = musterOf(p).map(m => ({ ...m })); list[+mu].name = e.target.value.trim().slice(0, 60); setMuster(p, list); save(); }
     const em = e.target.dataset.em;
@@ -9799,7 +9889,7 @@ async function vReport(id) {
   $('#gen').onclick = async () => {
     save.flush();
     const btn = $('#gen'); btn.disabled = true; btn.textContent = 'Génération…';
-    try { const blob = await buildPDF(insp); readySheet(new File([blob], `${insp.ref}.pdf`, { type: 'application/pdf' })); }
+    try { const blob = await buildPDF(insp); readySheet(new File([blob], spFileName('insp', insp.ref, insp.subName || insp.sub || 'inspection'), { type: 'application/pdf' }), { mod: 'insp' }); }
     catch (err) { console.error(err); toast('Erreur : ' + err.message, 4000); }
     btn.disabled = false; btn.innerHTML = `${ic('file')} Générer le PDF`;
   };
@@ -10219,6 +10309,7 @@ async function render() {
       await (args.length ? fn(...args, q) : fn(q));
       // v4.93 : un écran lent qui se termine après un changement de page a pu écrire dans le nouvel écran → on redessine l'écran courant
       if (seq !== renderSeq) { if (!staleRedraw) { staleRedraw = true; setTimeout(() => { staleRedraw = false; render(); }, 0); } return; }
+      if (seq === renderSeq) await spMount(path, fresh, lvl).catch(() => {}); // v5.35 : SharePoint (dossier, documents liés)
       if (seq === renderSeq && lvl === 'view') readOnlyView(fresh, args.length > 0);
       if (seq === renderSeq && fresh.querySelector('[list="hse-list"]')) fillHseList();
       if (seq === renderSeq && path !== lastPath && !matchMedia('(prefers-reduced-motion: reduce)').matches) fresh.animate?.([{ opacity: 0.35 }, { opacity: 1 }], { duration: 170, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });

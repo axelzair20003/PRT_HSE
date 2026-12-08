@@ -3568,3 +3568,30 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; c
 
 :root[data-theme="dark"] .lk-mode.on, :root[data-theme="dark"] .tm-split .tm-chip[aria-pressed="true"] { border-color: var(--brand-2); box-shadow: inset 0 0 0 1px var(--brand-2); }
 :root[data-theme="dark"] .lk-mode:focus-visible, :root[data-theme="dark"] .tt th button:focus-visible { outline-color: var(--brand-2); }
+
+/* v5.35 : SharePoint niveau 1 */
+.sp-check { margin: 4px 2px 0; min-height: 0; }
+.sp-check:empty { display: none; }
+.sp-ok, .sp-warn, .sp-bad { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.sp-ok { color: var(--green-tx, #067647); }
+.sp-warn { color: var(--orange-tx); }
+.sp-bad { color: var(--danger); }
+.sp-more { margin-top: 10px; }
+.sp-more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.sp-top { display: flex; justify-content: flex-end; margin: 0 0 10px; }
+.sp-top .sp-open, .sp-open { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; text-decoration: none; }
+.sp-links .section-head .link-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+.sp-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+.sp-row:last-of-type { border-bottom: 0; }
+.sp-a { display: flex; align-items: center; gap: 12px; flex: 1; min-height: 56px; padding: 6px 2px; color: inherit; text-decoration: none; min-width: 0; }
+.sp-a .grow { display: grid; gap: 2px; min-width: 0; }
+.sp-a b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-a small { color: var(--muted); font-size: 12.5px; }
+.sp-a > svg:last-child { color: var(--muted); flex: none; }
+.sp-ic { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--surface-2); color: var(--brand); flex: none; }
+:root[data-theme="dark"] .sp-ic { color: var(--brand-2); }
+.sp-del { width: 44px; height: 44px; flex: none; background: transparent; color: var(--muted); border: 0; }
+.sp-del:hover { color: var(--danger); }
+.sp-empty { display: flex; gap: 6px; align-items: flex-start; margin: 4px 2px 12px; }
+.sp-add { margin-top: 10px; min-height: 48px; }
+.sp-steps { margin: 0 0 12px; }
