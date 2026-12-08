@@ -3684,3 +3684,13 @@ td.it-due.late { color: #C62828; font-weight: 600; }
 .inc-card > .row { flex-wrap: wrap; row-gap: 6px; min-width: 0; }
 .inc-card .stage-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
 .check-grid > * { min-width: 0; overflow-wrap: anywhere; }
+/* audit 5.42 : un message long ne se tasse plus sur la moitié de l'écran (left: 50 % limitait sa largeur) */
+#toast { width: max-content; max-width: min(90vw, 440px); }
+/* v5.43 : un rôle par projet */
+.cl-me { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); margin-top: 8px; }
+.cl-me .grow { min-width: 0; } .cl-me b { display: block; } .cl-me small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.mb-projs { padding-top: 4px; padding-bottom: 4px; }
+.mb-projs .pp-row { width: 100%; background: none; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; font: inherit; color: inherit; }
+.mb-projs .pp-row:first-child { border-top: 0; }
+.mb-projs .pp-row.on b { color: var(--brand); }
+.mb-projs .pp-row > svg { flex: none; color: var(--muted); } .mb-projs .pp-row.on > svg { color: var(--brand); }

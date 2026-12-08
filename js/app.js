@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.41.1';
+export const APP_VERSION = '5.43.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -421,6 +421,7 @@ async function loadProject() {
   const id = await db.getMeta('project');
   PROJECT = list.find(p => p.id === id) || list[0] || null;
   if (PROJECT && PROJECT.id !== id) await db.setMeta('project', PROJECT.id);
+  cloud.setProject?.(PROJECT?.id); // v5.43 : le rôle, la fonction et les droits suivent le projet ouvert
   if (PROJECT?.projOwnerEmail && cloud.isOwner()) cloud.logVisit(PROJECT.id); // v5.30 : passage d'un créateur, noté pour le propriétaire
   return PROJECT;
 }
@@ -1068,6 +1069,12 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.43.0', 'Décembre 2026', ['Un rôle par projet : on peut être admin sur un chantier et ouvrier sur un autre, avec la même connexion',
+    'Fiche d’une personne : tous ses projets, et sa fonction, ses droits et son N+1 réglés projet par projet',
+    'Équipe et accès : la liste suit le projet ouvert ; une personne qui a déjà un compte reçoit le projet sans nouveau lien',
+    'Lien de création de projet : déjà connecté, le projet s’ajoute à votre compte',
+    'Créateurs de l’app affichés « Équipe Atlas » sur les projets où ils ne sont pas membres',
+    'Plus rapide avec beaucoup d’utilisateurs ; message court qui ne prend plus toute la largeur']],
   ['5.41.1', 'Décembre 2026', ['Mot de passe déjà piraté ailleurs refusé à la création et au changement',
     'Produits dangereux : les rôles en lecture seule (ouvrier, grutier…) ne voient plus « Ajouter un produit »',
     'Téléphone : plus de débordement sur les noms de permis longs ; traductions complétées']],
@@ -1637,12 +1644,8 @@ async function createInspection(subIds, pin, zone = '', visitId = null, area = n
 }
 /** Nouvel audit : zone sur le plan (facultative) + entreprises concernées (0, 1 ou plusieurs) */
 /** v5.30 : lien de création ouvert alors qu'on est déjà connecté */
-function vGoLogged() {
-  setTop({ title: 'Lien de création', back: '#/' });
-  view.innerHTML = `<div class="card empty-state"><b>Ce lien sert à créer un nouveau projet avec un nouveau compte</b>
-    <span class="muted">Vous êtes déjà connecté. Envoyez ce lien à la personne qui doit créer son projet, ou ouvrez-le sur un autre appareil. Si c’est pour vous, demandez plutôt au créateur de vous remettre le projet.</span>
-    <a class="btn" href="#/">Retour à l’accueil</a></div>`;
-}
+/** v5.43 : déjà connecté → le projet se crée avec CE compte (un seul compte pour tous ses projets) */
+function vGoLogged(code) { return showCreateLink(code, true); }
 async function vStart(subId) {
   const { subs, plans, planList, subList } = await maps();
   if (subId && !subs[subId]) return vNotFound();
@@ -9503,6 +9506,11 @@ function canManage(p) {
   const sc = cloud.myScope(); if (p.role === 'admin' || p.owner) return false; if (!sc) return true;
   return Array.isArray(p.projects) && p.projects.length > 0 && p.projects.every(x => sc.includes(x));
 }
+/** v5.43 : régler une personne SUR un projet — créateur, ou admin de ce projet (un autre admin du projet : seulement par son propriétaire) */
+function canEditIn(p, sp, projects = []) {
+  if (cloud.isOwner()) return true; if (!p || !sp || p.owner || p.global) return false;
+  return cloud.adminIn(sp) && (p.projRole !== 'admin' || cloud.isProjOwner(projects.find(q => q.id === sp)));
+}
 function accessForm(state, projects) {
   return `
     <label class="f">Rôle</label>
@@ -9514,9 +9522,10 @@ function accessForm(state, projects) {
     </div>
     ${(() => { const sc = cloud.myScope(); if (sc && !(state.projects || []).length) state.projects = PROJECT && sc.includes(PROJECT.id) ? [PROJECT.id] : [sc[0]];
       const adm = state.role === 'admin';
+      if (!adm && !(state.projects || []).length) state.projects = PROJECT ? [PROJECT.id] : []; // v5.43 : un utilisateur est toujours sur des projets précis
       return `<label class="f" id="a-scope-l">${adm ? 'Chantiers qu’il gère' : 'Projets autorisés'}</label>
       <div class="perm-list">
-        ${sc ? '' : `<label class="perm-row"><span class="grow"><b id="a-all-b">${adm ? 'Tous les chantiers' : 'Tous les projets'}</b><small id="a-all-s">${adm ? 'admin général, y compris les futurs chantiers' : 'y compris les futurs projets'}</small></span>
+        ${sc ? '' : `<label class="perm-row" id="a-all-row" ${adm ? '' : 'hidden'}><span class="grow"><b id="a-all-b">${adm ? 'Tous les chantiers' : 'Tous les projets'}</b><small id="a-all-s">${adm ? 'admin général, y compris les futurs chantiers' : 'y compris les futurs projets'}</small></span>
           <input type="checkbox" class="switch" id="a-all" ${!state.projects || !state.projects.length ? 'checked' : ''}></label>`}
         <div id="a-projs" class="chips-wrap" ${!sc && (!state.projects || !state.projects.length) ? 'hidden' : ''}>${projects.filter(p => !p.archived && (!sc || sc.includes(p.id))).map(p => `<button type="button" class="pchip ${(state.projects || []).includes(p.id) ? 'on' : ''}" data-proj="${p.id}">${esc(p.name)}</button>`).join('')}</div>
       </div>
@@ -9532,6 +9541,7 @@ function bindAccessForm(state, onChange) {
   $('#a-role').onclick = e => { const b = e.target.closest('[data-role]'); if (!b) return; state.role = b.dataset.role; $('#a-role').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
     const adm = state.role === 'admin'; $('#a-hse').hidden = adm; if ($('#a-hse2')) $('#a-hse2').hidden = adm; $('#a-scope-h').hidden = !adm;
     $('#a-scope-l').textContent = adm ? 'Chantiers qu’il gère' : 'Projets autorisés';
+    if ($('#a-all-row')) { $('#a-all-row').hidden = !adm; if (!adm && !(state.projects || []).length) { state.projects = PROJECT ? [PROJECT.id] : []; $('#a-all').checked = false; $('#a-projs').hidden = false; view.querySelectorAll('[data-proj]').forEach(b => b.classList.toggle('on', state.projects.includes(b.dataset.proj))); } }
     if ($('#a-all-b')) { $('#a-all-b').textContent = adm ? 'Tous les chantiers' : 'Tous les projets'; $('#a-all-s').textContent = adm ? 'admin général, y compris les futurs chantiers' : 'y compris les futurs projets'; }
     onChange(); };
   bindAccessMatrix(state, onChange);
@@ -9629,13 +9639,12 @@ async function vTeam(target, opts) {
   opts = opts || {};
   const V = target || view; // v5.32 : aussi affichée dans l'étape « Personnes et accès » de la configuration
   if (!cloud.isAdmin()) return vNotFound();
-  if (!target) setTop({ title: 'Équipe et accès', sub: 'Qui peut utiliser l’application', back: '#/settings', actions: [{ icon: 'plus', aria: 'Inviter', onClick: () => location.hash = '#/invite' }] });
+  if (!target) setTop({ title: 'Équipe et accès', sub: PROJECT?.name || 'Qui peut utiliser l’application', back: '#/settings', actions: [{ icon: 'plus', aria: 'Inviter', onClick: () => location.hash = '#/invite' }] });
   V.innerHTML = '<div class="empty">Chargement…</div>';
   let t;
-  try { t = await cloud.team(); } catch (e) { console.error('team', e); V.innerHTML = `<div class="card empty-state">${ic('users', 32)}<b>Connexion nécessaire</b><span class="small">La gestion de l’équipe se fait en ligne. Vérifiez la connexion puis rouvrez cet écran.</span></div>`; return; }
+  try { t = await cloud.team(opts.projId || PROJECT?.id); } catch (e) { console.error('team', e); V.innerHTML = `<div class="card empty-state">${ic('users', 32)}<b>Connexion nécessaire</b><span class="small">La gestion de l’équipe se fait en ligne. Vérifiez la connexion puis rouvrez cet écran.</span></div>`; return; }
   const [insps, projects] = await Promise.all([db.all('inspections'), db.all('projects')]);
-  if (opts.projId) { const inP = x => !x.projects?.length || x.projects.includes(opts.projId); t = { ...t, profiles: t.profiles.filter(inP), invites: t.invites.filter(inP) }; }
-  const pending = t.invites.filter(i => !t.profiles.some(p => p.email === i.email));
+  const pending = t.invites.filter(i => !t.profiles.some(p => p.email === i.email)); // v5.43 : l'équipe du projet (un rôle par projet)
   const initials = n => esc((n || '?').split(/[\s.@]+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase());
   // v5.7 : équipe nombreuse — audits rangés par personne une seule fois, liste par 50 avec recherche
   const byOwner = new Map(); insps.forEach(i => { if (!byOwner.has(i.owner)) byOwner.set(i.owner, []); byOwner.get(i.owner).push(i); });
@@ -9649,7 +9658,7 @@ async function vTeam(target, opts) {
       const last = mine.sort((a, b) => b.date.localeCompare(a.date))[0];
       return `<a class="card link member-card ${p.active ? '' : 'off'}" href="#/member/${p.id}">
         <span class="avatar ${p.role === 'admin' ? 'admin' : ''}">${initials(p.name || p.email)}</span>
-        <span class="grow"><b>${esc(p.name || cloud.shownId(p.email))}</b>${p.role === 'admin' ? ` <span class="chip role">${p.owner ? 'Créateur' : 'Admin'}</span>` : ''}${p.active ? '' : ' <span class="chip role danger-chip">Bloqué</span>'}
+        <span class="grow"><b>${esc(p.name || cloud.shownId(p.email))}</b>${p.role === 'admin' ? ` <span class="chip role">${p.owner ? 'Créateur' : p.global ? 'Admin général' : 'Admin'}</span>` : ''}${p.active ? '' : ' <span class="chip role danger-chip">Bloqué</span>'}
           ${p.job || p.company ? `<span class="small ellip member-job">${esc(jobLabel(p))}</span>` : ''}
           <span class="muted small ellip">${esc(permSummary(p))}</span>
           <span class="member-meta">${mine.length} audit${mine.length > 1 ? 's' : ''}${last ? ' · dernier ' + dateFR(last.date) : ''} · ${esc(projSummary(p.projects, projects))}</span></span>
@@ -9708,7 +9717,7 @@ async function vInvite() {
   if (!cloud.isAdmin()) return vNotFound();
   setTop({ title: 'Inviter une personne', back: '#/team' });
   const projects = await db.all('projects');
-  const state = { role: 'inspector', perms: { audit: true, details: false, export: true, actions: true }, projects: null, job: '', company: '', manager: null };
+  const state = { role: 'inspector', perms: { audit: true, details: false, export: true, actions: true }, projects: PROJECT ? [PROJECT.id] : null, job: '', company: '', manager: null };
   view.innerHTML = `
     <div class="card">
       <label class="f" style="margin-top:0">Nom et prénom</label><input class="in" id="t-name" autocomplete="off" placeholder="ex. Jan Peeters">
@@ -9732,9 +9741,10 @@ async function vInvite() {
       mail = newLogin(name);
     } else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return toast('Adresse email invalide');
     try {
-      await cloud.invite(mail, name, state.role, state.role === 'admin' ? null : state.perms, state.role === 'admin' ? null : state.projects, state.job, state.company, state.manager);
+      const r = await cloud.invite(mail, name, state.role, state.role === 'admin' ? null : state.perms, state.projects, state.job, state.company, state.manager);
       history.replaceState(null, '', '#/team'); render();
-      shareInvite(mail.toLowerCase(), name);
+      // v5.43 : la personne a déjà un compte Atlas → le projet apparaît dans son app, pas de lien à envoyer
+      if (r?.account) toast('Déjà un compte Atlas : le projet apparaît dans son app', 4500); else shareInvite(mail.toLowerCase(), name);
     } catch (e) { toast(e.message, 4000); }
   };
 }
@@ -9806,7 +9816,7 @@ async function projDossier(p) {
 }
 // v5.13 : clôture guidée — dossier final, comptes réservés à ce chantier bloqués, durée de conservation des données
 async function closeProject(p, done) {
-  let team = []; try { team = cloud.enabled ? (await cloud.team()).profiles : []; } catch { /* hors ligne */ }
+  let team = []; try { team = cloud.enabled ? (await cloud.team(p.id)).profiles : []; } catch { /* hors ligne */ }
   const only = team.filter(x => x.active && x.role !== 'admin' && Array.isArray(x.projects) && x.projects.length === 1 && x.projects[0] === p.id);
   const y = n => { const d = new Date(); d.setFullYear(d.getFullYear() + n); return d.toISOString().slice(0, 10); };
   openSheet(`<h3>Clôturer ${esc(p.name)}</h3><p class="muted">Trois étapes, puis le chantier passe dans les archives (il reste consultable par les créateurs).</p>
@@ -9829,12 +9839,21 @@ async function closeProject(p, done) {
     };
   });
 }
+const MEMBER_SP = {}; // v5.43 : projet choisi sur la fiche d'une personne
 async function vMember(id) {
   if (!cloud.isAdmin()) return vNotFound();
   view.innerHTML = '<div class="empty">Chargement…</div>';
-  let t; try { t = await cloud.team(); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
-  const p = t.profiles.find(x => x.id === id); if (!p) return vNotFound();
+  // v5.43 : la personne et ses projets ; fonction, droits et N+1 se règlent projet par projet
+  let x; try { x = await cloud.person(id); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (!x) return vNotFound();
   const [projects, insps] = await Promise.all([db.all('projects'), db.all('inspections')]);
+  const pName = k => projects.find(q => q.id === k)?.name || 'Projet';
+  const mp = Object.keys(x.memberships).filter(k => projects.some(q => q.id === k && !q.archived));
+  let SP = MEMBER_SP[id]; if (!x.memberships[SP]) SP = x.memberships[PROJECT?.id] ? PROJECT.id : mp[0] || null;
+  const mm = (SP && x.memberships[SP]) || {};
+  const p = { id, email: x.email, name: x.name, owner: x.owner === true, global: x.global, active: x.active, role: x.global || x.owner ? 'admin' : (mm.role || 'inspector'), projRole: mm.role,
+    perms: mm.perms || {}, job: mm.job || '', company: mm.company || '', manager: mm.manager || null, projects: x.projects || [] };
+  let lastRole = p.role;
   setTop({ title: p.name || cloud.shownId(p.email), sub: cloud.shownId(p.email), back: '#/team' });
   const mine = insps.filter(i => i.owner === id);
   const state = { role: p.role, perms: { audit: true, details: true, export: true, actions: true, ...(p.perms || {}) }, projects: p.projects, job: p.job || '', company: p.company || '' };
@@ -9844,19 +9863,19 @@ async function vMember(id) {
       <div><b>${mine.length ? Math.round(mine.map(i => overallScore(i.scores, i.bonus, i.penalty).pct).filter(x => x !== null).reduce((a, b, _, arr) => a + b / arr.length, 0) * 100) + '%' : '—'}</b><span>Score moyen</span></div>
       <div><b>${mine[0] ? dateFR(mine.sort((a, b) => b.date.localeCompare(a.date))[0].date).slice(0, 5) : '—'}</b><span>Dernier audit</span></div>
     </div>
+    ${mp.length ? `<div class="section-head"><span>Projets</span><span class="muted small">${mp.length}</span></div>
+      <div class="card mb-projs">${mp.map(k => { const q = x.memberships[k]; return `<button type="button" class="pp-row ${k === SP ? 'on' : ''}" data-sp="${esc(k)}"><span class="grow"><b>${esc(pName(k))}</b><small>${esc([q.role === 'admin' ? 'Admin du projet' : jobName(q.job, projects.find(z => z.id === k)) || 'Utilisateur', q.company].filter(Boolean).join(' · '))}${q.active === false ? ' · retiré' : ''}</small></span>${k === SP ? ic('check', 18) : ic('chevron', 18)}</button>`; }).join('')}</div>
+      ${mp.length > 1 ? `<p class="muted small" style="margin:-4px 2px 8px">Fonction, droits et N+1 ci-dessous : pour <b>${esc(pName(SP))}</b>. Touchez un autre projet pour le régler.</p>` : ''}` : ''}
     <div class="card">${jobForm(state, await companyNames())}
       <label class="f">Supérieur direct (N+1)</label>
       <div class="who-box" style="margin-top:0"><button type="button" class="who-row" id="m-mgr"><span class="p-av ${p.manager ? '' : 'none'}">${p.manager ? initialsOf(personFull(p.manager)) : ic('user', 18)}</span>
         <span class="grow"><b>${p.manager ? esc(personFull(p.manager)) : '<span class="muted">Aucun</span>'}</b><small>${p.manager ? esc(jobLabel(DIR[p.manager])) : 'Il pourra vérifier ce que fait cette personne'}</small></span><span class="who-edit">${p.manager ? 'Changer' : 'Choisir'}</span></button></div>
       <p class="muted small" style="margin:8px 2px 0">Peuvent vérifier ou approuver le travail de ${esc((p.name || p.email).split(' ')[0])} : son N+1 et les fonctions plus hautes. <a href="#/levels">Hiérarchie d’approbation</a></p>
     </div>
-    ${(() => { const ps = projects.filter(x => !x.archived && (p.role === 'admin' || !Array.isArray(p.projects) || !p.projects.length || p.projects.includes(x.id))); return ps.length < 2 ? '' : `<div class="section-head"><span>Fonction par projet</span></div>
-      <p class="muted small" style="margin:-4px 2px 8px">Si ${esc((p.name || p.email).split(' ')[0])} n’a pas la même fonction partout (conducteur ici, HSE là-bas).</p>
-      <div class="card">${ps.map((x, k) => `<label class="f" ${k ? '' : 'style="margin-top:0"'}>${esc(x.name)}</label><select class="in" data-pj="${esc(x.id)}"><option value="">Comme partout : ${esc(jobName(p.job, x) || 'non renseignée')}</option>${rolesOf(x).map(r => `<option value="${esc(r.id)}" ${(x.jobs || {})[id] === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>`).join('')}</div>`; })()}
     <div class="section-head"><span>Absences et remplacement</span></div>
     <p class="muted small" style="margin:-4px 2px 8px">Pendant une absence, ce qu’on veut confier à ${esc((p.name || p.email).split(' ')[0])} est proposé à son remplaçant. Le motif n’est jamais noté.</p>
     <div class="card" id="m-abs"></div>
-    ${p.id === cloud.uid() ? '<div class="card small">C’est votre compte : vos droits d’administrateur ne peuvent pas être modifiés ici.</div>' : !canManage(p) ? `<div class="card small">${p.role === 'admin' ? 'Ce compte est administrateur : seul un créateur de l’app peut le modifier.' : 'Cette personne travaille aussi sur d’autres chantiers : seul un créateur ou un admin général peut modifier son accès.'}</div>` : `
+    ${p.id === cloud.uid() ? '<div class="card small">C’est votre compte : vos droits d’administrateur ne peuvent pas être modifiés ici.</div>' : !canEditIn(p, SP, projects) ? `<div class="card small">${p.role === 'admin' ? 'Ce compte est administrateur : seul un créateur de l’app peut le modifier.' : 'Vous ne gérez pas ce projet : seul son admin ou un créateur peut modifier l’accès de cette personne ici.'}</div>` : `
     <div class="card">${(state._tpl = (await db.getMeta('roleTemplates')) || [], state._subs = (await db.all('subs')).filter(x => !x.deleted && !x.archived && x.name).sort((a, b) => a.name.localeCompare(b.name)), accessForm(state, projects))}</div>
     <p class="muted small" style="text-align:center;margin:8px 0 4px">${ic('check', 14)} Enregistré automatiquement · effet à la prochaine ouverture de l’app</p>
     <div class="section-head"><span>Accès au compte</span></div>
@@ -9870,10 +9889,11 @@ async function vMember(id) {
       <button type="button" id="m-del" class="is-danger">${ic('trash')}<span class="grow"><b>Supprimer définitivement le compte</b><small>Droit à l’effacement (RGPD) · ses fiches HSE sont conservées</small></span></button>
     </div>`}`;
   const saveJob = debounce(async () => {
-    try { await cloud.setAccess(id, { job: state.job, company: state.company, ...(p.role !== 'admin' && p.id !== cloud.uid() ? { perms: state.perms } : {}) }); await cloud.refreshDirectory().catch(() => {}); toast('Fonction et droits mis à jour'); } catch (e) { toast(e.message, 4000); }
+    try { await cloud.setAccess(id, { project: SP, job: state.job, company: state.company, ...(p.role !== 'admin' && p.id !== cloud.uid() ? { perms: state.perms } : {}) }); await cloud.refreshDirectory().catch(() => {}); toast('Fonction et droits mis à jour'); } catch (e) { toast(e.message, 4000); }
   }, 700);
   onCleanup(() => pendingSaves.has(saveJob) && saveJob.flush());
   bindJobForm(state, saveJob);
+  view.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { if (b.dataset.sp === SP) return; MEMBER_SP[id] = b.dataset.sp; render(); });
   view.querySelectorAll('[data-pj]').forEach(sel => sel.onchange = async () => {
     const pr = await db.get('projects', sel.dataset.pj); if (!pr) return;
     pr.jobs = { ...(pr.jobs || {}) }; if (sel.value) pr.jobs[id] = sel.value; else delete pr.jobs[id];
@@ -9902,11 +9922,11 @@ async function vMember(id) {
   $('#m-mgr').onclick = () => personSheet({ title: `Supérieur direct de ${p.name || p.email}`, current: p.manager, exclude: id, noneLabel: 'Aucun supérieur direct',
     onPick: async mid => {
       if (mid && managersOf(mid).includes(id)) { toast('Impossible : cette personne est déjà sous ' + (p.name || p.email), 3500); return; }
-      try { await cloud.setAccess(id, { manager: mid }); await cloud.refreshDirectory().catch(() => {}); toast(mid ? `N+1 : ${personFull(mid)}` : 'Supérieur retiré'); render(); } catch (e) { toast(e.message, 4000); }
+      try { await cloud.setAccess(id, { project: SP, manager: mid }); await cloud.refreshDirectory().catch(() => {}); toast(mid ? `N+1 : ${personFull(mid)}` : 'Supérieur retiré'); render(); } catch (e) { toast(e.message, 4000); }
     } });
   if (p.id === cloud.uid()) return;
   const save = debounce(async () => {
-    try { await cloud.setAccess(id, { role: state.role, perms: state.perms, projects: state.projects }); toast('Accès mis à jour'); } catch (e) { toast(e.message, 4000); }
+    try { await cloud.setAccess(id, { project: SP, ...(state.role !== lastRole || state.projects === null ? { role: state.role } : {}), perms: state.perms, projects: state.projects }); lastRole = state.role; toast('Accès mis à jour'); } catch (e) { toast(e.message, 4000); }
   }, 600);
   onCleanup(() => save.flush && pendingSaves.has(save) && save.flush());
   if ($('#a-role')) bindAccessForm(state, save);
@@ -11026,22 +11046,22 @@ document.addEventListener('visibilitychange', () => {
 // ---------- v5.30 : lien de création d'un projet (FS-DIST-01, 02, 14) — avant d'avoir un compte ----------
 const TIERS = [['client', 'Client', 'Le maître d’ouvrage : vous commandez les travaux'], ['eg', 'Entrepreneur général', 'Vous réalisez les travaux et gérez les sous-traitants'], ['sub', 'Sous-traitant', 'Vous travaillez pour un entrepreneur, avec votre propre équipe']];
 const LOCK_TXT = { projet: 'Le projet (nom, site, urgence, apparence)', org: 'Organigramme et fonctions', acces: 'Personnes et accès', modules: 'Modules', flows: 'Qui valide quoi', plan: 'Plan et zones' };
-async function showCreateLink(code) {
-  setTop({ title: '' });
+async function showCreateLink(code, logged = false) {
+  setTop(logged ? { title: 'Créer un projet', back: '#/' } : { title: '' });
   view.innerHTML = `<div class="login"><div class="login-logo"><img src="icons/icon-192.png" alt=""></div><h1>${esc(BRAND.name)}</h1><p class="muted">Vérification du lien…</p></div>`;
   let info; try { info = await cloud.linkInfo(code); } catch { info = { ok: false, why: 'net' }; }
   const WHY = { unknown: 'Ce lien n’existe pas. Vérifiez qu’il a été copié en entier.', revoked: 'Ce lien a été retiré par la personne qui l’a envoyé.', used: 'Ce lien a déjà servi à créer un projet. Il ne sert qu’une fois.', expired: 'Ce lien a expiré. Demandez-en un nouveau.', net: 'Pas de connexion : réessayez quand le réseau revient.' };
   if (!info?.ok) {
     view.innerHTML = `<div class="login"><div class="login-logo"><img src="icons/icon-192.png" alt=""></div><h1>${esc(BRAND.name)}</h1>
       <p class="login-err" style="margin-top:12px">${esc(WHY[info?.why] || WHY.unknown)}</p>
-      <button type="button" class="btn ghost small" id="cl-back" style="margin-top:16px">J’ai déjà un compte : me connecter</button></div>`;
-    $('#cl-back').onclick = () => { history.replaceState(null, '', '#/'); showLogin(); };
+      <button type="button" class="btn ghost small" id="cl-back" style="margin-top:16px">${logged ? 'Retour à l’accueil' : 'J’ai déjà un compte : me connecter'}</button></div>`;
+    $('#cl-back').onclick = () => { history.replaceState(null, '', '#/'); if (logged) render(); else showLogin(); };
     return;
   }
   const locked = Object.entries(info.locks || {}).filter(([, v]) => v === true).map(([k]) => LOCK_TXT[k]).filter(Boolean);
   let tier = '';
   view.innerHTML = `<div class="login cl-form">
-    <div class="login-logo"><img src="icons/icon-192.png" alt=""></div>
+    ${logged ? '' : '<div class="login-logo"><img src="icons/icon-192.png" alt=""></div>'}
     <h1>Créer votre projet</h1>
     <p class="muted">${info.note ? esc(info.note) : 'Vous avez reçu un lien pour créer votre projet dans Atlas.'}</p>
     <form id="cf" autocomplete="on">
@@ -11051,8 +11071,11 @@ async function showCreateLink(code) {
       <div class="cl-tiers" role="radiogroup" aria-label="Votre place sur ce projet">${TIERS.map(([k, l, d]) => `<button type="button" role="radio" aria-checked="false" class="cl-tier" data-t="${k}"><b>${l}</b><small>${d}</small></button>`).join('')}</div>
       <label class="f" for="cf-c">Votre entreprise</label><input class="in" id="cf-c" maxlength="80" required autocomplete="organization">
       <div class="step-head"><span class="step-n">2</span><b>Vous</b></div>
+      ${logged ? `<div class="cl-me"><span class="p-av">${initialsOf(cloud.myName())}</span><span class="grow"><b>${esc(cloud.myName())}</b><small>${esc(cloud.shownId(cloud.myEmail()))} · votre compte Atlas actuel</small></span></div>
+      <input type="hidden" id="cf-n" value="${esc(cloud.myName())}"><input type="hidden" id="cf-e" value="${esc(cloud.myEmail())}">
+      <p class="muted small cl-note">${ic('check', 14)} Le projet s’ajoute à votre compte : même connexion, vous passez d’un projet à l’autre. Votre rôle est propre à chaque projet.</p>` : `
       <label class="f" for="cf-n">Nom et prénom</label><input class="in" id="cf-n" maxlength="80" required autocomplete="name">
-      <label class="f" for="cf-e">Adresse e-mail</label><input class="in" id="cf-e" type="email" inputmode="email" autocapitalize="none" spellcheck="false" required autocomplete="email">
+      <label class="f" for="cf-e">Adresse e-mail</label><input class="in" id="cf-e" type="email" inputmode="email" autocapitalize="none" spellcheck="false" required autocomplete="email">`}
       ${info.copy ? '<p class="muted small cl-note">' + ic('check', 14) + ' Votre projet démarre avec des réglages préparés pour vous.</p>' : ''}
       ${locked.length ? `<p class="muted small cl-note">${ic('lock', 14)} Réglés pour vous, non modifiables : ${esc(locked.join(', '))}.</p>` : ''}
       <p class="login-err" id="cf-err"></p>
@@ -11068,6 +11091,11 @@ async function showCreateLink(code) {
     const btn = $('#cf-go'); btn.disabled = true; btn.textContent = 'Création…'; $('#cf-err').textContent = '';
     try {
       const r = await cloud.claimLink(code, f);
+      if (logged || r?.account) { // compte existant : on recharge ses projets et on ouvre le nouveau
+        await cloud.finishLogin().catch(() => {}); await cloud.sync().catch(() => {});
+        if (r?.project) await db.setMeta('project', r.project);
+        history.replaceState(null, '', '#/'); await loadProject(); render(); toast('Projet créé : vous en êtes l’admin', 4500); return;
+      }
       history.replaceState(null, '', `#/join?e=${encodeURIComponent(r.email)}&n=${encodeURIComponent(r.name)}&c=${encodeURIComponent(r.code)}`);
       showLogin();
       toast('Projet créé : choisissez votre mot de passe pour entrer', 5000);

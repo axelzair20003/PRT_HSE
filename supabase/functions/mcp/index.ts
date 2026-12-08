@@ -31,7 +31,12 @@ async function call(sb: any, uid: string, name: string, a: any) {
   const prof = (await sb.from('profiles').select('name, email, role, job, company, projects').eq('id', uid).maybeSingle()).data;
   const projs = ((await sb.from('docs').select('id, data').eq('kind', 'project').eq('deleted', false)).data || []).map((p: any) => ({ id: p.id, code: p.data?.code || '', name: p.data?.name || '' }));
   const pname = (id: string) => projs.find((p: any) => p.id === id)?.code || id;
-  if (name === 'qui_suis_je') return { nom: prof?.name, role: prof?.role === 'admin' ? 'administrateur' : (prof?.job || 'utilisateur'), entreprise: prof?.company || 'Jan De Nul', projets: projs.map((p: any) => `${p.code} · ${p.name}`) };
+  if (name === 'qui_suis_je') { // v5.43 : un rôle par projet
+    const ms = (await sb.from('memberships').select('project, role, job, company').eq('user_id', uid).eq('active', true)).data || [];
+    const byP: Record<string, any> = Object.fromEntries(ms.map((m: any) => [m.project, m]));
+    return { nom: prof?.name, general: prof?.role === 'admin' ? 'administrateur de tous les chantiers' : undefined,
+      projets: projs.map((p: any) => { const m = byP[p.id]; return `${p.code} · ${p.name}${m ? ` — ${m.role === 'admin' ? 'administrateur' : (m.job || 'utilisateur')}${m.company ? ', ' + m.company : ''}` : ''}`; }) };
+  }
   if (name === 'permis_a_signer' || name === 'mes_permis') {
     let q = sb.from('docs').select('id, project, data').eq('kind', 'permit').eq('deleted', false);
     q = name === 'permis_a_signer' ? q.eq('data->>status', 'pending').eq('data->>approver', uid) : q.eq('owner', uid);

@@ -10,6 +10,23 @@ export const enabled = !!(CLOUD.url && CLOUD.anonKey);
 let sb = null;
 export let session = null;
 export let profile = null;
+// v5.43 : un rôle par projet — BASE = le compte, MEMB = ses appartenances (rôle, fonction, droits, entreprise, N+1 par projet), CUR = projet ouvert
+let BASE = null, MEMB = {}, CUR = null, LEGACY = false; // LEGACY : appartenances pas encore lues (1er lancement après la mise à jour, hors ligne)
+const globalAdmin = () => BASE?.role === 'admin' || BASE?.owner === true;
+/** Profil vu par l'app = le compte + son appartenance au projet ouvert */
+function applyProject() {
+  if (!BASE) { profile = null; return; }
+  if (LEGACY) { profile = BASE; return; }
+  const m = CUR ? MEMB[CUR] : null, mine = Object.keys(MEMB).filter(k => MEMB[k]?.active !== false);
+  if (globalAdmin()) profile = { ...BASE, role: 'admin', ...(m ? { job: m.job || BASE.job || '', company: m.company || BASE.company || '', manager: m.manager || null } : {}) };
+  else profile = { ...BASE, role: m && m.active !== false && m.role === 'admin' ? 'admin' : 'inspector', job: m?.job || '', perms: m?.perms || {}, company: m?.company || '', manager: m?.manager || null, projects: mine };
+}
+/** Le projet ouvert change : le rôle suit */
+export function setProject(id) { CUR = id || null; applyProject(); }
+export const memberships = () => MEMB;
+/** Admin sur ce projet (créateur et admin général : partout) */
+export const adminIn = p => !enabled || globalAdmin() || (LEGACY && realAdmin()) || (MEMB[p]?.role === 'admin' && MEMB[p]?.active !== false);
+const anyAdmin = () => !enabled || globalAdmin() || (LEGACY && realAdmin()) || Object.values(MEMB).some(m => m.role === 'admin' && m.active !== false);
 
 const KIND = { projects: 'project', inspections: 'inspection', actions: 'action', observations: 'observation', incidents: 'incident', permits: 'permit', rams: 'rams', events: 'event', equipment: 'equipment', chemicals: 'chemical', metrics: 'metric', articles: 'article', subs: 'sub', plans: 'plan', staff: 'staff', lifts: 'lift', eqreqs: 'eqreq', feedback: 'feedback', exzones: 'exzone' };
 const ADMIN_ONLY = ['subs', 'plans', 'projects'];
@@ -36,7 +53,7 @@ export const mySub = () => (viewAs() ? viewAs().perms?.ownSub : profile?.perms?.
 /** v4.92 : créateur de l'app (au-dessus des admins de chantier). Tant que le serveur n'a pas la colonne, les admins comptent comme créateurs. */
 export const isOwner = () => !viewAs() && realAdmin() && (!enabled || profile?.owner !== false);
 /** v5.14 : admin de chantier = admin (pas créateur) limité à certains chantiers ; null = pas de limite */
-export const myScope = () => (enabled && isAdmin() && !isOwner() && Array.isArray(profile?.projects) && profile.projects.length ? profile.projects : null);
+export const myScope = () => (enabled && isAdmin() && !isOwner() && !globalAdmin() ? Object.keys(MEMB).filter(k => MEMB[k].role === 'admin' && MEMB[k].active !== false) : null);
 /** v5.28.2 : admin d'entreprise = compte non admin, limité à une entreprise, qui gère les personnes de cette entreprise (vérifié au serveur) */
 export const isCompAdmin = () => enabled && !viewAs() && !!profile && profile.role !== 'admin' && profile.perms?.compAdmin === true && !!profile.perms?.ownSub;
 export const myComp = () => (isCompAdmin() ? profile.perms.ownSub : null);
@@ -56,7 +73,8 @@ export async function init() {
   const got = await Promise.race([sb.auth.getSession().then(r => r.data.session).catch(() => null), new Promise(r => setTimeout(() => r(null), 5000))]);
   session = got || storedSession();
   sb.auth.onAuthStateChange((e, s) => { if (s || e === 'SIGNED_OUT' && !storedSession()) session = s; });
-  if (session) { profile = await db.getMeta('profile'); if (profile) loadProfile(); else await Promise.race([loadProfile(), new Promise(r => setTimeout(r, 6000))]); }
+  if (session) { BASE = await db.getMeta('profile'); MEMB = await db.getMeta('memberships', null); LEGACY = !MEMB; MEMB ||= {}; CUR = await db.getMeta('project'); applyProject();
+    if (BASE) loadProfile(); else await Promise.race([loadProfile(), new Promise(r => setTimeout(r, 6000))]); }
   db.setBlobResolver(fetchBlob);
   db.onWrite(store => { if (KIND[store]) syncSoon(); });
   window.addEventListener('online', () => syncSoon(300));
@@ -79,13 +97,15 @@ function timedFetch(input, init = {}) {
 
 async function loadProfile() {
   try {
-    const { data, error } = await sb.from('profiles').select('*').eq('id', uid()).single();
+    const [{ data, error }, ms] = await Promise.all([sb.from('profiles').select('*').eq('id', uid()).single(), sb.from('memberships').select('*').eq('user_id', uid())]);
     if (error) throw error;
-    profile = data; await db.setMeta('profile', data);
+    BASE = data; await db.setMeta('profile', data);
+    if (!ms.error) { MEMB = Object.fromEntries((ms.data || []).map(m => [m.project, { role: m.role, job: m.job || '', perms: m.perms || {}, company: m.company || '', manager: m.manager || null, active: m.active }])); await db.setMeta('memberships', MEMB); LEGACY = false; }
+    applyProject();
     // un droit d'aperçu vient d'être accordé : on récupère aussi l'historique de l'équipe
-    const key = OPT_IN.map(k => k + ':' + (data?.perms?.[k] === true)).join(',');
+    const key = OPT_IN.map(k => k + ':' + Object.values(MEMB).some(m => m.perms?.[k] === true)).join(',');
     if (key !== await db.getMeta('optInSeen')) { await db.setMeta('optInSeen', key); await db.setMeta('lastPull', '1970-01-01T00:00:00Z'); }
-  } catch { profile = await db.getMeta('profile'); }
+  } catch { BASE = await db.getMeta('profile'); MEMB = await db.getMeta('memberships', null); LEGACY = !MEMB; MEMB ||= {}; applyProject(); }
 }
 
 const friendly = e => {
@@ -193,7 +213,7 @@ async function afterLogin() {
   for (const store of ['inspections', 'actions', 'observations', 'incidents', 'permits', 'rams', 'events', 'equipment', 'chemicals', 'metrics', 'articles', 'lifts', 'eqreqs', 'exzones']) {
     for (const r of await db.all(store, { includeDeleted: true })) if (!r.owner) await db.put(store, { ...r, owner: uid() });
   }
-  if (!realAdmin()) { // l'inspecteur reçoit les sous-traitants/plans du serveur
+  if (!anyAdmin()) { // l'inspecteur reçoit les sous-traitants/plans du serveur
     for (const store of ADMIN_ONLY) {
       const ids = (await db.outboxAll()).filter(o => o.store === store).map(o => o.seq);
       await db.outboxClear(ids);
@@ -254,7 +274,8 @@ async function push() {
     const seqs = list.map(o => o.seq);
     const rec = await db.get(store, recordId);
     // une entreprise ajoutée par un utilisateur (conducteur) part au serveur ; le reste du paramétrage reste à l'admin
-    if (!rec || (ADMIN_ONLY.includes(store) && !realAdmin() && !(store === 'subs' && rec.owner && rec.owner === uid()))) { done.push(...seqs); continue; }
+    const recP = store === 'projects' ? rec?.id : rec?.projectId;
+    if (!rec || (ADMIN_ONLY.includes(store) && !adminIn(recP) && !(store === 'subs' && rec.owner && rec.owner === uid()))) { done.push(...seqs); continue; }
     const owner = rec.owner || uid();
     try {
       for (const id of photosOf(store, rec).filter(Boolean)) await uploadBlob(id, blobPath(store, owner, id, rec));
@@ -274,7 +295,7 @@ async function push() {
         data.participants = [...new Set([owner, rec.approver, ...(rec.approvals || []).map(a => a.by), rec.approval?.by, rec.refusal?.by, ...data.editors, ...(rec.participants || [])].filter(Boolean))];
       }
       // action d'un autre (qu'on m'a assignée ou que je dois vérifier) : simple mise à jour, le propriétaire ne change pas
-      const { error } = owner !== uid() && !realAdmin()
+      const { error } = owner !== uid() && !adminIn(recP)
         ? await sb.from('docs').update({ data, deleted: !!rec.deleted }).eq('id', rec.id)
         : await sb.from('docs').upsert({ id: rec.id, kind: KIND[store], owner, project: store === 'projects' ? rec.id : (rec.projectId || null), data, deleted: !!rec.deleted });
       if (error) throw error;
@@ -320,7 +341,7 @@ async function purgeRemoteBlobs() {
   const paths = await db.getMeta('blobPaths', {});
   for (const id of ids) {
     const p = paths[id] || { bucket: 'photos', path: `${uid()}/${id}` };
-    if (p.bucket === 'shared' && !realAdmin()) continue;
+    if (p.bucket === 'shared' && !anyAdmin()) continue;
     await sb.storage.from(p.bucket).remove([p.path]).catch(() => {});
     delete paths[id];
   }
@@ -348,7 +369,7 @@ async function pull() {
       if (row.kind === 'catalog' && row.id === 'catalog-roles') { await db.setMeta('roleTemplates', row.data?.list || []); since = row.updated_at; continue; }
       if (row.kind === 'catalog') { await db.setMeta('catalog', row.data); await db.setMeta('catalogSynced', row.data?.importedAt || ''); since = row.updated_at; continue; }
       if (row.kind === 'summary') {
-        if (!realAdmin() && row.owner !== uid()) { team[row.data.id] = { ...row.data, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at }; }
+        if (!adminIn(row.project) && row.owner !== uid()) { team[row.data.id] = { ...row.data, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at }; }
         since = row.updated_at; continue;
       }
       const store = STORE[row.kind];
@@ -376,43 +397,84 @@ async function fetchBlob(id) {
   return error ? null : data;
 }
 
-// ---------- équipe (admin) ----------
-export async function team() {
-  const [p, i] = await Promise.all([sb.from('profiles').select('*').order('name'), sb.from('invites').select('*').order('created_at')]);
-  if (p.error) throw friendly(p.error);
-  if (i.error) throw friendly(i.error);
-  await db.setMeta('profiles', Object.fromEntries(p.data.map(x => [x.id, { name: x.name, email: x.email, role: x.role, owner: x.owner === true, active: x.active, audit: !!x.perms?.audit, job: x.job || '', company: x.company || '', manager: x.manager || null }])));
-  return { profiles: p.data, invites: i.data };
-}
-export async function invite(email, name, role = 'inspector', perms = null, projects = null, job = '', company = '', manager = null) {
-  const row = { email: email.trim().toLowerCase(), name: name.trim(), role, projects: projects && projects.length ? projects : null, job: job || null, company: (company || '').trim() || null, manager: manager || null };
-  if (perms) row.perms = perms;
-  const { error } = await sb.from('invites').upsert(row);
+// ---------- équipe (v5.43 : par projet) ----------
+let TEAM = {}; // dernières fiches lues : e-mail, nom, projets (pour ajouter / retirer un projet)
+const teamRow = x => ({ id: x.id, email: x.email, name: x.name, role: x.global ? 'admin' : x.role, projRole: x.role, global: !!x.global, owner: x.owner === true,
+  active: x.account_active !== false && x.active !== false, memberActive: x.active !== false, perms: x.perms || {}, job: x.job || '', company: x.company || '', manager: x.manager || null,
+  projects: x.projects || [], created_at: x.created_at, code: x.code || null });
+/** L'équipe du projet ouvert (ou d'un autre projet), telle que je peux la gérer */
+export async function team(p = CUR) {
+  if (!p) return { profiles: [], invites: [] };
+  const { data, error } = await sb.rpc('team_of', { p });
   if (error) throw friendly(error);
+  const rows = (data || []).map(teamRow), profiles = rows.filter(x => x.id), invites = rows.filter(x => !x.id);
+  profiles.forEach(x => { TEAM[x.id] = x; });
+  const known = await db.getMeta('profiles', {});
+  profiles.forEach(x => { known[x.id] = { name: x.name, email: x.email, role: x.role, owner: x.owner, active: x.active, audit: !!x.perms?.audit, job: x.job, company: x.company, manager: x.manager }; });
+  await db.setMeta('profiles', known);
+  return { profiles, invites, project: p };
 }
-/** Code d'invitation personnel (lisible par l'admin uniquement) */
+/** Fiche « Personne » : le compte et ses projets (ceux que je gère) */
+export async function person(id) {
+  const [pr, ms] = await Promise.all([sb.from('profiles').select('id, email, name, role, owner, active, projects').eq('id', id).maybeSingle(), sb.rpc('member_projects', { target: id })]);
+  if (pr.error) throw friendly(pr.error); if (ms.error) throw friendly(ms.error);
+  if (!pr.data) return null;
+  const x = { ...pr.data, global: pr.data.role === 'admin', memberships: Object.fromEntries((ms.data || []).map(m => [m.project, { role: m.role, job: m.job || '', company: m.company || '', perms: m.perms || {}, manager: m.manager || null, active: m.active !== false }])) };
+  TEAM[id] = { ...(TEAM[id] || {}), id, email: x.email, name: x.name, projects: x.projects || [], global: x.global };
+  return x;
+}
+/** Inviter / ajouter une personne sur un ou plusieurs projets. Un compte existant reçoit le projet tout de suite (pas de lien). */
+export async function invite(email, name, role = 'inspector', perms = null, projects = null, job = '', company = '', manager = null) {
+  const mail = email.trim().toLowerCase(), list = projects && projects.length ? projects : (CUR ? [CUR] : []);
+  if (role === 'admin' && !(projects && projects.length) && isOwner()) { // admin général (créateurs seulement)
+    const { error } = await sb.from('invites').upsert({ email: mail, name: name.trim(), role: 'admin', projects: null, job: job || null, company: (company || '').trim() || null, manager: manager || null });
+    if (error) throw friendly(error); return { account: false };
+  }
+  let out = { account: false };
+  for (const p of list) {
+    const { data, error } = await sb.rpc('member_add', { p, mail, person: name.trim(), nrole: role === 'admin' ? 'admin' : 'inspector', njob: job || null, nperms: perms || {}, ncompany: (company || '').trim() || null, nmanager: manager || null });
+    if (error) throw friendly(error); out = data || out;
+  }
+  return out;
+}
+/** Code d'invitation personnel (lisible par qui gère l'invitation) */
 export async function inviteCode(email) {
-  const { data, error } = await sb.from('invites').select('code').eq('email', email.trim().toLowerCase()).single();
+  const { data, error } = await sb.from('invites').select('code').eq('email', email.trim().toLowerCase()).maybeSingle();
   if (error) throw friendly(error);
   return data?.code || '';
 }
-/** Modifier les accès d'un membre (rôle, droits, projets autorisés) */
-export async function setAccess(id, { role, perms, projects, job, company, manager, owner }) {
-  const patch = {};
-  if (owner !== undefined) patch.owner = !!owner;
-  if (manager !== undefined) patch.manager = manager || null;
-  if (job !== undefined) patch.job = job || null;
-  if (company !== undefined) patch.company = (company || '').trim() || null;
-  if (role) patch.role = role;
-  if (perms) patch.perms = perms;
-  if (projects !== undefined) patch.projects = projects && projects.length ? projects : null;
-  const { error } = await sb.from('profiles').update(patch).eq('id', id);
-  if (error) throw friendly(error);
+/** Modifier une personne sur un projet (rôle, fonction, droits, entreprise, N+1), ses projets, ou son rôle général (créateurs) */
+export async function setAccess(id, { role, perms, projects, job, company, manager, owner, project }) {
+  const p = project || CUR, cur = TEAM[id] || {};
+  const prof = {};
+  if (owner !== undefined) prof.owner = !!owner;
+  if (role && isOwner()) {
+    if (role === 'admin' && projects === null) prof.role = 'admin';          // admin de tous les chantiers
+    else if (cur.global && (role !== 'admin' || Array.isArray(projects))) prof.role = 'inspector';
+  }
+  if (Object.keys(prof).length) { const { error } = await sb.from('profiles').update(prof).eq('id', id); if (error) throw friendly(error); if ('role' in prof) cur.global = prof.role === 'admin'; }
+  const nrole = role && role !== cur.projRole && !(prof.role === 'admin') ? (role === 'admin' ? 'admin' : 'inspector') : null;
+  if (p && (nrole || perms || job !== undefined || company !== undefined || manager !== undefined)) {
+    const { error } = await sb.rpc('member_set', { p, target: id, nrole, njob: job === undefined ? null : (job || ''), nperms: perms || null,
+      ncompany: company === undefined ? null : ((company || '').trim()), nmanager: manager || null, clear_manager: manager === null });
+    if (error && !/n’est pas sur ce projet|not on this project/i.test(error.message)) throw friendly(error);
+    if (nrole) cur.projRole = nrole;
+  }
+  if (Array.isArray(projects) && cur.email) { // projets ajoutés / retirés
+    const had = new Set(cur.projects || []), want = new Set(projects);
+    for (const x of want) if (!had.has(x)) { const { error } = await sb.rpc('member_add', { p: x, mail: cur.email, person: cur.name || '', nrole: role === 'admin' ? 'admin' : 'inspector', njob: job ?? cur.job ?? null, nperms: perms || cur.perms || {}, ncompany: company ?? cur.company ?? null, nmanager: null }); if (error) throw friendly(error); }
+    for (const x of had) if (!want.has(x)) { const { error } = await sb.rpc('member_remove', { p: x, target: id }); if (error) throw friendly(error); }
+    cur.projects = [...want];
+  }
 }
-export async function removeInvite(email) {
-  const { error } = await sb.from('invites').delete().eq('email', email);
-  if (error) throw friendly(error);
+/** Retirer une invitation (du projet ouvert, ou toute l'invitation pour un admin général en attente) */
+export async function removeInvite(email, p = CUR) {
+  const r = p ? await sb.rpc('member_remove', { p, mail: email }) : { error: null };
+  if (r.error) throw friendly(r.error);
+  if (!p || isOwner()) { const { error } = await sb.from('invites').delete().eq('email', email).is('projects', null); if (error && p) throw friendly(error); }
 }
+/** Retirer une personne d'un projet (son compte et ses fiches restent) */
+export async function removeMember(id, p = CUR) { const { error } = await sb.rpc('member_remove', { p, target: id }); if (error) throw friendly(error); }
 export async function setActive(id, active) {
   // v4.49 : blocage complet côté serveur (connexion refusée, sessions ouvertes coupées) ; repli sur l'ancien réglage si la fonction n'existe pas
   const r = await sb.rpc('admin_set_access', { target: id, allowed: !!active });
@@ -426,11 +488,23 @@ export async function refreshDirectory() {
   if (!enabled || !session || !navigator.onLine) return;
   const { data, error } = await sb.rpc('directory');
   if (error) throw error;
-  await db.setMeta('directory', Object.fromEntries((data || []).map(x => [x.id, { name: x.name || '', job: x.job || '', company: x.company || '', role: x.role, projects: x.projects, manager: x.manager || null }])));
+  // v5.43 : une ligne par personne et par projet → { id: { name, atlas, byP: { projet: { job, company, role, manager } } } }
+  const d = {};
+  for (const x of data || []) {
+    const o = d[x.id] ||= { name: x.name || '', byP: {} };
+    if (!x.project) { o.atlas = true; continue; } // créateur hors de mes projets : « Équipe Atlas »
+    o.byP[x.project] = { job: x.job || '', company: x.company || '', role: x.role, manager: x.manager || null };
+  }
+  await db.setMeta('directory2', d);
 }
-/** Annuaire en cache (marche hors ligne) ; mon propre profil y est toujours */
+/** Annuaire en cache (marche hors ligne), vu depuis le projet ouvert ; mon propre profil y est toujours */
 export async function directory() {
-  const d = await db.getMeta('directory', {});
+  const raw = await db.getMeta('directory2', null), d = {};
+  if (raw) for (const [id, o] of Object.entries(raw)) {
+    const ps = Object.keys(o.byP || {}), m = (CUR && o.byP[CUR]) || null, any = m || o.byP[ps[0]] || {};
+    d[id] = o.atlas && !ps.length ? { name: o.name || 'Équipe Atlas', job: '', company: '', role: null, projects: ['-'], manager: null, atlas: true }
+      : { name: o.name, job: any.job || '', company: any.company || '', role: m ? m.role : 'inspector', projects: ps, manager: m ? m.manager : null };
+  }
   if (profile && uid()) d[uid()] = { ...(d[uid()] || {}), name: d[uid()]?.name || myName(), job: profile.job || d[uid()]?.job || '', company: profile.company || d[uid()]?.company || '', role: profile.role, projects: profile.projects, manager: profile.manager || d[uid()]?.manager || null };
   return d;
 }
@@ -518,7 +592,7 @@ export const hasPerm = p => viewAs() ? viewAs().perms?.[p] === true : !enabled |
 /** Droit accordé ? (mode local ou admin : tout est permis) */
 export const can = p => OPT_IN.includes(p) ? (viewAs() ? viewAs().perms?.[p] === true : enabled && !isAdmin() && profile?.perms?.[p] === true) : level(p) !== 'false';
 /** Projet accessible ? (null = tous les projets) */
-export const canProject = id => !enabled || realAdmin() || !Array.isArray(profile?.projects) || profile.projects.includes(id);
+export const canProject = id => !enabled || (LEGACY ? realAdmin() || !Array.isArray(profile?.projects) || profile.projects.includes(id) : globalAdmin() || (!!MEMB[id] && MEMB[id].active !== false));
 
 // ---------- notifications sur ce téléphone (Web Push) ----------
 export const VAPID_PUBLIC = 'BNckti1XCKA7PaQQ0uhzfUfxhlKgIlZe9MWstymiru4OAbfSBYMlIZg_XX3xRB5Yo--k-JhsSvFE_I7hGZS__U4';

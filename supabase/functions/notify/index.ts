@@ -15,14 +15,20 @@ async function cfg() {
 // own = texte déjà neutre et traduit (pas remplacé par le texte générique de la catégorie)
 type Msg = { to: string[]; title: string; body: string; url: string; cat: string; own?: boolean; i18n?: Record<string, { title: string; body: string }> };
 
+// v5.43 : un rôle par projet — on lit les appartenances du projet (comptes actifs seulement)
+async function members(project: string): Promise<any[]> {
+  const { data: ms } = await sb.from('memberships').select('user_id, role, perms, company').eq('project', project).eq('active', true);
+  if (!ms?.length) return [];
+  const { data: act } = await sb.from('profiles').select('id').eq('active', true).in('id', ms.map((m: any) => m.user_id));
+  const ok = new Set((act || []).map((p: any) => p.id));
+  return ms.filter((m: any) => ok.has(m.user_id));
+}
 async function admins(project: string): Promise<string[]> {
-  const { data } = await sb.from('profiles').select('id, role, active, projects').eq('active', true).eq('role', 'admin');
-  return (data || []).filter((p: any) => !p.projects || p.projects.includes(project)).map((p: any) => p.id);
+  return (await members(project)).filter((m: any) => m.role === 'admin').map((m: any) => m.user_id);
 }
 
 async function storekeepers(project: string): Promise<string[]> {
-  const { data } = await sb.from('profiles').select('id, perms, active, projects').eq('active', true);
-  return (data || []).filter((p: any) => p.perms?.store === true && (!p.projects || p.projects.includes(project))).map((p: any) => p.id);
+  return (await members(project)).filter((m: any) => m.perms?.store === true).map((m: any) => m.user_id);
 }
 
 
@@ -35,8 +41,7 @@ async function companyAccounts(project: string): Promise<{ id: string; comp: str
   const { data: subs } = await sb.from('docs').select('id, data').eq('kind', 'sub').eq('deleted', false).in('id', ids);
   const byName: Record<string, string> = {};
   for (const s of subs || []) if (!s.data?.archived && s.data?.name) byName[norm(s.data.name)] = s.id;
-  const { data: ppl } = await sb.from('profiles').select('id, company, active, projects').eq('active', true).not('company', 'is', null);
-  return (ppl || []).filter((p: any) => (!p.projects || p.projects.includes(project)) && byName[norm(p.company)]).map((p: any) => ({ id: p.id, comp: byName[norm(p.company)] }));
+  return (await members(project)).filter((m: any) => m.company && byName[norm(m.company)]).map((m: any) => ({ id: m.user_id, comp: byName[norm(m.company)] }));
 }
 // textes neutres (écran verrouillé) : ni lieu, ni nom, ni entreprise
 const ZONE_TXT: Record<string, { tNew: string; tChg: string; deny: string; allow: string }> = {
