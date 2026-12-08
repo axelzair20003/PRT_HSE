@@ -1,0 +1,17 @@
+:root { color-scheme: light dark; --navy: #0B2A55; --ink: #14213D; --muted: #5B6475; --line: #E3E7EE; --bg: #F3F5F9; --card: #fff; --red: #B42318; }
+@media (prefers-color-scheme: dark) { :root { --ink: #EEF1F6; --muted: #A3ACBD; --line: #2A3448; --bg: #0E1626; --card: #162033; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+.oc { max-width: 440px; margin: 0 auto; padding: max(40px, env(safe-area-inset-top)) 18px 40px; text-align: center; }
+.oc-logo { width: 64px; height: 64px; border-radius: 16px; }
+h1 { margin: 10px 0 18px; font-size: 24px; }
+.oc-card { text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+.oc-card h2 { margin: 0 0 8px; font-size: 19px; }
+.oc-muted { color: var(--muted); margin: 6px 0; }
+.oc-list { margin: 10px 0 14px; padding-left: 20px; } .oc-list li { margin: 4px 0; }
+.oc-no { color: var(--red); }
+.oc-btns { display: grid; gap: 10px; margin-top: 16px; }
+.oc-btn { min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; display: grid; place-items: center; }
+.oc-btn.primary { background: var(--navy); border-color: var(--navy); color: #fff; }
+.oc-btn:disabled { opacity: .6; }
+.oc-err { color: var(--red); font-weight: 600; }
