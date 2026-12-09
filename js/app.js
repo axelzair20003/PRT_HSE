@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.53.0';
+export const APP_VERSION = '5.54.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1133,6 +1133,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.54.0', 'Décembre 2026', ['Confier un projet : l’adresse e-mail est vérifiée avant tout enregistrement', 'Confidentialité et conditions d’utilisation mises à jour : assistant IA en test, projets payants, lecture seule sans paiement']],
   ['5.53.0', 'Décembre 2026', ['Contrat de chaque projet, vu par l’équipe Atlas seulement : qui paie, prix convenu, formation et configuration comprises, « payé jusqu’au », historique', 'Sans paiement, le projet passe en lecture seule le lendemain de la période payée, sans délai ; rien n’est supprimé et il se rouvre dès que le paiement est noté', 'Les admins du projet sont prévenus 7 jours avant, sans aucun montant']],
   ['5.52.0', 'Décembre 2026', ['Assistant IA réservé à l’équipe Atlas pendant la phase de test, contrôlé aussi par le serveur']],
   ['5.51.0', 'Décembre 2026', ['Questions des permis modifiables par l’équipe Atlas, projet par projet : texte, obligatoire, réponse normale, choix des listes, ordre, ajout et retrait ; un permis déjà envoyé garde ses questions', 'Les types de documents personnalisés peuvent maintenant avoir leurs propres questions']],
@@ -9795,6 +9796,7 @@ function handOverSheet(p, done) {
     el.querySelector('#ho-go').onclick = async () => {
       const n = el.querySelector('#ho-n').value.trim(), e = el.querySelector('#ho-e').value.trim();
       if (!navigator.onLine) { el.querySelector('#ho-err').textContent = 'Connexion internet nécessaire.'; return; }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(e)) { el.querySelector('#ho-err').textContent = 'Adresse e-mail invalide : vérifiez-la (ex. prenom.nom@entreprise.be).'; el.querySelector('#ho-e').focus(); return; } // v5.54 : vérifiée avant d'enregistrer les verrous
       try {
         p.locks = { ...locksPicked(el), ...(p.locks?.acces ? { acces: true } : {}) }; await db.put('projects', p); if (PROJECT?.id === p.id) PROJECT.locks = p.locks; // v5.33 : verrous choisis à la remise (créateur)
         const r = await cloud.handOver(p.id, e, n);
@@ -10694,7 +10696,8 @@ async function vPrivacy(q) {
       <li><b>Notifications</b> : transmises chiffrées par le service de votre téléphone (Apple ou Google) si vous les activez.</li>
       <li><b>Suivi des pannes</b> (Sentry, serveur en Allemagne) : si l’app rencontre une erreur, l’erreur, l’écran concerné et le type d’appareil sont envoyés pour la corriger. Ni votre nom, ni votre email, ni ce que vous avez saisi.</li>
       <li><b>Mots de passe piratés</b> (Have I Been Pwned) : quand vous choisissez un mot de passe, seuls les 5 premiers caractères de son empreinte chiffrée sont envoyés pour vérifier qu’il n’a pas fuité ailleurs. Jamais le mot de passe lui-même.</li>
-      <li><b>Assistant IA</b> (facultatif, Google Gemini) : seulement quand vous touchez un bouton « IA », la photo ou le PDF choisi est envoyé pour analyse. L’IA propose, vous validez toujours. N’y envoyez ni visage reconnaissable ni document confidentiel. L’assistant peut être coupé pour tout un projet.</li></ul>
+      <li><b>Assistant IA</b> (facultatif, Google Gemini) : pour le moment réservé à l’équipe Atlas, en test. Seulement quand un bouton « IA » est touché, la photo ou le PDF choisi est envoyé pour analyse ; en version de test, Google peut utiliser ces contenus pour améliorer ses services. L’IA propose, une personne valide toujours. N’y envoyez ni visage reconnaissable ni document confidentiel. L’assistant peut être coupé pour tout un projet.</li></ul>
+    <h3>Projets payants</h3><p>Pour un projet sous contrat, l’équipe Atlas enregistre l’entreprise qui paie, le nom et l’adresse e-mail de la personne de contact, le prix convenu et les dates de paiement. Ces informations ne sont visibles que par l’équipe Atlas.</p>
     <h3>Données sensibles</h3><p>Les informations sur une personne blessée lors d’un incident sont des données de santé : seuls les administrateurs et les personnes chargées de l’incident y ont accès.</p></div>
   <div class="card prose" id="legal" data-sec="legal">
     <h3 style="margin-top:0">Mentions légales</h3>
@@ -10706,6 +10709,7 @@ async function vPrivacy(q) {
       <li>N’enregistrez que des informations utiles à la sécurité du chantier ; pas de photo sans rapport ni de propos injurieux.</li>
       <li>Ce qui est saisi doit être exact : les fiches servent au suivi HSE et peuvent être exportées pour les rapports du chantier.</li>
       <li>Un administrateur peut modifier vos droits, bloquer ou supprimer un compte, notamment en cas d’usage contraire à ces règles ou à la fin de votre mission.</li>
+      <li>Projet payant : sans paiement, le projet passe en lecture seule le lendemain de la période payée. Rien n’est supprimé : tout reste consultable et exportable, et le projet se rouvre dès que le paiement est reçu.</li>
       <li>L’app est fournie telle quelle ; elle ne remplace ni les procédures HSE du chantier ni l’alerte des secours en cas d’urgence.</li></ul>
 </div><div class="card prose" data-sec="lic">
     <h3 style="margin-top:0">Licences open source</h3><p class="small">L’app utilise ces bibliothèques libres, chacune sous sa licence :</p>
