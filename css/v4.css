@@ -3785,3 +3785,31 @@ button.card.notice { width: 100%; text-align: left; font: inherit; color: inheri
 .cfl-list { display: grid; gap: 10px; }
 .cfl-row { display: grid; gap: 10px; margin: 0; } .cfl-row .grow { display: grid; gap: 2px; } .cfl-row small { font-size: 13px; }
 .cfl-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .cfl-btns .btn { min-height: 44px; white-space: normal; line-height: 1.2; }
+
+/* ===================== v5.50 : barre du bas « verre » (inspirée de Strava / iOS 26) ===================== */
+@media (max-width: 1023px) {
+  #tabbar, :root[data-theme="dark"] #tabbar { left: 14px; right: 14px; bottom: calc(var(--safe-b) + 6px); padding: 5px; border: 0; border-radius: 34px;
+    background: color-mix(in srgb, var(--surface) 72%, transparent); -webkit-backdrop-filter: saturate(1.8) blur(14px); backdrop-filter: saturate(1.8) blur(14px);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.75), inset 0 0 0 1px rgba(255,255,255,.45), 0 0 0 1px rgba(11,45,91,.08), 0 10px 30px rgba(11,45,91,.16); }
+  :root[data-theme="dark"] #tabbar { background: color-mix(in srgb, #161B24 66%, transparent); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 0 0 1px rgba(255,255,255,.06), 0 10px 30px rgba(0,0,0,.55); }
+  #tabbar a { min-height: 58px; color: #1B2430; font-size: 12.5px; font-weight: 600; }
+  :root[data-theme="dark"] #tabbar a { color: #E6EAF0; }
+  #tabbar a .ic { stroke-width: 2; }
+  #tabbar a.on, :root[data-theme="dark"] #tabbar a.on { color: var(--brand); font-weight: 700; }
+  :root[data-theme="dark"] #tabbar a.on { color: #9CC2FF; }
+  #tabbar a.on .ic { stroke-width: 2.2; fill: color-mix(in srgb, currentColor 22%, transparent); }
+  #tab-lens, #tab-lens.on { display: block !important; }
+  #tab-lens { top: 5px; height: 58px; border-radius: 29px; z-index: 0; background: rgba(11,45,91,.07); box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 1px 2px rgba(11,45,91,.08); }
+  #tab-lens::before { display: none; }
+  #tabbar a { border-radius: 29px; }
+  #tabbar a.on::after { display: none; }
+  :root[data-theme="dark"] #tab-lens { background: rgba(255,255,255,.12); box-shadow: inset 0 1px 0 rgba(255,255,255,.14); }
+  #tab-lens.move { animation: lens-glass 420ms cubic-bezier(.32,.72,0,1); }
+  @keyframes lens-glass { 0% { scale: 1; } 35% { scale: 1.22 1.06; box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 8px 22px rgba(11,45,91,.18); } 100% { scale: 1; } }
+}
+/* navigateurs sans flou : barre pleine, toujours lisible */
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) { @media (max-width: 1023px) { #tabbar { background: var(--surface); } } }
+@media (max-width: 1023px) and (prefers-reduced-transparency: reduce) { #tabbar, :root[data-theme="dark"] #tabbar { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+@media (max-width: 1023px) and (prefers-reduced-motion: reduce) { #tab-lens.move { animation: none; } }
+/* tablette en portrait : la barre reste une pilule centrée, pas étirée sur toute la largeur */
+@media (min-width: 700px) and (max-width: 1023px) { #tabbar, :root[data-theme="dark"] #tabbar { left: 0; right: 0; margin: 0 auto; width: min(560px, calc(100vw - 28px)); } }

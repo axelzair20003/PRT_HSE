@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.49.0';
+export const APP_VERSION = '5.50.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1127,6 +1127,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.50.0', 'Décembre 2026', ['Face ID ne se lance plus deux fois : une mise à jour de l’app attend le déverrouillage, et le rechargement qui suit ne redemande rien', 'Barre du bas en verre : pilule flottante, transparente, pastille qui glisse sous l’onglet choisi ; plus de trait ambre']],
   ['5.49.0', 'Décembre 2026', ['Deux personnes modifient la même fiche : la deuxième n’écrase plus la première sans le savoir. Sa version est gardée de côté et l’accueil propose « Garder la version actuelle » ou « Remettre la mienne »']],
   ['5.48.0', 'Décembre 2026', ['Sauvegarde complète : elle contient maintenant tout (fiches, comptes, accès aux projets, places, invitations, demandes, liens, journal) et tous les fichiers, quel que soit l’appareil qui les a envoyés. Restauration testée.']],
   ['5.47.0', 'Décembre 2026', ['RAMS : le même circuit sur tous les projets (CM, puis HSE Manager, puis le client), contrôlé par le serveur ; il n’est plus modifiable projet par projet']],
@@ -11064,6 +11065,7 @@ function watchUpdates() {
   };
   const apply = () => {
     if (!waiting || applying) return;
+    if (document.getElementById('app-lock')) return; // v5.50 : jamais pendant Face ID / le code — reprise juste après le déverrouillage
     applying = true;
     [...pendingSaves].forEach(d => d.flush());
     try { sessionStorage.setItem('justUpdated', '1'); } catch { /* stockage indisponible */ }
@@ -11084,6 +11086,7 @@ function watchUpdates() {
     if (atStart) apply(); else tryApply();
   };
   window.addEventListener('hashchange', () => setTimeout(tryApply, 400));
+  window.addEventListener('atlas-unlocked', () => setTimeout(() => { if (waiting) apply(); }, 300));
   document.addEventListener('visibilitychange', tryApply);
   // dès qu'une nouvelle version prend la main : recharger une fois
   let reloaded = false;
@@ -11303,8 +11306,9 @@ function showLock() {
       : `<button type="button" class="al-go al-bigbio" aria-label="${bioName()}">${ic(bioIc(), 56)}<span>Toucher pour déverrouiller</span></button>`}<p class="al-err" role="alert"></p>
       <button type="button" class="btn ghost small al-pw">Utiliser mon mot de passe</button></div>`;
     document.body.append(el); document.body.classList.add('is-locked');
-    const open = () => { el.remove(); document.body.classList.remove('is-locked'); resolve(); };
-    const go = async () => { if (!cfg.id) return; try { await lockCheck(); open(); } catch { el.querySelector('.al-err').textContent = cfg.pin ? 'Non reconnu. Tapez votre code.' : 'Non reconnu. Réessayez, ou utilisez votre mot de passe.'; } };
+    const open = () => { el.remove(); document.body.classList.remove('is-locked'); try { sessionStorage.setItem(UNLOCK_KEY, String(Date.now())); } catch { /* rien */ } lockedAt = 0; resolve(); window.dispatchEvent(new Event('atlas-unlocked')); };
+    let asking = false; // v5.50 : une seule demande Face ID à la fois (lancement automatique + toucher)
+    const go = async () => { if (!cfg.id || asking || !el.isConnected) return; asking = true; try { await lockCheck(); open(); } catch { el.querySelector('.al-err').textContent = cfg.pin ? 'Non reconnu. Tapez votre code.' : 'Non reconnu. Réessayez, ou utilisez votre mot de passe.'; } finally { asking = false; } };
     el.querySelector('.al-go')?.addEventListener('click', go);
     let v = '';
     el.querySelector('.al-keys')?.addEventListener('click', async e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k;
@@ -11319,14 +11323,23 @@ function showLock() {
       else el.querySelector('.al-err').textContent = `Code incorrect. Encore ${5 - fails} essai${5 - fails > 1 ? 's' : ''}.`;
     });
     el.querySelector('.al-pw').onclick = async () => { localStorage.removeItem(LOCK_KEY); try { await cloud.signOut(); } catch { /* données pas encore envoyées : on garde la session */ el.remove(); document.body.classList.remove('is-locked'); toast('Données pas encore envoyées : verrou retiré, reconnectez-vous plus tard', 5000); return resolve(); } el.remove(); document.body.classList.remove('is-locked'); showLogin(); };
-    if (cfg.id) setTimeout(go, 250); // iPhone : Face ID se lance tout seul ; le code reste disponible
+    if (cfg.id) { // iPhone : Face ID se lance tout seul, une seule fois, quand l'app est au premier plan ; le code reste disponible
+      const auto = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', auto); setTimeout(go, 250); } };
+      if (document.hidden) document.addEventListener('visibilitychange', auto); else auto();
+    }
   });
 }
-async function maybeLock() { if (lockCfg()) await showLock(); }
+const UNLOCK_KEY = 'atlas-unlocked-at';
+async function maybeLock() {
+  if (!lockCfg()) return;
+  let at = 0; try { at = +sessionStorage.getItem(UNLOCK_KEY) || 0; } catch { /* rien */ }
+  if (at && Date.now() - at < 60_000) return; // v5.50 : l'app vient de se recharger juste après un déverrouillage (mise à jour) : pas de deuxième Face ID
+  await showLock();
+}
 document.addEventListener('visibilitychange', () => {
   if (!lockCfg()) return;
   if (document.hidden) lockedAt = Date.now();
-  else if (lockedAt && Date.now() - lockedAt > 5 * 60_000) { lockedAt = 0; showLock(); }
+  else if (lockedAt && Date.now() - lockedAt > 5 * 60_000 && !document.getElementById('app-lock')) { lockedAt = 0; showLock(); }
 });
 
 // ---------- v5.30 : lien de création d'un projet (FS-DIST-01, 02, 14) — avant d'avoir un compte ----------

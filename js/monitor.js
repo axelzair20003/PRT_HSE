@@ -8,6 +8,7 @@
   S.init({
     dsn: 'https://6b3d39ef3b0a5dcdf783b7aa826d3c14@o4512548913414144.ingest.de.sentry.io/4512548950507600',
     environment: 'production',
+    release: window.__atlasV ? 'atlas@' + window.__atlasV : undefined, // v5.50 : chaque erreur rattachée à sa version
     defaultIntegrations: false,
     integrations: [S.globalHandlersIntegration(), S.linkedErrorsIntegration(), S.dedupeIntegration(), S.functionToStringIntegration(), S.httpContextIntegration(),
       S.breadcrumbsIntegration({ console: false, dom: true, fetch: false, xhr: false, history: true })],
