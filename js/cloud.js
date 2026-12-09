@@ -507,6 +507,11 @@ export const usage = p => rpc('project_usage', { p: p || CUR });
 /** Créateurs : tous les comptes, invitations, demandes et projets */
 export const peopleOverview = () => rpc('people_overview');
 export const decideRequest = (rid, accept, why = null) => rpc('request_decide', { rid, accept, why });
+// v5.53 : contrats des projets (équipe Atlas seulement, contrôlé par le serveur)
+export const billingGet = p => rpc('billing_get', { p });
+export const billingOverview = () => rpc('billing_overview');
+export const billingSet = (p, j) => rpc('billing_set', { p, j });
+export const billingPaid = (p, amt, until) => rpc('billing_paid', { p, amt, until });
 export const planSet = (p, { seats = null, mode = null, state = null, ends = null, note = null, clearEnds = false } = {}) =>
   rpc('plan_set', { p, nseats: seats, nmode: mode, nstate: state, nends: ends, nnote: note, clear_ends: clearEnds });
 /** Invitations à des projets que j'ai reçues (compte existant) : à accepter ou refuser */

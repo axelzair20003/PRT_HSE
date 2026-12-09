@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.52.0';
+export const APP_VERSION = '5.53.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -358,7 +358,8 @@ async function homeNotices(nAudits) {
       <span class="grow"><b>Invitation : ${esc(v.project_name || 'projet')}</b><span class="pinv-txt">${esc(v.invited_by_name || '')} vous propose ce projet${v.role === 'admin' ? ' comme admin' : v.job ? ` (${esc(jobName(v.job) || v.job)})` : ''}. Votre compte reste le même.</span>
       <span class="pinv-btns"><button class="btn primary small-btn" data-pinv="${esc(v.project)}" data-ok="1">Accepter</button><button class="btn small-btn" data-pinv="${esc(v.project)}" data-ok="0">Refuser</button></span></span></div>`);
     if (nReq) out.push(`<a class="card notice" href="#/people" data-notice="preq"><span class="notice-ic">${ic('users', 20)}</span><span class="grow"><b>${nReq} demande${nReq > 1 ? 's' : ''} d’ajout à valider</b><span class="muted small">Des personnes attendent votre accord pour rejoindre un projet</span></span>${ic('chevron')}</a>`);
-    if (u && u.open === false && !cloud.isOwner()) out.push(`<div class="card notice warn" data-notice="ro"><span class="notice-ic">${ic('lock', 20)}</span><span class="grow"><b>Projet ${u.state === 'suspended' ? 'suspendu' : 'terminé'} : lecture seule</b><span class="muted small">Vous pouvez consulter et exporter. Pour le rouvrir, contactez l’équipe Atlas.</span></span></div>`);
+    if (u?.pay && !cloud.isOwner() && !u.pay.closed && u.open !== false) out.push(`<div class="card notice warn" data-notice="pay"><span class="notice-ic">${ic('clock', 20)}</span><span class="grow"><b>Abonnement payé jusqu’au ${dateFR(u.pay.until)}</b><span class="pinv-txt">Sans paiement, le projet passe en lecture seule le lendemain. Contactez l’équipe Atlas.</span></span></div>`);
+    if (u && u.open === false && !cloud.isOwner()) out.push(u.pay?.closed ? `<div class="card notice warn" data-notice="ro"><span class="notice-ic">${ic('lock', 20)}</span><span class="grow"><b>Abonnement non payé : lecture seule</b><span class="pinv-txt">Tout reste consultable et exportable. Le projet se rouvre dès réception du paiement : contactez l’équipe Atlas.</span></span></div>` : `<div class="card notice warn" data-notice="ro"><span class="notice-ic">${ic('lock', 20)}</span><span class="grow"><b>Projet ${u.state === 'suspended' ? 'suspendu' : 'terminé'} : lecture seule</b><span class="pinv-txt">Vous pouvez consulter et exporter. Pour le rouvrir, contactez l’équipe Atlas.</span></span></div>`);
   }
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   if (!isStandalone() && !(snooze.install > now) && (ios || installEvt)) out.push(`<div class="card notice" data-notice="install"><span class="notice-ic">${ic('download', 20)}</span>
@@ -1132,6 +1133,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.53.0', 'Décembre 2026', ['Contrat de chaque projet, vu par l’équipe Atlas seulement : qui paie, prix convenu, formation et configuration comprises, « payé jusqu’au », historique', 'Sans paiement, le projet passe en lecture seule le lendemain de la période payée, sans délai ; rien n’est supprimé et il se rouvre dès que le paiement est noté', 'Les admins du projet sont prévenus 7 jours avant, sans aucun montant']],
   ['5.52.0', 'Décembre 2026', ['Assistant IA réservé à l’équipe Atlas pendant la phase de test, contrôlé aussi par le serveur']],
   ['5.51.0', 'Décembre 2026', ['Questions des permis modifiables par l’équipe Atlas, projet par projet : texte, obligatoire, réponse normale, choix des listes, ordre, ajout et retrait ; un permis déjà envoyé garde ses questions', 'Les types de documents personnalisés peuvent maintenant avoir leurs propres questions']],
   ['5.50.0', 'Décembre 2026', ['Face ID ne se lance plus deux fois : une mise à jour de l’app attend le déverrouillage, et le rechargement qui suit ne redemande rien', 'Barre du bas en verre : pilule flottante, transparente, pastille qui glisse sous l’onglet choisi ; plus de trait ambre']],
@@ -9448,7 +9450,7 @@ async function vPeople() {
   setTop({ title: 'Projets et comptes', sub: 'Équipe Atlas · tous les projets', back: '#/studio' });
   if (!navigator.onLine) { view.innerHTML = `<div class="card empty-state">${ic('users', 32)}<b>Connexion nécessaire</b><span class="small">Cet écran se lit en direct sur le serveur.</span></div>`; return; }
   view.innerHTML = '<div class="empty">Chargement…</div>';
-  let o; try { o = await cloud.peopleOverview(); } catch (e) { view.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
+  let o, B = {}; try { const [ov, bl] = await Promise.all([cloud.peopleOverview(), cloud.billingOverview().catch(() => [])]); o = ov; for (const b of bl || []) B[b.project] = { ...b, exists: true }; } catch (e) { view.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
   if (!o) return vNotFound();
   const P = Object.fromEntries(o.projects.map(x => [x.p, x])), pName = id => P[id]?.name || 'Projet supprimé';
   const seatTxt = x => x.seats ? `${x.used} / ${x.seats}` : `${x.used} · sans limite`;
@@ -9463,10 +9465,13 @@ async function vPeople() {
         <small class="muted">Demandé par ${esc(q.byName)} le ${dateFR(String(q.at).slice(0, 10))} · ${esc(seatTxt(P[q.p] || { used: 0 }))} places</small></span>
         <span class="pp-btns"><button type="button" class="btn primary small-btn" data-rq="${esc(q.id)}" data-ok="1">Accepter</button><button type="button" class="btn small-btn" data-rq="${esc(q.id)}" data-ok="0">Refuser</button></span></div>`).join('')}`
       : `<div class="card empty-state">${ic('check', 32)}<b>Aucune demande</b><span class="small">Quand un admin de projet veut ajouter quelqu’un, la demande arrive ici.</span></div>`;
-    if (PEOPLE_TAB === 'proj') return o.projects.filter(x => !x.archived).map(x => { const full = x.seats && x.used + x.pending >= x.seats;
+    if (PEOPLE_TAB === 'proj') { const live = o.projects.filter(x => !x.archived), bs = live.map(x => B[x.p]).filter(Boolean);
+      const month = bs.filter(b => b.period === 'month' && b.amount != null && !b.closed).reduce((s, b) => s + Number(b.amount), 0), late = bs.filter(b => b.closed).length, none = live.length - bs.length;
+      return `<div class="card bill-tot"><span><b>${eur(month) || '0 €'}</b><small>par mois (HTVA)</small></span><span class="${late ? 'warn' : ''}"><b>${late}</b><small>non payé${late > 1 ? 's' : ''}</small></span><span><b>${none}</b><small>sans contrat</small></span></div>` + live.map(x => { const full = x.seats && x.used + x.pending >= x.seats, bx = B[x.p], bst = billState(bx);
       return `<button type="button" class="card pp-proj ${x.open ? '' : 'off'}" data-pl="${esc(x.p)}"><span class="grow"><b>${esc(x.name)}</b>
-        <small>${x.ownerEmail ? esc(cloud.shownId(x.ownerEmail)) : 'Projet interne'} · ${MODE_TXT[x.mode]}${x.ends_on ? ' · fin le ' + dateFR(x.ends_on) : ''}</small></span>
-        <span class="pp-seat ${full ? 'full' : ''}">${esc(seatTxt(x))}${x.pending ? `<small>+${x.pending} en attente</small>` : ''}</span>${x.state !== 'active' || !x.open ? `<span class="chip role danger-chip">${x.state === 'active' ? 'Terminé' : STATE_TXT[x.state]}</span>` : ''}${ic('chevron', 18)}</button>`; }).join('');
+        <small>${x.ownerEmail ? esc(cloud.shownId(x.ownerEmail)) : 'Projet interne'} · ${MODE_TXT[x.mode]}${x.ends_on ? ' · fin le ' + dateFR(x.ends_on) : ''}</small>
+        <small><span class="bill-st ${bst.c}">${bx ? esc(billPrice(bx)) + ' · ' : ''}${esc(bst.t)}</span></small></span>
+        <span class="pp-seat ${full ? 'full' : ''}">${esc(seatTxt(x))}${x.pending ? `<small>+${x.pending} en attente</small>` : ''}</span>${x.state !== 'active' || !x.open ? `<span class="chip role danger-chip">${x.state === 'active' ? (bx?.closed ? 'Non payé' : 'Terminé') : STATE_TXT[x.state]}</span>` : ''}${ic('chevron', 18)}</button>`; }).join(''); }
     if (PEOPLE_TAB === 'acc') return `<div class="a-search">${ic('search', 18)}<input class="in" id="pp-q" type="search" placeholder="Nom, e-mail, projet…" aria-label="Rechercher un compte" autocomplete="off"></div>
       <div id="pp-acc">${o.accounts.map(a => `<a class="card link member-card pp-acc" href="#/member/${esc(a.id)}" data-k="${esc([a.name, a.email, ...a.projects.map(m => pName(m.p))].join(' ').toLowerCase())}">
         <span class="avatar ${a.owner || a.global ? 'admin' : ''}">${initialsOf(a.name || a.email)}</span><span class="grow"><span class="pp-name"><b>${esc(a.name || cloud.shownId(a.email))}</b>
@@ -9523,6 +9528,7 @@ async function planSheet(x, done) {
     <div class="pj-acts">
       ${proj ? `<button type="button" class="btn small-btn" data-pa="team">${ic('users', 16)} Équipe</button><button type="button" class="btn small-btn" data-pa="cfg">${ic('gear', 16)} Configuration</button>` : ''}
       <button type="button" class="btn small-btn" data-pa="log">${ic('list', 16)} Journal</button></div>
+    <button type="button" class="card bill-sum" id="pl-bill"><span class="set-ic">${ic('file', 20)}</span><span class="grow"><b>Contrat</b><small>Chargement…</small></span>${ic('chevron', 18)}</button>
     <label class="f" for="pl-seats">Nombre de places <span class="muted small">(vide = sans limite)</span></label>
     <input class="in" id="pl-seats" type="number" inputmode="numeric" min="1" max="5000" value="${x.seats || ''}">
     <label class="f">Ajout des personnes</label>${modeSegHTML('pl-mode', x.mode)}
@@ -9531,11 +9537,15 @@ async function planSheet(x, done) {
     <p class="muted small" style="margin:6px 2px 0">Suspendu ou terminé : tout le monde consulte et exporte, personne ne modifie, sauf vous.</p>
     <label class="f" for="pl-end">Fin du projet <span class="muted small">(facultatif, lecture seule après)</span></label>
     <input class="in" id="pl-end" type="date" value="${x.ends_on || ''}">
-    <label class="f" for="pl-note">Note interne <span class="muted small">(contrat, facture… vue par vous seuls)</span></label>
+    <label class="f" for="pl-note">Note interne <span class="muted small">(vue par vous seuls)</span></label>
     <input class="in" id="pl-note" maxlength="300" value="${esc(x.note || '')}">
     <div style="display:grid;gap:10px;margin-top:14px"><button class="btn primary block" id="pl-go">Enregistrer</button><button class="btn block" data-close>Fermer</button></div>`, (el, close) => {
     bindModeSeg(el, 'pl-mode');
     el.querySelectorAll('#pl-state button').forEach(b => b.onclick = () => el.querySelectorAll('#pl-state button').forEach(y => y.classList.toggle('on', y === b)));
+    cloud.billingGet(x.p).then(b => { const s = el.querySelector('#pl-bill small'); if (!s) return; const st = billState(b);
+      s.innerHTML = b.exists ? `${esc(billPrice(b))}${b.payer_company ? ' · ' + esc(b.payer_company) : ''}<br><span class="bill-st ${st.c}">${esc(st.t)}</span>` : 'Aucun contrat : qui paie, prix, formation, échéances'; })
+      .catch(e => { const s = el.querySelector('#pl-bill small'); if (s) s.textContent = e.message; });
+    el.querySelector('#pl-bill').onclick = () => { close(); contractSheet(x, done); };
     el.querySelector('.pj-acts').onclick = async ev => {
       const a = ev.target.closest('[data-pa]')?.dataset.pa; if (!a) return;
       if (a === 'team') { close(); await switchProject(x.p); location.hash = '#/team'; return; }
@@ -9552,6 +9562,89 @@ async function planSheet(x, done) {
       const state = el.querySelector('#pl-state .on')?.dataset.s, end = el.querySelector('#pl-end').value;
       if (state !== 'active' && x.state === 'active' && !await confirmBox(`${STATE_TXT[state]} : lecture seule ?`, 'Plus personne ne pourra rien créer ni modifier sur ce projet, sauf vous.', 'Confirmer')) return;
       try { await cloud.planSet(x.p, { seats, mode: el.querySelector('#pl-mode .on')?.dataset.m, state, ends: end || null, clearEnds: !end, note: el.querySelector('#pl-note').value }); close(); toast('Enregistré'); await cloud.sync().catch(() => {}); done?.(); }
+      catch (e) { toast(e.message, 5000); }
+    };
+  });
+}
+/** v5.53 : contrat d'un projet — équipe Atlas seulement (le serveur refuse tout autre compte) */
+const BILL_PERIOD = { month: 'Par mois', once: 'Une fois', tbd: 'À définir' };
+const eur = n => n == null || n === '' ? '' : new Intl.NumberFormat('fr-BE', { style: 'currency', currency: 'EUR', maximumFractionDigits: Number(n) % 1 ? 2 : 0 }).format(Number(n));
+const billPrice = b => b.amount == null ? 'Prix à définir' : `${eur(b.amount)} HTVA${b.period === 'month' ? ' / mois' : b.period === 'once' ? ' (une fois)' : ''}`;
+const billState = b => {
+  if (!b?.exists) return { t: 'Sans contrat', c: 'mut' };
+  if (!b.paid_until) return { t: 'Aucune date de paiement : le projet reste ouvert', c: 'mut' };
+  if (b.closed) return { t: `Non payé depuis le ${dateFR(plusDays(b.paid_until, 1))} : lecture seule`, c: 'bad' };
+  if (b.days_left <= 7) return { t: `Payé jusqu’au ${dateFR(b.paid_until)} · ${b.days_left ? `dans ${b.days_left} jour${b.days_left > 1 ? 's' : ''}` : 'dernier jour'}`, c: 'warn' };
+  return { t: `Payé jusqu’au ${dateFR(b.paid_until)}`, c: 'ok' };
+};
+const plusDays = (d, n) => { const z = new Date(String(d).slice(0, 10) + 'T12:00:00'); z.setDate(z.getDate() + n); return z.toISOString().slice(0, 10); };
+const plusMonth = d => { const z = new Date(String(d).slice(0, 10) + 'T12:00:00'), day = z.getDate(); z.setDate(1); z.setMonth(z.getMonth() + 1); z.setDate(Math.min(day, new Date(z.getFullYear(), z.getMonth() + 1, 0).getDate())); return z.toISOString().slice(0, 10); };
+const BILL_ACT = { payer_company: 'Entreprise qui paie', payer_name: 'Contact', payer_email: 'E-mail', amount: 'Montant', period: 'Rythme', training_sessions: 'Formation', setup: 'Configuration', included: 'Compris', note: 'Note', starts_on: 'Début', paid_until: 'Payé jusqu’au' };
+const billVal = (k, v) => v == null || v === '' ? '—' : k === 'amount' ? eur(v) : k === 'period' ? BILL_PERIOD[v] || v : /_on$|_until$/.test(k) ? dateFR(String(v)) : typeof v === 'boolean' ? (v ? 'oui' : 'non') : k === 'grace_days' ? v + ' j' : String(v);
+async function contractSheet(x, done) {
+  let b; try { b = await cloud.billingGet(x.p); } catch (e) { return toast(e.message, 5000); }
+  const back = () => planSheet(x, done);
+  const st = billState(b), d = v => v ? String(v).slice(0, 10) : '';
+  openSheet(`<h3>Contrat · ${esc(x.name)}</h3>
+    <p class="muted small" style="margin-top:0">Vu par l’équipe Atlas seulement. Personne d’autre ne voit ces informations.</p>
+    <div class="bill-banner ${st.c}">${ic(st.c === 'bad' ? 'lock' : st.c === 'warn' ? 'clock' : 'check', 18)}<b>${esc(st.t)}</b></div>
+    <div class="section-head"><span>Qui paie</span></div>
+    <label class="f" for="bl-co">Entreprise</label><input class="in" id="bl-co" maxlength="120" value="${esc(b.payer_company || '')}" placeholder="ex. le client, l’entreprise générale…">
+    <label class="f" for="bl-nm">Personne de contact</label><input class="in" id="bl-nm" maxlength="80" value="${esc(b.payer_name || '')}">
+    <label class="f" for="bl-em">E-mail pour les factures</label><input class="in" id="bl-em" type="email" maxlength="160" autocomplete="off" value="${esc(b.payer_email || '')}">
+    <div class="section-head"><span>Prix convenu</span></div>
+    <label class="f" for="bl-am">Montant (€ HTVA)</label><input class="in" id="bl-am" type="text" inputmode="decimal" autocomplete="off" maxlength="12" value="${b.amount != null ? String(b.amount).replace('.', ',') : ''}" placeholder="ex. 1500 ou 1500,50 · vide = à définir">
+    <div class="seg" id="bl-per" style="margin-top:8px">${Object.entries(BILL_PERIOD).map(([k, l]) => `<button type="button" data-v="${k}" class="${(b.period || 'tbd') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="section-head"><span>Ce qui est compris</span></div>
+    <label class="f" for="bl-tr">Séances de formation</label><input class="in" id="bl-tr" type="number" inputmode="numeric" min="0" max="100" value="${b.training_sessions || 0}">
+    <label class="check-item" style="margin-top:10px"><input type="checkbox" id="bl-setup" ${b.setup ? 'checked' : ''}><span><b>Configuration du projet faite par nous</b></span></label>
+    <label class="f" for="bl-inc">Autre</label><input class="in" id="bl-inc" maxlength="300" value="${esc(b.included || '')}" placeholder="ex. assistance par téléphone, import des plans…">
+    <div class="section-head"><span>Paiement</span></div>
+    <label class="f" for="bl-st">Début du contrat</label><input class="in" id="bl-st" type="date" value="${d(b.starts_on)}">
+    <label class="f" for="bl-until">Payé jusqu’au <span class="muted small">(vide = projet toujours ouvert)</span></label><input class="in" id="bl-until" type="date" value="${d(b.paid_until)}">
+    <p class="muted small" style="margin:6px 2px 0">Le lendemain de cette date, à minuit, le projet passe en lecture seule pour tout le monde sauf vous : rien n’est supprimé, chacun peut encore consulter et exporter. Il se rouvre dès qu’un paiement prolonge la date. Ses admins sont prévenus 7 jours avant, sans montant.</p>
+    <label class="f" for="bl-note">Note interne</label><textarea class="in" id="bl-note" rows="2" maxlength="500" data-mic="0">${esc(b.note || '')}</textarea>
+    <div style="display:grid;gap:10px;margin-top:14px">
+      <button class="btn primary block" id="bl-go">Enregistrer</button>
+      ${b.exists ? `<button class="btn block" id="bl-paid">${ic('check', 18)} Paiement reçu</button>` : ''}
+      <button class="btn block" id="bl-back">Retour à la fiche du projet</button></div>
+    ${(b.log || []).length ? `<div class="section-head"><span>Historique</span></div><div class="card pp-log">${b.log.map(l => `<div class="pp-line"><small class="muted">${new Date(l.at).toLocaleString('fr-BE', { dateStyle: 'short', timeStyle: 'short' })} · ${esc(l.by || 'automatique')}</small>
+      <span><b>${esc(l.action)}</b>${l.action === 'Paiement reçu' && l.detail?.amount != null ? ' · ' + esc(eur(l.detail.amount)) : ''}</span>${Object.entries(l.detail || {}).filter(([k, v]) => BILL_ACT[k] && Array.isArray(v)).map(([k, v]) => `<small class="muted">${esc(BILL_ACT[k])} : ${esc(billVal(k, v[0]))} → ${esc(billVal(k, v[1]))}</small>`).join('')}</div>`).join('')}</div>` : ''}`, (el, close) => {
+    el.querySelectorAll('#bl-per button').forEach(btn => btn.onclick = () => el.querySelectorAll('#bl-per button').forEach(y => y.classList.toggle('on', y === btn)));
+    const v = id => el.querySelector(id).value.trim();
+    const reopen = async nb => { close(); await cloud.sync().catch(() => {}); done?.(); if (nb) contractSheet(x, done); };
+    el.querySelector('#bl-back').onclick = () => { close(); back(); };
+    el.querySelector('#bl-go').onclick = async () => {
+      const am = v('#bl-am').replace(/[\s.](?=\d{3}(\D|$))/g, '').replace(',', '.'), tr = v('#bl-tr');
+      if (am !== '' && !(/^\d{1,8}(\.\d{1,2})?$/.test(am) && +am <= 1e7)) return toast('Montant : un nombre, ex. 1500 ou 1500,50');
+      if (tr !== '' && !(+tr >= 0 && +tr <= 100)) return toast('Formation : de 0 à 100 séances');
+      const em = v('#bl-em'); if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return toast('E-mail du payeur invalide');
+      try {
+        await cloud.billingSet(x.p, { payer_company: v('#bl-co'), payer_name: v('#bl-nm'), payer_email: em, amount: am === '' ? null : (Math.round(+am * 100) / 100).toFixed(2).replace(/\.00$/, ''),
+          period: el.querySelector('#bl-per .on')?.dataset.v || 'tbd', training_sessions: tr === '' ? 0 : Math.round(+tr), setup: el.querySelector('#bl-setup').checked, included: v('#bl-inc'), note: el.querySelector('#bl-note').value.trim(),
+          starts_on: v('#bl-st'), paid_until: v('#bl-until') });
+        toast('Contrat enregistré'); reopen(true);
+      } catch (e) { toast(e.message, 5000); }
+    };
+    el.querySelector('#bl-paid')?.addEventListener('click', () => { close(); paidSheet(x, b, done); });
+  });
+}
+/** v5.53 : paiement reçu — montant et prochaine échéance choisis par l'équipe Atlas */
+function paidSheet(x, b, done) {
+  const today = todayISO(), from = b.paid_until && String(b.paid_until).slice(0, 10) >= plusDays(today, -1) ? String(b.paid_until).slice(0, 10) : plusDays(today, -1);
+  openSheet(`<h3>Paiement reçu</h3><p class="muted small" style="margin-top:0">${esc(x.name)}${b.payer_company ? ' · ' + esc(b.payer_company) : ''}</p>
+    <label class="f" for="pd-am">Montant reçu (€ HTVA)</label><input class="in" id="pd-am" type="text" inputmode="decimal" autocomplete="off" maxlength="12" value="${b.amount != null ? String(b.amount).replace('.', ',') : ''}">
+    <label class="f" for="pd-until">Le projet est payé jusqu’au</label><input class="in" id="pd-until" type="date" value="${plusMonth(from)}">
+    <p class="muted small" id="pd-warn" style="margin:8px 2px 0"></p>
+    <div style="display:grid;gap:10px;margin-top:14px"><button class="btn primary block" id="pd-go">${ic('check', 18)} Noter le paiement</button><button class="btn block" id="pd-back">Retour au contrat</button></div>`, (el, close) => {
+    const warn = () => { const n = el.querySelector('#pd-until').value; el.querySelector('#pd-warn').textContent = !n ? 'Indiquez une date.' : n < today ? '⚠ Cette date est déjà passée : le projet restera en lecture seule.' : b.closed ? `Le projet sera rouvert tout de suite, jusqu’au ${dateFR(n)}.` : ''; };
+    el.querySelector('#pd-until').oninput = warn; warn();
+    el.querySelector('#pd-back').onclick = () => { close(); contractSheet(x, done); };
+    el.querySelector('#pd-go').onclick = async () => {
+      const raw = el.querySelector('#pd-am').value.trim().replace(/[\s.](?=\d{3}(\D|$))/g, '').replace(',', '.'), until = el.querySelector('#pd-until').value;
+      if (raw !== '' && !/^\d{1,8}(\.\d{1,2})?$/.test(raw)) return toast('Montant : un nombre, ex. 1500 ou 1500,50');
+      if (!until) return toast('Indiquez jusqu’à quand le projet est payé');
+      try { await cloud.billingPaid(x.p, raw === '' ? null : +raw, until); close(); toast(b.closed && until >= today ? 'Paiement noté : projet rouvert' : 'Paiement noté'); await cloud.sync().catch(() => {}); done?.(); contractSheet(x, done); }
       catch (e) { toast(e.message, 5000); }
     };
   });
