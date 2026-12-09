@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.47.0';
+export const APP_VERSION = '5.48.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -319,7 +319,7 @@ async function serverBackupNow() {
     close();
     await db.setMeta('lastServerBackup', out.exportedAt);
     readySheet(new File([JSON.stringify(out)], `Atlas-sauvegarde-serveur-${todayISO()}.json`, { type: 'application/json' }));
-    toast(`${out.counts.docs} fiches, ${out.counts.files} photos${out.counts.missing ? ` · ${out.counts.missing} photo(s) introuvable(s)` : ''}`, 6000);
+    toast(`${out.counts.docs} fiches, ${out.counts.profiles} comptes, ${out.counts.memberships} accès aux projets, ${out.counts.files} fichiers${out.counts.missing ? ` · ${out.counts.missing} fichier(s) introuvable(s)` : ''}`, 7000);
   } catch (e) { close(); toast('Sauvegarde impossible : ' + (e?.message || 'erreur'), 6000); }
 }
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -1105,6 +1105,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.48.0', 'Décembre 2026', ['Sauvegarde complète : elle contient maintenant tout (fiches, comptes, accès aux projets, places, invitations, demandes, liens, journal) et tous les fichiers, quel que soit l’appareil qui les a envoyés. Restauration testée.']],
   ['5.47.0', 'Décembre 2026', ['RAMS : le même circuit sur tous les projets (CM, puis HSE Manager, puis le client), contrôlé par le serveur ; il n’est plus modifiable projet par projet']],
   ['5.46.0', 'Décembre 2026', ['Tablette : en portrait, contenu centré, tuiles par quatre et listes sur deux colonnes ; en paysage, menu de gauche plus grand pour le doigt et listes en cartes au lieu des tableaux', 'Guide de bienvenue adapté quand le menu est à gauche',
     'Deux noms seulement : « Équipe » (un projet) et « Projets et comptes » (l’équipe Atlas, tous les projets)', 'Une seule fiche par projet pour l’équipe Atlas, ouverte par « Gérer » : propriétaire, verrous, places, ajout des personnes, état, équipe, configuration, journal',
