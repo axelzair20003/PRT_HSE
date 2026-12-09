@@ -450,8 +450,7 @@ export async function setAccess(id, { role, perms, projects, job, company, manag
   const prof = {};
   if (owner !== undefined) prof.owner = !!owner;
   if (role && isOwner()) {
-    if (role === 'admin' && projects === null) prof.role = 'admin';          // admin de tous les chantiers
-    else if (cur.global && (role !== 'admin' || Array.isArray(projects))) prof.role = 'inspector';
+    if (cur.global && (role !== 'admin' || Array.isArray(projects))) prof.role = 'inspector';
   }
   if (Object.keys(prof).length) { const { error } = await sb.from('profiles').update(prof).eq('id', id); if (error) throw friendly(error); if ('role' in prof) cur.global = prof.role === 'admin'; }
   const nrole = role && role !== cur.projRole && !(prof.role === 'admin') ? (role === 'admin' ? 'admin' : 'inspector') : null;

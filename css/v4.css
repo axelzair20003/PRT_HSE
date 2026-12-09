@@ -3727,3 +3727,55 @@ td.it-due.late { color: #C62828; font-weight: 600; }
 .pinv-txt { display: block; margin-top: 2px; font-size: 14px; color: var(--muted); line-height: 1.35; }
 
 a.card.notice { color: inherit; text-decoration: none; } a.card.notice b { color: var(--ink); }
+
+/* ===================== v5.46 : tablette (iPad) ===================== */
+/* portrait : contenu centré à une largeur lisible, tuiles par 4, cartes des listes par 2 */
+@media (min-width: 700px) and (max-width: 1023px) {
+  main#view { max-width: 760px; margin-left: auto; margin-right: auto; }
+  main.v-home > .greet-row { box-shadow: 0 0 0 100vmax var(--brand); clip-path: inset(0 -100vmax); } /* bandeau bleu de l'accueil sur toute la largeur */
+  main.v-home > .reg-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .inc-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+  .inc-cards > a.card { margin: 0; }
+  .inc-cards > :not(a.card) { grid-column: 1 / -1; }
+}
+/* paysage et grand iPad : menu de gauche au doigt (44 px), et cartes au lieu des tableaux tant que la place manque */
+@media (min-width: 1024px) {
+  :root[data-touch] #tabbar a { min-height: 44px; }
+  :root[data-touch] #side-user:not([hidden]) { min-height: 60px !important; }
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+  :root[data-touch] .inc-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+  :root[data-touch] .inc-cards > a.card { margin: 0; }
+  :root[data-touch] .inc-cards > :not(a.card) { grid-column: 1 / -1; }
+  :root[data-touch] .inc-cards ~ .inc-table { display: none; }
+}
+
+/* ===================== v5.46 : fiche projet unique, nouveau projet, espace créateur compact ===================== */
+.pj-owner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+.pj-owner .grow { display: grid; gap: 2px; min-width: 0; flex: 1 1 200px; }
+.pj-owner small { color: var(--muted); font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
+.pj-owner b { font-size: 15px; overflow-wrap: anywhere; }
+.pj-obtn { display: flex; gap: 8px; flex-wrap: wrap; }
+.pj-obtn .btn { min-height: 44px; }
+.np-pick { display: grid; gap: 10px; }
+.np-opt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 72px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.np-opt .grow { display: grid; gap: 3px; min-width: 0; }
+.np-opt b { font-size: 16px; } .np-opt small { color: var(--muted); font-size: 14px; line-height: 1.35; }
+.np-opt:active { transform: scale(.99); }
+.np-opt:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
+.np-ic { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--brand) 10%, var(--surface)); color: var(--brand); }
+.ck-pilot { display: flex; align-items: center; gap: 12px; min-height: 64px; margin: 0 0 24px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: inherit; text-decoration: none; }
+.ck-pilot .grow { display: grid; gap: 2px; min-width: 0; } .ck-pilot b { font-size: 16px; } .ck-pilot small { color: var(--muted); font-size: 14px; }
+.ck-pilot-ic { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--c-navy); color: #fff; }
+.ck-pilot > .ic:last-child { color: var(--muted); }
+.ck-pilot:active { transform: scale(.99); }
+:root[data-theme="dark"] .np-ic { color: #CFE0FF; }
+/* téléphone et tablette portrait : cartes de chantier compactes (pas de grande image vide) */
+@media (max-width: 1023px) {
+  .ck-plan.empty { aspect-ratio: auto; height: 40px; border-bottom: 0; background: none; }
+  .ck-plan.empty > span { display: none; }
+  .ck-plan.empty:not(:has(.ck-chip)) { display: none; }
+  .ck-plan:not(.empty) { aspect-ratio: 16 / 6; }
+  .ck-plan.empty + .ck-body { padding-top: 4px; }
+}
+.pj-acts { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pj-acts .btn { justify-content: center; padding-inline: 8px; gap: 6px; font-size: 15px; }
