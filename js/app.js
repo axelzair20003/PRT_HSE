@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.51.0';
+export const APP_VERSION = '5.52.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1132,6 +1132,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.52.0', 'Décembre 2026', ['Assistant IA réservé à l’équipe Atlas pendant la phase de test, contrôlé aussi par le serveur']],
   ['5.51.0', 'Décembre 2026', ['Questions des permis modifiables par l’équipe Atlas, projet par projet : texte, obligatoire, réponse normale, choix des listes, ordre, ajout et retrait ; un permis déjà envoyé garde ses questions', 'Les types de documents personnalisés peuvent maintenant avoir leurs propres questions']],
   ['5.50.0', 'Décembre 2026', ['Face ID ne se lance plus deux fois : une mise à jour de l’app attend le déverrouillage, et le rechargement qui suit ne redemande rien', 'Barre du bas en verre : pilule flottante, transparente, pastille qui glisse sous l’onglet choisi ; plus de trait ambre']],
   ['5.49.0', 'Décembre 2026', ['Deux personnes modifient la même fiche : la deuxième n’écrase plus la première sans le savoir. Sa version est gardée de côté et l’accueil propose « Garder la version actuelle » ou « Remettre la mienne »']],
@@ -3470,10 +3471,12 @@ const sevChip = s => s && SEV[s] ? `<span class="sev-chip" style="--sc:${SEV[s].
 const CH_ST_FR = { 'SDS to be reviewed': 'FDS à vérifier', 'Under HSE Assessment': 'Évaluation HSE en cours', Validated: 'Validé', 'Rejected For Use': 'Refusé' }, chStFR = x => CH_ST_FR[chStage(x)] || chStage(x);
 const CH_PPE = ['Gants de protection', 'Lunettes de protection', 'Écran facial', 'Masque respiratoire', 'Vêtements de protection', 'Chaussures de sécurité'], CH_DANGER = { faible: '#2E7D32', moyen: '#C98A00', 'élevé': '#C62828' };
 const blobB64 = b => new Promise((ok, ko) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = ko; fr.readAsDataURL(b); });
-const aiReady = () => { if (PROJECT?.aiOff) { toast('L’assistant IA est désactivé sur ce projet.', 4500); return false; } if (!cloud.enabled) { toast('L’IA fonctionne en mode équipe (connexion nécessaire).', 5000); return false; } if (!navigator.onLine) { toast('Pas de réseau : l’IA a besoin d’une connexion.', 5000); return false; } return true; };
+// v5.52 : en test, l’IA est réservée à l’équipe Atlas (version gratuite du fournisseur : pas de données du chantier pour les autres)
+const aiAllowed = () => !PROJECT?.aiOff && (!cloud.enabled || cloud.isOwner());
+const aiReady = () => { if (cloud.enabled && !cloud.isOwner()) { toast('L’assistant IA est réservé à l’équipe Atlas pour le moment.', 4500); return false; } if (PROJECT?.aiOff) { toast('L’assistant IA est désactivé sur ce projet.', 4500); return false; } if (!cloud.enabled) { toast('L’IA fonctionne en mode équipe (connexion nécessaire).', 5000); return false; } if (!navigator.onLine) { toast('Pas de réseau : l’IA a besoin d’une connexion.', 5000); return false; } return true; };
 const aiWait = (t, d) => openSheet(`<h3>${t}</h3><p class="muted">${d}</p><div class="ai-wait"><i></i></div>`);
 async function aiCall(task, payload) { try { return await cloud.ai(task, payload); } catch (err) { return { ok: false, error: err?.name === 'AbortError' ? 'busy' : 'service' }; } }
-const AI_ERR = { not_configured: 'L’IA n’est pas encore activée : la clé du service d’IA doit être ajoutée dans Supabase.', not_site: 'La photo ne montre pas une situation de chantier.', not_lift: 'Ce document ne ressemble pas à un plan de levage.', image: 'Photo refusée : réessayez avec une autre photo.', quota: 'Limite du jour atteinte pour l’IA. Réessayez demain.', not_sds: 'Ce document ne ressemble pas à une fiche de données de sécurité.', file: 'Fichier refusé : il faut un PDF de moins de 8 Mo.', busy: 'Le service d’IA est occupé. Réessayez dans une minute.', auth: 'Reconnectez-vous puis réessayez.' };
+const AI_ERR = { creators: 'L’assistant IA est réservé à l’équipe Atlas pour le moment.', not_configured: 'L’IA n’est pas encore activée : la clé du service d’IA doit être ajoutée dans Supabase.', not_site: 'La photo ne montre pas une situation de chantier.', not_lift: 'Ce document ne ressemble pas à un plan de levage.', image: 'Photo refusée : réessayez avec une autre photo.', quota: 'Limite du jour atteinte pour l’IA. Réessayez demain.', not_sds: 'Ce document ne ressemble pas à une fiche de données de sécurité.', file: 'Fichier refusé : il faut un PDF de moins de 8 Mo.', busy: 'Le service d’IA est occupé. Réessayez dans une minute.', auth: 'Reconnectez-vous puis réessayez.' };
 const stageChip = st => `<span class="stage-chip" style="--sc:${STAGES[st]?.c || '#999'};--sf:${STAGES[st]?.fg || '#fff'}">${esc(STAGES[st]?.fr || STAGES[st]?.l || st)}</span>`;
 const incTypes = i => (i.types || []).map(t => INC_TYPE_FR[t] || t).join(', ');
 const incOpen = i => !['closed', 'cancelled', 'draft'].includes(i.stage);
@@ -8931,7 +8934,7 @@ async function vProject(id, step) {
         <div><label class="f">Début du chantier</label><input class="in" data-k="startDate" type="date" value="${esc(p.startDate || '')}"></div>
         <div><label class="f">Fin prévue</label><input class="in" data-k="endDate" type="date" value="${esc(p.endDate || '')}"></div>
       </div>
-      <label class="check-item cfg-flag"><input type="checkbox" data-pflag="aiOff" ${p.aiOff ? '' : 'checked'}><span><b>Assistant IA sur ce projet</b><small>Photo → observation, lecture des FDS et des plans de levage. Un humain valide toujours.</small></span></label>
+      <label class="check-item cfg-flag"><input type="checkbox" data-pflag="aiOff" ${p.aiOff ? '' : 'checked'}><span><b>Assistant IA sur ce projet</b><small>Photo → observation, lecture des FDS et des plans de levage. Un humain valide toujours. Pour le moment, réservé à l’équipe Atlas.</small></span></label>
     </div>
     <div class="section-head" id="sec-log"><span>Dossier et historique</span></div>
     <div class="menu-list set-list"><button type="button" id="p-dossier">${ic('download')}<span class="grow"><b>Dossier du chantier (Excel)</b><small>Actions, observations, incidents, permis, RAMS, levages, formations, équipements, personnel et certificats : prêt pour un contrôle</small></span>${ic('chevron')}</button></div>
@@ -10972,7 +10975,7 @@ async function render() {
   cleanups.forEach(f => { try { f(); } catch { /* ignore */ } }); cleanups = [];
   document.querySelectorAll('.sheet-bg, .kghost, .pviewer, .annot').forEach(s => s.remove());
   if (PROJECT) await loadProject(); // projet actif relu à chaque écran (entreprises cochées, nom, plans…)
-  await applyBrand(); drawSideFoot(); viewAsBar(); await loadDir(); applyNavAccess(); applyLook(); document.body.classList.toggle('no-ai', !!PROJECT?.aiOff);
+  await applyBrand(); drawSideFoot(); viewAsBar(); await loadDir(); applyNavAccess(); applyLook(); document.body.classList.toggle('no-ai', !aiAllowed());
   ROLE_NAMES = Object.fromEntries((await db.all('projects')).flatMap(x => (Array.isArray(x.roles) ? x.roles : []).map(r => [r.id, r.name])));
   // nouveau nœud pour supprimer les écouteurs de l'écran précédent
   const fresh = view.cloneNode(false); view.replaceWith(fresh); view = fresh;

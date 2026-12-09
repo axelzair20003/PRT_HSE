@@ -180,8 +180,10 @@ Deno.serve(async (req: Request) => {
     const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
     const { data: u } = await sb.auth.getUser(token);
     if (!u?.user) return json({ ok: false, error: 'auth' }, 401);
-    const { data: prof } = await sb.from('profiles').select('active').eq('id', u.user.id).maybeSingle();
+    const { data: prof } = await sb.from('profiles').select('active, owner').eq('id', u.user.id).maybeSingle();
     if (!prof || prof.active === false) return json({ ok: false, error: 'auth' }, 403);
+    // v5.52 : phase de test — l’IA est réservée à l’équipe Atlas (créateurs)
+    if (prof.owner !== true) return json({ ok: false, error: 'creators' }, 403);
     const body = await req.json().catch(() => ({}));
     const ready = ({ anthropic: !!AKEY, gemini: !!GKEY, mistral: !!MKEY } as Record<string, boolean>)[PROVIDER] || false;
     if (body.task === 'status') return json({ ok: true, ready, provider: ready ? PROVIDER : '' });
