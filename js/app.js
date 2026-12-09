@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.46.0';
+export const APP_VERSION = '5.47.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -621,7 +621,8 @@ const FLOW_DEF = { permit: ['cm', 'hsem', 'client_cm', 'client_hse'], permit_hv:
 const FLOW_SHORT = { cm: 'CM', hsem: 'HSE M.', client_cm: 'CM client', client_hse: 'HSE client' };
 // v5.31 : un circuit enregistré (même vide = aucune signature) est pris tel quel ; types de documents personnalisés « dt_… »
 const PERMIT_KEYS = Object.keys(PERMIT_TYPES).map(k => 'permit_' + k); // v5.37 : un circuit par type de permis
-const flowIds = (kind, proj = PROJECT) => { const f = proj?.flows?.[kind]; if (Array.isArray(f)) return f;
+const flowIds = (kind, proj = PROJECT) => { if (kind === 'rams') return FLOW_DEF.rams; // v5.47 : même circuit RAMS sur tous les projets (contrôlé par le serveur)
+  const f = proj?.flows?.[kind]; if (Array.isArray(f)) return f;
   if (/^permit_/.test(kind) && !FLOW_DEF[kind] && Array.isArray(proj?.flows?.permit)) return proj.flows.permit; // ancien réglage commun à tous les permis
   return FLOW_DEF[kind] || (/^permit_/.test(kind) ? FLOW_DEF.permit : ['@client']); };
 const REL_L = { up: 'du niveau au-dessus du demandeur', same: 'de l’entreprise qui demande' }, REL_S = { up: 'niv. +1', same: 'même ent.' };
@@ -1104,6 +1105,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.47.0', 'Décembre 2026', ['RAMS : le même circuit sur tous les projets (CM, puis HSE Manager, puis le client), contrôlé par le serveur ; il n’est plus modifiable projet par projet']],
   ['5.46.0', 'Décembre 2026', ['Tablette : en portrait, contenu centré, tuiles par quatre et listes sur deux colonnes ; en paysage, menu de gauche plus grand pour le doigt et listes en cartes au lieu des tableaux', 'Guide de bienvenue adapté quand le menu est à gauche',
     'Deux noms seulement : « Équipe » (un projet) et « Projets et comptes » (l’équipe Atlas, tous les projets)', 'Une seule fiche par projet pour l’équipe Atlas, ouverte par « Gérer » : propriétaire, verrous, places, ajout des personnes, état, équipe, configuration, journal',
     'Un seul bouton « Nouveau projet » : je le prépare, ou la personne le crée avec un lien', 'L’équipe Atlas accepte ou refuse les demandes directement depuis l’écran Équipe',
@@ -7745,17 +7747,17 @@ function projLamps(p, plans) {
 /** Les trois circuits d'approbation du projet, avec les personnes qui tiennent chaque étape ; `edit` = réglable (créateurs) */
 const FLOW_KINDS = [['permit', 'permit', 'Permis de travail'], ['rams', 'rams', 'RAMS'], ['lift', 'crane', 'Plan de levage']];
 function flowHolders(p, id, ppl) { if (/^@(up|same):/.test(id)) { const job = id.split(':')[1]; return ppl.filter(x => jobsOf(x, p).includes(job)); } return id === '@lift' ? ppl.filter(x => (p.liftDirectors || []).includes(x.id)) : id === '@client' ? ppl.filter(x => jobsOf(x, p).some(j => CLIENT_JOBS.includes(j))) : ppl.filter(x => jobsOf(x, p).includes(id)); }
-function flowsHTML(p, edit = false) {
+function flowsHTML(p, EDIT = false) {
   const ppl = teamOn() ? projPeople(p) : [];
   // v5.27 : chaque circuit est une liste numérotée, de haut en bas (FS-ADM-28) — 1 = première signature, la dernière est marquée « Signature finale »
-  const step = (kind, id, k, n) => { const S = flowStep(id, p), who = flowHolders(p, id, ppl).map(x => (x.name || '').split(' ')[0]).filter(Boolean), last = k === n - 1 && n > 1;
+  const step = (kind, id, k, n) => { const edit = EDIT && kind !== 'rams', S = flowStep(id, p), who = flowHolders(p, id, ppl).map(x => (x.name || '').split(' ')[0]).filter(Boolean), last = k === n - 1 && n > 1;
     const mv = edit && n > 1 ? `<span class="fl-mv"><button type="button" class="fl-arr" data-fmv="${kind}:${k}:-1" aria-label="Monter ${esc(S.l)} (étape ${k + 1} sur ${n})" ${k === 0 ? 'disabled' : ''}>${ic('chevronUp', 18)}</button><button type="button" class="fl-arr" data-fmv="${kind}:${k}:1" aria-label="Descendre ${esc(S.l)} (étape ${k + 1} sur ${n})" ${k === n - 1 ? 'disabled' : ''}>${ic('chevronDown', 18)}</button></span>` : '';
     const sub = teamOn() ? (who.length ? esc(who.slice(0, 3).join(', ') + (who.length > 3 ? ` +${who.length - 3}` : '')) : '<em>À désigner</em>') : '';
     return `<li class="fl-s ${!teamOn() || who.length ? 'ok' : 'todo'}${mv ? ' fl-dr' : ''}" data-fk="${kind}" data-fi="${k}"><span class="fl-n" aria-hidden="true">${k + 1}</span>
       <span class="fl-t"><span>${esc(S.l)}</span>${sub || last ? `<small>${sub}${sub && last ? ' · ' : ''}${last ? '<b class="fl-fin">Signature finale</b>' : ''}</small>` : ''}</span>
       ${mv ? `${mv}<span class="fl-grip" aria-hidden="true" title="Glisser pour changer l’ordre">${ic('grip', 18)}</span>` : ''}${edit && n > 1 ? `<button type="button" class="fl-x" data-fdel="${kind}:${k}" aria-label="Retirer l’étape ${esc(S.l)}">${ic('x', 16)}</button>` : ''}</li>`; };
-  return `<p class="sr-only" aria-live="polite" id="fl-live"></p><div class="card flows fl-v">${FLOW_KINDS.map(([kind, icon, t]) => { const ids = flowIds(kind, p), custom = Array.isArray(p.flows?.[kind]) && p.flows[kind].length;
-    const d = kind === 'rams' ? `${ids.length} signature${ids.length > 1 ? 's' : ''} · valable ${Math.min(365, Math.max(7, +p.ramsDays || 90))} jours` : ids.length > 1 ? `${ids.length} signatures, de haut en bas` : '1 signature';
+  return `<p class="sr-only" aria-live="polite" id="fl-live"></p><div class="card flows fl-v">${FLOW_KINDS.map(([kind, icon, t]) => { const edit = EDIT && kind !== 'rams', ids = flowIds(kind, p), custom = kind !== 'rams' && Array.isArray(p.flows?.[kind]) && p.flows[kind].length;
+    const d = kind === 'rams' ? `${ids.length} signatures · valable ${Math.min(365, Math.max(7, +p.ramsDays || 90))} jours · même circuit sur tous les projets` : ids.length > 1 ? `${ids.length} signatures, de haut en bas` : '1 signature';
     return `<div class="fl"><div class="fl-h"><span class="set-ic">${ic(icon, 20)}</span><span class="grow"><b>${t}</b><small>${d}</small></span>${edit && custom ? `<button type="button" class="btn small-btn" data-freset="${kind}">Circuit d’origine</button>` : ''}</div>
       <ol class="fl-steps" data-fl="${kind}" aria-label="Ordre des signatures : ${esc(t)}">${ids.map((id, k) => step(kind, id, k, ids.length)).join('')}</ol>
       ${edit && ids.length < 6 ? `<select class="in fl-add" data-fadd="${kind}" aria-label="Ajouter une étape à la fin du circuit ${t}"><option value="">+ Ajouter une étape à la fin…</option>${rolesOf(p).map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}<option value="@client">Client (Construction Manager ou HSE Manager du client)</option>${kind === 'lift' ? '<option value="@lift">Lift director du projet</option>' : ''}</select>` : ''}</div>`; }).join('')}</div>`;
@@ -8287,7 +8289,7 @@ async function vDocType(projId, key) {
   const subs = Object.fromEntries((await db.all('subs')).map(x => [x.id, x]));
   const bi = BUILTIN_ALL.find(([k]) => k === key), t = bi ? { id: key, icon: bi[1], name: bi[2], color: bi[3], builtin: true, permit: isPermitKey(key) } : (Array.isArray(p.docTypes) ? p.docTypes : []).find(x => x.id === key);
   if (!t) return vNotFound();
-  const edit = canFlows(p), ppl = teamOn() ? projPeople(p) : [], comps = orgCompanies(p, subs), O = orgOf(p);
+  const edit = canFlows(p) && key !== 'rams', ppl = teamOn() ? projPeople(p) : [], comps = orgCompanies(p, subs), O = orgOf(p); // v5.47 : RAMS = même circuit partout
   const roles = [...rolesOf(p)].sort((a, b) => natural(a.name, b.name));
   let steps = [...flowIds(key, p)], prevKey = comps.find(c => c.tier === 't3')?.key || comps[0]?.key;
   setTop({ title: t.name, sub: 'Type de document', back: `#/project/${projId}/doctypes` });
@@ -8301,6 +8303,7 @@ async function vDocType(projId, key) {
   const draw = () => {
     const req = t.requesters || [];
     view.innerHTML = `
+      ${key === 'rams' ? `<p class="ro-banner">${ic('lock', 16)} Même circuit RAMS sur tous les projets : CM, puis HSE Manager, puis le client. Il est fixé par l’équipe Atlas et ne se modifie pas projet par projet.</p>` : ''}
       ${t.builtin ? '' : `<div class="card"><label class="f" style="margin-top:0" for="dt-name">Nom</label><input class="in" id="dt-name" maxlength="60" value="${esc(t.name)}" ${edit ? '' : 'disabled'}>
         <label class="f">Couleur et icône</label><div class="dt-sw">${DT_COLORS.map(c => `<button type="button" class="dt-c ${t.color === c ? 'on' : ''}" data-col="${c}" style="--c:${c}" aria-label="Couleur" ${edit ? '' : 'disabled'}></button>`).join('')}</div>
         <div class="dt-sw">${DT_ICONS.map(i => `<button type="button" class="dt-i ${t.icon === i ? 'on' : ''}" data-icon="${i}" aria-label="Icône" ${edit ? '' : 'disabled'}>${ic(i, 18)}</button>`).join('')}</div></div>
