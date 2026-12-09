@@ -262,6 +262,7 @@ const participantsOf = (r, owner) => [...new Set([...(r.participants || []), own
 
 async function push() {
   const out = await db.outboxAll();
+  const bases = await db.getMeta('bases', {}); // v5.49 : version du serveur vue en dernier, fiche par fiche
   const groups = new Map();
   const done = [];
   for (const o of out) {
@@ -279,7 +280,8 @@ async function push() {
     const owner = rec.owner || uid();
     try {
       for (const id of photosOf(store, rec).filter(Boolean)) await uploadBlob(id, blobPath(store, owner, id, rec));
-      const data = { ...rec, owner };
+      const bk = store + '|' + rec.id, data = { ...rec, owner };
+      delete data._base; if (bases[bk]) data._base = bases[bk];
       if (store === 'actions') data.participants = participantsOf(rec, owner);
       if (store === 'metrics') data.participants = [...new Set([owner, rec.validator, rec.validation?.by, rec.returned?.by].filter(Boolean))];
       // incident : qui le voit (déclarant, QHSE, responsables, pour info, enquête) et qui peut faire l'enquête
@@ -295,10 +297,11 @@ async function push() {
         data.participants = [...new Set([owner, rec.approver, ...(rec.approvals || []).map(a => a.by), rec.approval?.by, rec.refusal?.by, ...data.editors, ...(rec.participants || [])].filter(Boolean))];
       }
       // action d'un autre (qu'on m'a assignée ou que je dois vérifier) : simple mise à jour, le propriétaire ne change pas
-      const { error } = owner !== uid() && !adminIn(recP)
-        ? await sb.from('docs').update({ data, deleted: !!rec.deleted }).eq('id', rec.id)
-        : await sb.from('docs').upsert({ id: rec.id, kind: KIND[store], owner, project: store === 'projects' ? rec.id : (rec.projectId || null), data, deleted: !!rec.deleted });
+      const { data: saved, error } = owner !== uid() && !adminIn(recP)
+        ? await sb.from('docs').update({ data, deleted: !!rec.deleted }).eq('id', rec.id).select('updated_at')
+        : await sb.from('docs').upsert({ id: rec.id, kind: KIND[store], owner, project: store === 'projects' ? rec.id : (rec.projectId || null), data, deleted: !!rec.deleted }).select('updated_at');
       if (error) throw error;
+      if (saved?.[0]?.updated_at) bases[bk] = saved[0].updated_at;
       // aperçu de l'audit (sans notes détaillées, commentaires ni photos) : visible des HSE qui ont le droit « aperçu équipe »
       if (store === 'inspections') {
         const { error: e2 } = await sb.from('docs').upsert({
@@ -308,7 +311,18 @@ async function push() {
       }
       done.push(...seqs);
     } catch (e) {
-      if (!refused(e)) { await db.outboxClear(done); throw e; }        // réseau : on réessaiera plus tard
+      // v5.49 : quelqu'un a modifié la même fiche entre-temps → on garde sa version, la mienne est mise de côté (accueil : garder / remettre)
+      if (isConflict(e)) {
+        try {
+          const { data: cur } = await sb.from('docs').select('*').eq('id', rec.id).maybeSingle();
+          const cf = await db.getMeta('conflicts', {});
+          cf[store + '|' + recordId] = { store, id: recordId, ref: rec.ref || rec.title || rec.name || rec.observation || rec.description || '', mine: rec, at: new Date().toISOString() };
+          await db.setMeta('conflicts', cf);
+          if (cur) { await db.putRaw(store, { ...cur.data, id: cur.data?.id || cur.id, owner: cur.owner, deleted: cur.deleted, updatedAt: cur.updated_at }); bases[store + '|' + recordId] = cur.updated_at; }
+        } catch (x) { console.warn('conflit', x); }
+        done.push(...seqs); continue;
+      }
+      if (!refused(e)) { await db.setMeta('bases', bases); await db.outboxClear(done); throw e; }        // réseau : on réessaiera plus tard
       await loadProfile();
       if (profile && profile.active === false) { await db.outboxClear(done); throw new Error('Votre accès a été bloqué par l’administrateur HSE. Vos audits restent sur ce téléphone.'); }
       // refusé par le serveur (droits retirés, projet non autorisé…) : on le met de côté au lieu de bloquer tout l'envoi
@@ -318,7 +332,17 @@ async function push() {
       done.push(...seqs);
     }
   }
+  await db.setMeta('bases', bases);
   await db.outboxClear(done);
+}
+const isConflict = e => e?.code === 'AT409' || /conflit/i.test(e?.message || '');
+/** v5.49 : modifications mises de côté (quelqu'un d'autre avait changé la fiche) */
+export async function conflicts() { return Object.entries(await db.getMeta('conflicts', {})).map(([k, v]) => ({ key: k, ...v })); }
+/** garder = true : on remet ma version par-dessus l'actuelle ; false : on garde l'actuelle */
+export async function resolveConflict(key, keepMine) {
+  const cf = await db.getMeta('conflicts', {}), c = cf[key]; if (!c) return;
+  delete cf[key]; await db.setMeta('conflicts', cf);
+  if (keepMine) { const cur = await db.get(c.store, c.id); await db.put(c.store, { ...c.mine, updatedAt: cur?.updatedAt }); sync().catch(() => {}); }
 }
 const refused = e => /row-level security|permission denied|42501|violates|not allowed|unauthorized|403/i.test(`${e?.code || ''} ${e?.message || ''} ${e?.statusCode || ''}`);
 /** Éléments refusés par le serveur (à signaler à l'admin) */
@@ -363,7 +387,7 @@ async function pull() {
   for (;;) {
     const { data, error } = await sb.from('docs').select('*').gt('updated_at', since).order('updated_at').limit(500);
     if (error) throw error;
-    const pendingSet = new Set((await db.outboxAll()).map(o => o.store + '|' + o.recordId));
+    const pendingSet = new Set((await db.outboxAll()).map(o => o.store + '|' + o.recordId)), bases = await db.getMeta('bases', {});
     for (const row of data) {
       if (row.kind === 'catalog' && row.id === 'catalog-absences') { await db.setMeta('absences', row.data?.list || []); since = row.updated_at; continue; }
       if (row.kind === 'catalog' && row.id === 'catalog-roles') { await db.setMeta('roleTemplates', row.data?.list || []); since = row.updated_at; continue; }
@@ -376,12 +400,13 @@ async function pull() {
       if (!store) { since = row.updated_at; continue; }
       if (!pendingSet.has(store + '|' + row.id)) {
         // un document mal formé ne doit jamais bloquer toute la synchronisation : on le complète, et on passe s'il échoue encore
-        try { await db.putRaw(store, { ...row.data, id: row.data?.id || row.id, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at }); }
+        try { const d = { ...row.data }; delete d._base; await db.putRaw(store, { ...d, id: row.data?.id || row.id, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at }); bases[store + '|' + row.id] = row.updated_at; }
         catch (e) { console.warn('doc ignoré', row.id, e); }
       }
       for (const id of photosOf(store, row.data).filter(Boolean)) paths[id] = blobPath(store, row.owner, id, row.data);
       since = row.updated_at;
     }
+    await db.setMeta('bases', bases);
     if (data.length < 500) break;
   }
   await db.setMeta('blobPaths', paths);

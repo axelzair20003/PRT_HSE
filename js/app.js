@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.48.0';
+export const APP_VERSION = '5.49.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -311,6 +311,23 @@ async function backupNow() {
   readySheet(new File([JSON.stringify(json)], `PRT-HSE-sauvegarde-${todayISO()}.json`, { type: 'application/json' }));
 }
 /** v4.88 : sauvegarde complète du serveur (admin) — fichier à garder hors de Supabase */
+/** v5.49 : deux personnes ont modifié la même fiche — on choisit, fiche par fiche */
+const CFL_NAME = { observations: 'Observation', actions: 'Action', incidents: 'Incident', permits: 'Permis', rams: 'RAMS', lifts: 'Plan de levage', equipment: 'Équipement', chemicals: 'Produit', inspections: 'Inspection', events: 'Réunion ou formation', metrics: 'Metrics HSE', subs: 'Entreprise', projects: 'Projet' };
+async function conflictSheet() {
+  const list = await cloud.conflicts(); if (!list.length) return render();
+  openSheet(`<h3>Modifications à revoir</h3><p class="muted small" style="margin-top:0">Pendant que vous modifiiez ces fiches, quelqu’un d’autre les a changées et envoyées avant vous. Rien n’est perdu : la fiche affiche sa version, la vôtre est gardée ici.</p>
+    <div class="cfl-list">${list.map(c => `<div class="card cfl-row"><span class="grow"><b>${esc(CFL_NAME[c.store] || 'Fiche')}${c.ref ? ' · ' + esc(String(c.ref).slice(0, 60)) : ''}</b><small class="muted">Votre version du ${esc(new Date(c.at).toLocaleString('fr-BE', { dateStyle: 'short', timeStyle: 'short' }))}</small></span>
+      <span class="cfl-btns"><button type="button" class="btn small-btn" data-cf="${esc(c.key)}" data-k="0">Garder la version actuelle</button><button type="button" class="btn small-btn primary" data-cf="${esc(c.key)}" data-k="1">Remettre la mienne</button></span></div>`).join('')}</div>
+    <button class="btn block" data-close style="margin-top:12px">Plus tard</button>`, (el, close) => {
+    el.querySelector('.cfl-list').onclick = async e => {
+      const b = e.target.closest('[data-cf]'); if (!b) return;
+      const mine = b.dataset.k === '1';
+      if (mine && !await confirmBox('Remettre votre version ?', 'Elle remplacera les changements de l’autre personne sur cette fiche.', 'Remettre la mienne', 'primary')) return;
+      await cloud.resolveConflict(b.dataset.cf, mine); toast(mine ? 'Votre version est remise' : 'Version actuelle gardée');
+      b.closest('.cfl-row')?.remove(); if (!el.querySelector('.cfl-row')) { close(); render(); }
+    };
+  });
+}
 async function serverBackupNow() {
   if (!navigator.onLine) return toast('Pas de réseau : la sauvegarde du serveur a besoin d’une connexion.', 5000);
   const close = openSheet(`<h3>Sauvegarde du serveur…</h3><p class="muted" id="sb-p">Lecture des fiches…</p><div class="ai-wait"><i></i></div>`);
@@ -351,6 +368,10 @@ async function homeNotices(nAudits) {
   if (rej.length) out.push(`<div class="card notice warn" data-notice="rejected"><span class="notice-ic">${ic('alert', 20)}</span>
     <span class="grow"><b>${rej.length} élément${rej.length > 1 ? 's' : ''} non envoyé${rej.length > 1 ? 's' : ''} : prévenez l’admin HSE</b><span class="muted small">Vos droits ont changé (projet, actions…). Ils restent sur ce téléphone : prévenez l’administrateur HSE.</span></span>
     <button class="notice-x" data-rej aria-label="Masquer">${ic('x', 18)}</button></div>`);
+  // v5.49 : modification mise de côté — quelqu'un d'autre avait changé la même fiche
+  const cfl = cloud.enabled ? await cloud.conflicts() : [];
+  if (cfl.length) out.push(`<button type="button" class="card notice warn" data-notice="conflict" data-cfl><span class="notice-ic">${ic('alert', 20)}</span>
+    <span class="grow"><b>${cfl.length} modification${cfl.length > 1 ? 's' : ''} à revoir</b><span class="muted small">Quelqu’un a modifié la même fiche avant vous. Choisissez la version à garder.</span></span>${ic('chevron', 18)}</button>`);
   if (cloud.enabled && cloud.isAdmin() && matchMedia('(min-width: 1024px)').matches && !(snooze.srvbackup > now)) {
     const last = await db.getMeta('lastServerBackup');
     const days = last ? Math.floor((now - new Date(last)) / 864e5) : null;
@@ -379,6 +400,7 @@ function bindNotices() {
     catch (e) { toast(e.message, 4500); }
   });
   view.querySelector('[data-rej]')?.addEventListener('click', async e => { await cloud.clearRejected(); e.target.closest('.notice')?.remove(); });
+  view.querySelector('[data-cfl]')?.addEventListener('click', () => conflictSheet());
   view.querySelector('[data-bk]')?.addEventListener('click', async e => { await backupNow(); e.target.closest('.notice')?.remove(); });
   view.querySelector('[data-bksrv]')?.addEventListener('click', async e => { await serverBackupNow(); if (await db.getMeta('lastServerBackup')) e.target.closest('.notice')?.remove(); });
   view.querySelector('[data-inst]')?.addEventListener('click', async () => { if (!installEvt) return; installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r?.outcome === 'accepted') view.querySelector('[data-notice=install]')?.remove(); });
@@ -1105,6 +1127,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.49.0', 'Décembre 2026', ['Deux personnes modifient la même fiche : la deuxième n’écrase plus la première sans le savoir. Sa version est gardée de côté et l’accueil propose « Garder la version actuelle » ou « Remettre la mienne »']],
   ['5.48.0', 'Décembre 2026', ['Sauvegarde complète : elle contient maintenant tout (fiches, comptes, accès aux projets, places, invitations, demandes, liens, journal) et tous les fichiers, quel que soit l’appareil qui les a envoyés. Restauration testée.']],
   ['5.47.0', 'Décembre 2026', ['RAMS : le même circuit sur tous les projets (CM, puis HSE Manager, puis le client), contrôlé par le serveur ; il n’est plus modifiable projet par projet']],
   ['5.46.0', 'Décembre 2026', ['Tablette : en portrait, contenu centré, tuiles par quatre et listes sur deux colonnes ; en paysage, menu de gauche plus grand pour le doigt et listes en cartes au lieu des tableaux', 'Guide de bienvenue adapté quand le menu est à gauche',
