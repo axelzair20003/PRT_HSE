@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.55.0';
+export const APP_VERSION = '5.57.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -608,6 +608,7 @@ function viewAsBar() {
   bar.innerHTML = `${ic('eye', 16)}<span>Aperçu : <b>${esc(V.label)}</b></span><span class="va-x">Changer · revenir</span>`;
 }
 document.addEventListener('click', e => { if (e.target.closest('#set-viewas')) { e.preventDefault(); viewAsSheet(); } });
+document.addEventListener('click', e => { if (e.target.closest('[data-sos]')) { e.preventDefault(); sosSheet(); } }); // v5.56 : urgence en un geste
 /** v4.93 : fonctions du projet — noms, hiérarchie et droits réglables par projet (les 9 fonctions d'origine restent la base) */
 let ROLE_NAMES = {}; // fonctions personnalisées de tous les projets (pour afficher leur nom partout)
 const CORE_JOBS = Object.keys(cloud.JOBS);
@@ -1133,6 +1134,8 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.57.0', 'Décembre 2026', ['Rapport mensuel entièrement personnalisable (Rapport mensuel → Personnaliser le rapport) : aperçu de la page de garde, trois styles, toutes les couleurs, police, photo de couverture, jusqu’à trois logos, sous-titre, informations affichées, chiffres clés au choix, sections activées, renommées et rangées, commentaire sous chaque section, pages libres avec photos, français ou anglais, signataires', 'Objectif mensuel d’observations suivi dans le rapport (jauge et ligne sur la tendance)', 'Nouvelle section : activité de chaque membre de l’équipe HSE', 'Correction : score moyen des audits du rapport mensuel']],
+  ['5.56.0', 'Décembre 2026', ["Rapport HSE mensuel pour le client (Pilotage → Rapport mensuel) : synthèse, faits marquants, taux de fréquence et de gravité, tendance sur six mois, incidents, observations, audits, actions, permis, équipements, formations ; un PDF prêt à envoyer", "Le 1er de chaque mois, les admins du projet reçoivent une notification : le rapport du mois écoulé est prêt", "Bouton Urgence en un geste sur l’accueil (et en haut sur PC) : 112, astreinte, numéros du chantier, point de rassemblement, même hors ligne", "Un projet sans numéros d’urgence ni point de rassemblement est signalé dans sa configuration", "Équipe Atlas : résumé du matin (demandes à valider, projets bientôt non payés, comptes sans double authentification le lundi)", "Mises à jour 2 à 3 fois plus légères : les bibliothèques ne sont plus retéléchargées à chaque version ; styles réunis et compressés"]],
   ['5.55.0', 'Décembre 2026', ['Audit complet : page Aide protégée contre des contacts d’urgence mal enregistrés', 'Une trentaine de textes encore en français traduits en anglais et en néerlandais', 'Zones de toucher agrandies à 44 px (langue, synchronisation, choix à boutons)']],
   ['5.54.0', 'Décembre 2026', ['Confier un projet : l’adresse e-mail est vérifiée avant tout enregistrement', 'Confidentialité et conditions d’utilisation mises à jour : assistant IA en test, projets payants, lecture seule sans paiement']],
   ['5.53.0', 'Décembre 2026', ['Contrat de chaque projet, vu par l’équipe Atlas seulement : qui paie, prix convenu, formation et configuration comprises, « payé jusqu’au », historique', 'Sans paiement, le projet passe en lecture seule le lendemain de la période payée, sans délai ; rien n’est supprimé et il se rouvre dès que le paiement est noté', 'Les admins du projet sont prévenus 7 jours avant, sans aucun montant']],
@@ -1387,17 +1390,29 @@ async function musterView(i) {
     createPlanViewer(el.querySelector('#mu-pv'), { imageURL: await db.blobURL(pl.blobId), focus: m.pin, pins: on.map(x => ({ id: x.id, ...x.pin, color: '#067647', label: String(all.indexOf(x) + 1) })) });
   });
 }
+/** v5.56 : carte « En cas d'urgence » — la même dans l'Aide et en un geste depuis l'accueil (fonctionne hors ligne) */
+const sosData = () => ({ em: (Array.isArray(PROJECT?.emergency) ? PROJECT.emergency : []).filter(x => x && x.n), mus: musterOf(PROJECT).map((m, i) => ({ ...m, i })).filter(m => m.name) });
+function sosHTML(em, mus) {
+  return `<section class="card sos"><div class="sos-h">${ic('siren', 22)}<b>En cas d’urgence</b></div>
+      <div class="sos-n"><a class="sos-call main" href="tel:112"><b>112</b><span>Secours</span></a>${PROJECT?.onCallPhone ? `<a class="sos-call oncall" href="tel:${esc(String(PROJECT.onCallPhone).replace(/[^+\d]/g, ''))}"><b>${esc(PROJECT.onCallPhone)}</b><span>Astreinte${PROJECT.onCallName ? ' · ' + esc(PROJECT.onCallName) : ''}</span></a>` : ''}${em.map(x => `<a class="sos-call" href="tel:${esc(String(x.n).replace(/[^+\d]/g, ''))}"><b>${esc(x.n)}</b><span>${esc(x.l || 'Chantier')}</span></a>`).join('')}</div>
+      ${mus.length ? `<div class="sos-mu"><p class="sos-p">${ic('pin', 16)} ${mus.length > 1 ? 'Points de rassemblement' : 'Point de rassemblement'}</p><ol class="mu-ul">${mus.map((m, i) => `<li><span class="mu-n">${i + 1}</span><b>${esc(m.name)}</b>${m.planId && m.pin ? `<button type="button" class="link-btn" data-muview="${i}">Voir sur le plan</button>` : ''}</li>`).join('')}</ol></div>` : ''}
+      ${(!em.length && !PROJECT?.onCallPhone || !mus.length) && (cloud.isAdmin() || cloud.isOwner()) ? `<p class="sos-p muted">Ajoutez ${!em.length && !PROJECT?.onCallPhone ? 'les numéros du chantier' : ''}${!em.length && !PROJECT?.onCallPhone && !mus.length ? ' et ' : ''}${!mus.length ? 'le point de rassemblement' : ''} dans <a href="#/project/${esc(PROJECT?.id || '')}">la configuration du projet</a>.</p>` : ''}</section>`;
+}
+function sosSheet() {
+  const { em, mus } = sosData();
+  openSheet(`${sosHTML(em, mus)}<button class="btn block" data-close style="margin-top:12px">Fermer</button>`, (el, close) => {
+    el.querySelectorAll('[data-muview]').forEach(b => b.onclick = () => { close(); musterView(+b.dataset.muview); });
+    el.querySelectorAll('a[href^="#/project/"]').forEach(a => a.addEventListener('click', () => close()));
+  });
+}
 /** v4.95 : onglet Aide — urgence du chantier, guides, contact HSE, idées et problèmes, nouveautés */
 async function vHelp() {
   view.className = 'v-help';
   setTop({ title: 'Aide', sub: PROJECT?.name || '', back: '#/' });
-  const em = (Array.isArray(PROJECT?.emergency) ? PROJECT.emergency : []).filter(x => x && x.n), mine = (await db.all('feedback')).filter(f => !f.deleted && (!cloud.enabled || f.owner === cloud.uid())).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
-  const to = await helpTo(), guides = helpGuides(), mus = musterOf(PROJECT).map((m, i) => ({ ...m, i })).filter(m => m.name);
+  const { em } = sosData(), mine = (await db.all('feedback')).filter(f => !f.deleted && (!cloud.enabled || f.owner === cloud.uid())).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+  const to = await helpTo(), guides = helpGuides(), { mus } = sosData();
   view.innerHTML = `
-    <section class="card sos"><div class="sos-h">${ic('siren', 22)}<b>En cas d’urgence</b></div>
-      <div class="sos-n"><a class="sos-call main" href="tel:112"><b>112</b><span>Secours</span></a>${PROJECT?.onCallPhone ? `<a class="sos-call oncall" href="tel:${esc(String(PROJECT.onCallPhone).replace(/[^+\d]/g, ''))}"><b>${esc(PROJECT.onCallPhone)}</b><span>Astreinte${PROJECT.onCallName ? ' · ' + esc(PROJECT.onCallName) : ''}</span></a>` : ''}${em.map(x => `<a class="sos-call" href="tel:${esc(String(x.n).replace(/[^+\d]/g, ''))}"><b>${esc(x.n)}</b><span>${esc(x.l || 'Chantier')}</span></a>`).join('')}</div>
-      ${mus.length ? `<div class="sos-mu"><p class="sos-p">${ic('pin', 16)} ${mus.length > 1 ? 'Points de rassemblement' : 'Point de rassemblement'}</p><ol class="mu-ul">${mus.map((m, i) => `<li><span class="mu-n">${i + 1}</span><b>${esc(m.name)}</b>${m.planId && m.pin ? `<button type="button" class="link-btn" data-muview="${i}">Voir sur le plan</button>` : ''}</li>`).join('')}</ol></div>` : ''}
-      ${!em.length && !mus.length && cloud.isAdmin() ? `<p class="sos-p muted">Ajoutez les numéros du chantier et le point de rassemblement dans <a href="#/project/${esc(PROJECT?.id || '')}">la configuration du projet</a>.</p>` : ''}</section>
+    ${sosHTML(em, mus)}
     <div class="section-head"><span>Comment faire</span></div>
     <div class="card guides">${guides.map(([, icon, t, steps]) => `<details><summary><span class="set-ic">${ic(icon, 18)}</span><b>${esc(t)}</b>${ic('chevron', 18)}</summary><ol>${steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>`).join('')}</div>
     <div class="section-head"><span>Une question sur le chantier</span></div>
@@ -1574,7 +1589,7 @@ async function vHome() {
   view.classList.add('v-home');
   view.innerHTML = `
     ${cloud.enabled ? '<button class="sync-pill" id="sync-now" hidden></button>' : ''}
-    <div class="greet-row"><section class="greet"><small>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</small><h1>${hello}${fn ? ' ' + esc(fn) : ''}</h1></section></div>
+    <div class="greet-row"><section class="greet"><small>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</small><h1>${hello}${fn ? ' ' + esc(fn) : ''}</h1></section><button type="button" class="sos-btn" data-sos aria-label="En cas d’urgence">${ic('siren', 20)}<span>Urgence</span></button></div>
     ${(() => { const incO = incsH.filter(i => !i.deleted && !['closed', 'cancelled', 'draft'].includes(i.stage)), grave = incO.filter(i => ['Major', 'Serious'].includes(i.severity)).length, permP = permsH.filter(p => !p.deleted && p.status === 'pending').length;
       const k = (href, n, l, warn) => `<a class="hk ${warn && n ? 'warn' : ''}" href="${href}"><b>${n}</b><span>${l}</span></a>`;
       return `<nav class="home-kpi" aria-label="Chantier en bref">${modOff('incident') ? '' : k('#/incidents', incO.length, grave ? `incident${incO.length > 1 ? 's' : ''} · ${grave} grave${grave > 1 ? 's' : ''}` : `incident${incO.length > 1 ? 's' : ''} ouvert${incO.length > 1 ? 's' : ''}`, grave)}${modOff('action') ? '' : k('#/actions', late.length, `action${late.length > 1 ? 's' : ''} en retard`, true)}${modOff('permit') ? '' : k('#/permits', permP, 'permis à approuver', false)}${eqDue && !modOff('equipment') ? `<a class="hk pc-block ${eqLateN ? 'warn' : ''}" href="#/equipment"><b>${eqDue}</b><span>équipement${eqDue > 1 ? 's' : ''} à contrôler${eqLateN ? ` · ${eqLateN} en retard` : ''}</span></a>` : ''}</nav>`; })()}
@@ -5880,6 +5895,536 @@ async function qrCanvas(text, px = 600) {
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) x.fillRect((k + m) * cell, (r + m) * cell, cell, cell);
   return c;
 }
+// ---------- v5.56 : rapport HSE mensuel (écran + PDF pour le client) ----------
+const MONTHS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const ymLabel = ym => { const [y, m] = ym.split('-'); return `${MONTHS_FR[+m - 1]} ${y}`; };
+const ymPrev = ym => { const [y, m] = ym.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
+/** données du projet chargées une fois ; les statistiques d'un mois en sont tirées */
+async function monthSrc(p) {
+  const [insps, acts, obs, incs, perms, rams, lifts, evs, eqs, mets, chems, { subs }] = await Promise.all([...['inspections', 'actions', 'observations', 'incidents', 'permits', 'rams', 'lifts', 'events', 'equipment', 'metrics', 'chemicals'].map(s => db.all(s)), maps()]);
+  const mine = r => pid(r) === p.id && !r.deleted, names = cloud.enabled ? await cloud.names().catch(() => ({})) : {};
+  return { p, subs, names, insps: insps.filter(mine), acts: acts.filter(mine), obs: obs.filter(mine), incs: incs.filter(i => mine(i) && i.stage !== 'draft'), perms: perms.filter(mine), rams: rams.filter(mine), lifts: lifts.filter(mine), evs: evs.filter(mine), eqs: eqs.filter(mine), mets: mets.filter(mine), chems: chems.filter(mine) };
+}
+const ymEnd = ym => { const [y, m] = ym.split('-').map(Number); return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`; };
+const INJ_K = { FAT: 'Fatality', LTI: 'Lost Time', RWC: 'Restricted', MTI: 'Medical', FAI: 'First Aid', NTI: 'No Treatment' };
+const injOf = i => { const c = String(i.injury?.classification || ''); return Object.keys(INJ_K).find(k => c.includes(`(${k})`)) || ''; };
+/** statistiques d'un mois (ou d'une période de mois « du » → « au ») */
+function monthStats(S, from, to = from) {
+  const inP = d => { const k = String(d || '').slice(0, 7); return k >= from && k <= to; }, end = ymEnd(to), sub = id => S.subs[id]?.name || (id ? 'Entreprise retirée' : 'Sans entreprise');
+  const I = S.incs.filter(i => inP(i.date || i.createdAt)).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const inj = k => I.filter(i => injOf(i) === k).length;
+  const M = S.mets.filter(m => { const k = `${m.year}-${String(m.month).padStart(2, '0')}`; return k >= from && k <= to && m.status !== 'returned'; });
+  const hours = M.reduce((s, m) => s + metHours(m), 0), lost = I.reduce((s, i) => s + (+i.injury?.daysLost || 0), 0);
+  const rate = (n, base) => hours ? n * base / hours : null;
+  const O = S.obs.filter(o => inP(o.date || o.createdAt));
+  const A = S.acts, Ain = A.filter(a => inP(a.createdAt)), Aclosed = A.filter(a => a.status === 'Closed' && inP(a.closedAt));
+  const openEnd = A.filter(a => String(a.createdAt || '').slice(0, 10) <= end && !(a.status === 'Closed' && String(a.closedAt || '').slice(0, 10) <= end));
+  const lateEnd = openEnd.filter(a => a.dueDate && a.dueDate < end);
+  const closeDays = Aclosed.map(a => (new Date(a.closedAt) - new Date(a.createdAt)) / 864e5).filter(x => x >= 0);
+  const P = S.perms.filter(x => x.status !== 'draft' && inP(x.submittedAt || x.startDate || x.createdAt));
+  const permName = x => x.flowKey ? 'dt:' + ((S.p.docTypes || []).find(d => d.id === x.flowKey)?.name || '') : 'pt:' + (PERMIT_TYPES[x.type] ? x.type : '');
+  const delays = P.filter(x => x.submittedAt && x.approvedAt).map(x => (new Date(x.approvedAt) - new Date(x.submittedAt)) / 36e5).filter(x => x >= 0);
+  const R = S.rams.filter(x => x.status !== 'draft' && inP(x.createdAt));
+  const L = S.lifts.filter(x => x.status === 'approved' && inP(x.startDate));
+  const E = S.evs.filter(x => inP(x.date)), att = e => +e.headcount || (e.attendees || []).length || 0;
+  const Q = S.insps.filter(x => inP(x.date)), pctQ = i => { const v = overallScore(i.scores, i.bonus, i.penalty).pct; return v == null ? null : v * 100; };
+  const checks = S.eqs.flatMap(e => (e.checks || []).filter(c => inP(c.date)));
+  const eqLate = S.eqs.filter(e => !e.outOfService && !e.bulk && (e.reqs || []).some(r => e.next?.[r] && e.next[r] < end));
+  const grp = (list, key) => { const m = new Map(); for (const x of list) { const k = key(x); m.set(k, [...(m.get(k) || []), x]); } return [...m.entries()]; };
+  const avg = l => l.length ? l.reduce((a, b) => a + b, 0) / l.length : null;
+  return {
+    from, to, hours, people: Math.max(0, ...M.map(metPeople)),
+    inc: I.length, grave: I.filter(i => ['Major', 'Serious'].includes(i.severity)).length, incList: I, fat: inj('FAT'), lti: inj('LTI'), rwc: inj('RWC'), mti: inj('MTI'), fai: inj('FAI'),
+    noInjury: I.filter(i => !injOf(i) && !(i.types || []).some(x => x === 'Injury' || x === 'Illness')).length, lost, ltifr: rate(inj('FAT') + inj('LTI'), 1e6), trif: rate(inj('FAT') + inj('LTI') + inj('RWC') + inj('MTI'), 1e6), tg: rate(lost, 1e3),
+    obs: O.length, obsBy: Object.fromEntries(Object.keys(OBS_TYPES).map(k => [k, O.filter(o => o.type === k).length])),
+    obsSub: grp(O, o => sub(o.subId)).map(([n, l]) => [n, l.length, l.filter(o => o.type !== 'good').length]).sort((a, b) => b[1] - a[1]),
+    obsTheme: grp(O.filter(o => o.themeRef), o => o.themeRef).map(([r, l]) => [r, l.length]).sort((a, b) => b[1] - a[1]),
+    audits: Q.length, avg: avg(Q.map(pctQ).filter(x => x !== null)),
+    auditSub: grp(Q, i => sub(i.subId || (i.subIds || [])[0])).map(([n, l]) => { const v = l.map(pctQ).filter(x => x !== null); return [n, l.length, avg(v), v.length ? Math.min(...v) : null, v.length ? Math.max(...v) : null]; }).sort((a, b) => b[1] - a[1]),
+    actNew: Ain.length, actClosed: Aclosed.length, actOpen: openEnd.length, actLate: lateEnd.length, actDays: avg(closeDays),
+    actPrio: PRIOS.map(k => [k, Ain.filter(a => a.priority === k).length, openEnd.filter(a => a.priority === k).length, lateEnd.filter(a => a.priority === k).length]),
+    actSub: grp(openEnd, a => sub(a.subId)).map(([n, l]) => [n, l.length, l.filter(a => a.dueDate && a.dueDate < end).length]).sort((a, b) => b[2] - a[2] || b[1] - a[1]),
+    perm: P.length, permOk: P.filter(x => ['approved', 'closed'].includes(x.status)).length, permKo: P.filter(x => x.status === 'refused').length, permDelay: avg(delays),
+    permRows: grp(P, permName).map(([k, l]) => [k, l.length, l.filter(x => ['approved', 'closed'].includes(x.status)).length, l.filter(x => x.status === 'refused').length, l.filter(x => x.status === 'pending').length]).sort((a, b) => b[1] - a[1]),
+    rams: R.length, ramsOk: R.filter(x => x.status === 'approved').length, ramsKo: R.filter(x => x.status === 'refused').length,
+    lifts: L.length, liftMax: Math.max(0, ...L.map(l => +l.maxLoad || 0)),
+    events: E.length, attendees: E.reduce((s, e) => s + att(e), 0), trainH: E.reduce((s, e) => s + (+e.durationH || 0) * att(e), 0),
+    evRows: grp(E, e => evNorm({ ...e }).type || '').map(([k, l]) => [k, l.length, l.reduce((s, e) => s + att(e), 0)]),
+    checks: checks.length, checksKo: checks.filter(c => c.ok === false).length, eqLate: eqLate.length, outOfService: S.eqs.filter(e => e.outOfService).length, eqTotal: S.eqs.filter(e => !e.bulk).length,
+    chems: S.chems.length, chemNew: S.chems.filter(c => inP(c.createdAt)).length,
+    team: (() => { const who = r => (cloud.enabled && S.names?.[r.owner]?.name) || String(r.inspectors || '').split(/\s*[,;/&]\s*/)[0] || null, m = {};
+      const add = (l, k) => { for (const r of l) { const n = who(r); if (!n) continue; (m[n] ||= { a: 0, o: 0, c: 0, s: [] })[k]++; if (k === 'a') { const v = pctQ(r); if (v !== null) m[n].s.push(v); } } };
+      add(Q, 'a'); add(O, 'o'); add(Ain, 'c');
+      return Object.entries(m).map(([n, r]) => [n, r.a, r.o, r.c, avg(r.s)]).sort((a, b) => (b[1] + b[2] + b[3]) - (a[1] + a[2] + a[3])); })(),
+  };
+}
+const fmtN = (n, d = 0) => n == null ? '—' : Number(n).toLocaleString('fr-BE', { minimumFractionDigits: d, maximumFractionDigits: d });
+const monthKpis = (d, b, tgt = 0) => {
+  const dv = (a, c, lowGood) => { if (b == null || a == null || c == null || a === c) return ''; const up = a > c; return `<small class="mr-d ${up === !lowGood ? 'good' : 'bad'}">${up ? '▲' : '▼'} ${fmtN(Math.abs(a - c), Math.abs(a - c) % 1 ? 1 : 0)}</small>`; };
+  return [['Heures prestées', fmtN(d.hours || null), dv(d.hours, b?.hours)], ['Accidents avec arrêt', d.fat + d.lti, dv(d.fat + d.lti, b && b.fat + b.lti, true)],
+    ['Incidents', d.inc + (d.grave ? ` · ${d.grave} grave${d.grave > 1 ? 's' : ''}` : ''), dv(d.inc, b?.inc, true)], [tgt ? `Observations · ${Math.round(d.obs * 100 / tgt)} % de l’objectif` : 'Observations', tgt ? `${fmtN(d.obs)} / ${fmtN(tgt)}` : d.obs, dv(d.obs, b?.obs)],
+    ['Audits · score moyen', d.audits + (d.avg !== null ? ` · ${Math.round(d.avg)} %` : ''), dv(d.avg, b?.avg)], ['Actions en retard', d.actLate, dv(d.actLate, b?.actLate, true)],
+    ['Permis acceptés', `${d.permOk} / ${d.perm}`, ''], ['Participants formations', d.attendees, dv(d.attendees, b?.attendees)]];
+};
+/** v5.57 : réglages du rapport mensuel, propres à chaque projet — tout se personnalise (page de garde, apparence, chiffres clés, sections, pages libres, signataires) */
+const RPT_SECTIONS = [['highlights', 'Faits marquants'], ['kpi', 'Indicateurs de sécurité'], ['trend', 'Tendance sur six mois'], ['inc', 'Incidents'], ['obs', 'Observations terrain'], ['audit', 'Audits PRT'], ['act', 'Actions correctives'], ['perm', 'Permis, RAMS et levages'], ['eq', 'Équipements et produits dangereux'], ['train', 'Communication et formation'], ['team', 'Activité de l’équipe HSE'], ['extra', 'Pages libres du mois']];
+const RPT_STYLES = [['modern', 'Moderne', 'Couverture pleine couleur'], ['clean', 'Sobre', 'Blanc, filet de couleur'], ['side', 'Bande latérale', 'Bande de couleur à gauche']];
+const RPT_KPIS = [['hours', 'Heures prestées'], ['lti', 'Accidents avec arrêt'], ['inc', 'Incidents déclarés'], ['obs', 'Observations'], ['good', 'Part de bonnes pratiques'], ['audits', 'Audits et score moyen'], ['late', 'Actions en retard'], ['closure', 'Taux de clôture des actions'], ['perm', 'Permis acceptés'], ['train', 'Participants aux formations'], ['trainH', 'Heures de formation'], ['ltifr', 'Taux de fréquence LTIFR'], ['trif', 'Taux de fréquence TRIF'], ['people', 'Effectif'], ['checks', 'Contrôles d’équipements']];
+const RPT_KPI_DEF = ['hours', 'lti', 'inc', 'obs', 'audits', 'late', 'perm', 'train'];
+const hexOk = v => /^#[0-9a-f]{6}$/i.test(v || '');
+const rptCfg = p => { const c = p?.reportCfg || {}, en = c.lang === 'en', keys = RPT_SECTIONS.map(([k]) => k);
+  const order = [...new Set([...(Array.isArray(c.order) ? c.order : []).filter(k => keys.includes(k)), ...keys])];
+  const kpis = (Array.isArray(c.kpis) ? c.kpis : RPT_KPI_DEF).filter(k => RPT_KPIS.some(([x]) => x === k)).slice(0, 8);
+  return { lang: en ? 'en' : 'fr', title: c.title || (en ? 'Monthly HSE report' : 'Rapport HSE mensuel'), style: RPT_STYLES.some(([k]) => k === c.style) ? c.style : 'modern', font: c.font === 'times' ? 'times' : 'helvetica',
+    color: hexOk(c.color) ? c.color : hexOk(p?.look?.band) ? p.look.band : '#0B2D5B', accent: hexOk(c.accent) ? c.accent : hexOk(p?.look?.accent) ? p.look.accent : '#E89B00',
+    cover: c.cover !== false, toc: c.toc !== false, logos: c.logos !== false, coverId: c.coverId || null, mention: c.mention || '', subtitle: c.subtitle || '', refPrefix: (c.refPrefix || '').trim(), ref: '',
+    info: { name: c.info?.name || '', site: c.info?.site || '', client: c.info?.client || '', mainCompany: c.info?.mainCompany || '' },
+    sections: Object.fromEntries(keys.map(k => [k, c.sections?.[k] !== false])), order, names: c.names || {}, comments: c.comments || {}, pages: c.pages || {}, kpis: kpis.length ? kpis : RPT_KPI_DEF,
+    recipient: c.recipient || '', author: c.author || '', authorRole: c.authorRole || (en ? 'HSE Manager' : 'Responsable HSE'), approver: c.approver || '', approverRole: c.approverRole || '',
+    conf: c.conf ?? (en ? 'Confidential — project parties only' : 'Document confidentiel — réservé aux parties du projet'), notes: c.notes || {}, obsTarget: Math.max(0, Math.round(+c.obsTarget || 0)) };
+};
+const RPT_DEF_TITLES = ['Rapport HSE mensuel', 'Monthly HSE report'];
+async function vMonthly(q) {
+  const wantP = q?.get('p'); // v5.56 : la notification du 1er du mois ouvre le bon projet
+  if (wantP && PROJECT?.id !== wantP && (await db.get('projects', wantP))) { await switchProject(wantP); }
+  if (!(cloud.isAdmin() || cloud.isOwner() || !cloud.enabled)) return vNotFound();
+  if (!PROJECT) { setTop({ title: 'Rapport mensuel', back: '#/stats' }); view.innerHTML = '<div class="card empty">Choisissez d’abord un projet.</div>'; return; }
+  const now = new Date(), cur = todayISO().slice(0, 7);
+  const months = [...Array(12)].map((_, k) => { const d = new Date(now.getFullYear(), now.getMonth() - k, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
+  let ym = q?.get('m') && /^\d{4}-\d{2}$/.test(q.get('m')) ? q.get('m') : ymPrev(cur);
+  setTop({ title: 'Rapport mensuel', sub: PROJECT?.name || '', back: '#/stats' });
+  const draw = async () => {
+    const S = await monthSrc(PROJECT), d = monthStats(S, ym), b = monthStats(S, ymPrev(ym)), c = rptCfg(PROJECT);
+    const custom = [RPT_STYLES.find(([k]) => k === c.style)?.[1], c.lang === 'en' ? 'English' : 'Français', `${c.order.filter(k => c.sections[k]).length} sections`, (c.pages[ym] || []).length ? `${c.pages[ym].length} page${c.pages[ym].length > 1 ? 's' : ''} libre${c.pages[ym].length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+    view.innerHTML = `<div class="card"><label class="f" style="margin-top:0" for="mr-m">Mois</label><select class="in" id="mr-m">${months.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${ymLabel(m)}${m === cur ? ' (en cours)' : ''}</option>`).join('')}</select>
+      <p class="muted small" style="margin:8px 2px 0">Chiffres du projet ${esc(PROJECT?.name || '')}, comparés au mois précédent. Le PDF est prêt à envoyer au client.</p></div>
+      <div class="mr-kpis">${monthKpis(d, b, c.obsTarget).map(([l, v, dv]) => `<div class="card mr-k"><b>${esc(String(v))}</b><span>${esc(l)}</span>${dv}</div>`).join('')}</div>
+      <div class="card"><p class="small mr-sum" style="margin:0">${[[d.obsBy.act, 'acte dangereux', 'actes dangereux'], [d.obsBy.condition, 'condition dangereuse', 'conditions dangereuses'], [d.obsBy.good, 'bonne pratique', 'bonnes pratiques'],
+        [d.actNew, 'action créée', 'actions créées'], [d.actClosed, 'action clôturée', 'actions clôturées'], [d.rams, 'RAMS approuvée', 'RAMS approuvées'], [d.lifts, 'levage', 'levages'],
+        [d.events, 'formation ou réunion', 'formations ou réunions'], [d.checks, 'contrôle d’équipement', 'contrôles d’équipement']].map(([n, a, b2]) => `<span>${n} ${n > 1 ? b2 : a}</span>`).join(' · ')}</p></div>
+      <a class="card link row mr-link" href="#/monthly/edit?m=${ym}"><span class="set-ic">${ic('edit', 18)}</span><span class="grow"><b>Personnaliser le rapport</b><small>${esc(custom)}</small></span>${ic('chevron', 18)}</a>
+      <button class="btn primary block" id="mr-pdf">${ic('download', 18)} Télécharger le rapport PDF</button>`;
+    $('#mr-m').onchange = e => { ym = e.target.value; history.replaceState(null, '', `#/monthly?m=${ym}`); draw(); };
+    $('#mr-pdf').onclick = () => monthlyPDF(S, ym, rptCfg(PROJECT)).catch(e => toast('PDF impossible : ' + (e?.message || e), 5000));
+  };
+  await draw();
+}
+/** v5.57 : écran « Personnaliser le rapport » — tout ce que montre le PDF se règle ici, avec un aperçu de la page de garde */
+async function vMonthlyCfg(q) {
+  if (!(cloud.isAdmin() || cloud.isOwner() || !cloud.enabled)) return vNotFound();
+  if (!PROJECT) return vMonthly(q);
+  const cur = todayISO().slice(0, 7); let ym = q?.get('m') && /^\d{4}-\d{2}$/.test(q.get('m')) ? q.get('m') : ymPrev(cur);
+  const pr = await db.get('projects', PROJECT.id); if (!pr) return vNotFound();
+  const R = { ...(pr.reportCfg || {}) }; pr.reportCfg = R;
+  const save = debounce(async () => { const x = await db.get('projects', PROJECT.id); if (!x) return; x.reportCfg = R; await db.put('projects', x); if (PROJECT?.id === x.id) PROJECT.reportCfg = R; }, 300);
+  onCleanup(() => save.flush());
+  const months = [...Array(12)].map((_, k) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - k); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
+  const sw = (k, list, val) => `<div class="mr-sw">${list.map(([c, l]) => `<button type="button" data-sw="${k}" data-v="${c}" class="${val.toLowerCase() === c.toLowerCase() ? 'on' : ''}" style="--c:${c}" aria-label="${l}" title="${l}"></button>`).join('')}<label class="mr-sw-own ${list.some(([c]) => c.toLowerCase() === val.toLowerCase()) ? '' : 'on'}" title="Autre couleur" style="--c:${val}"><input type="color" data-cc="${k}" value="${val}" aria-label="Autre couleur">${ic('edit', 16)}</label></div>`;
+  const draw = async () => {
+    const se = document.scrollingElement, sy = se.scrollTop, c = rptCfg(pr), pages = c.pages[ym] || [], com = c.comments[ym] || {};
+    setTop({ title: 'Personnaliser le rapport', sub: `${PROJECT.name || ''} · ${ymLabel(ym)}`, back: `#/monthly?m=${ym}` });
+    const ph = { name: PROJECT.name || '', site: PROJECT.site || '', client: PROJECT.client || '', mainCompany: PROJECT.mainCompany || '' };
+    view.innerHTML = `
+    <div class="mr-prev-wrap"><div class="mrp mrp-${c.style} ${c.font === 'times' ? 'mrp-serif' : ''}" style="--c:${c.color};--a:${c.accent}" aria-hidden="true">
+      <div class="mrp-band"></div><div class="mrp-photo"></div><div class="mrp-logos"></div>
+      <div class="mrp-txt"><small class="mrp-men"></small><b class="mrp-title"></b><span class="mrp-mon"></span><i class="mrp-sub"></i></div><div class="mrp-rows"><span></span><span></span><span></span><span></span></div></div></div>
+    <div class="card"><label class="f" style="margin-top:0" for="mc-m">Mois du rapport</label><select class="in" id="mc-m">${months.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${ymLabel(m)}</option>`).join('')}</select>
+      <p class="muted small" style="margin:8px 2px 0">L’apparence est gardée pour tout le projet. Le mot du responsable, les commentaires et les pages libres sont propres à ${esc(ymLabel(ym))}.</p></div>
+
+    <div class="section-head"><span>Page de garde</span></div>
+    <div class="card">
+      <label class="f" style="margin-top:0">Langue du rapport</label><div class="seg">${[['fr', 'Français'], ['en', 'English']].map(([k, l]) => `<button type="button" data-k="lang" data-v="${k}" class="${c.lang === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <label class="f">Style</label><div class="seg type-seg">${RPT_STYLES.map(([k, l, h]) => `<button type="button" data-k="style" data-v="${k}" class="${c.style === k ? 'on' : ''}">${l}<small>${h}</small></button>`).join('')}</div>
+      <label class="f" for="mc-title">Titre</label><input class="in" id="mc-title" data-r="title" maxlength="70" value="${esc(c.title)}">
+      <label class="f" for="mc-men">Mention au-dessus du titre</label><input class="in" id="mc-men" data-r="mention" maxlength="60" value="${esc(c.mention)}" placeholder="${esc((ph.name || '').toUpperCase())} (nom du projet)">
+      <label class="f" for="mc-sub">Sous-titre</label><input class="in" id="mc-sub" data-r="subtitle" maxlength="90" value="${esc(c.subtitle)}" placeholder="ex. Phase 2 — bâtiments A et B">
+      <label class="f">Photo de couverture <span class="muted small">(une belle photo du chantier)</span></label>
+      <div class="row mr-cover">${c.coverId ? `<img class="mr-cover-img" alt="">` : `<span class="muted small grow">Aucune photo</span>`}<label class="btn small-btn">${c.coverId ? 'Changer' : 'Ajouter'}<input type="file" accept="image/*" class="hidden-input" id="mc-cover"></label>${c.coverId ? `<button type="button" class="btn danger small-btn" id="mc-cover-del" aria-label="Retirer la photo">${ic('x', 18)}</button>` : ''}</div>
+      <label class="f" for="mc-rec">À l’attention de</label><input class="in" id="mc-rec" data-r="recipient" maxlength="80" value="${esc(c.recipient)}" placeholder="ex. Service HSE du client">
+      <label class="f" for="mc-ref">Préfixe de la référence</label><input class="in" id="mc-ref" data-r="refPrefix" maxlength="16" value="${esc(c.refPrefix)}" placeholder="RHSE">
+    </div>
+    <div class="perm-list">${[['cover', 'Page de garde', 'première page avec logos, titre et informations'], ['toc', 'Sommaire', 'avec les numéros de page'], ['logos', 'Logos du projet', 'Configuration → Le projet, 3 maximum']].map(([k, l, h]) => `<label class="perm-row"><span class="grow"><b>${l}</b><small>${h}</small></span><input type="checkbox" class="switch" data-o="${k}" ${c[k] ? 'checked' : ''}></label>`).join('')}</div>
+
+    <div class="section-head"><span>Apparence</span></div>
+    <div class="card">
+      <label class="f" style="margin-top:0">Couleur principale</label>${sw('color', LOOK_BANDS, c.color)}
+      <label class="f">Couleur d’accent</label>${sw('accent', LOOK_ACCENTS, c.accent)}
+      <label class="f">Police</label><div class="seg type-seg"><button type="button" data-k="font" data-v="helvetica" class="${c.font !== 'times' ? 'on' : ''}">Moderne<small>Helvetica</small></button><button type="button" data-k="font" data-v="times" class="${c.font === 'times' ? 'on' : ''}" style="font-family:Times,'Times New Roman',serif">Classique<small>Times</small></button></div>
+    </div>
+
+    <div class="section-head"><span>Informations affichées</span></div>
+    <div class="card">
+      ${[['name', 'Projet'], ['site', 'Site'], ['client', 'Client'], ['mainCompany', 'Entreprise générale']].map(([k, l], i) => `<label class="f" ${i ? '' : 'style="margin-top:0"'} for="mc-i-${k}">${l}</label><input class="in" id="mc-i-${k}" data-info="${k}" maxlength="80" value="${esc(c.info[k])}" placeholder="${esc(ph[k] || '—')}">`).join('')}
+      <p class="muted small" style="margin:8px 2px 0">Vide = valeur du projet. Utile pour écrire le nom officiel du client ou du chantier.</p>
+    </div>
+
+    <div class="section-head"><span>Synthèse de ${esc(ymLabel(ym))}</span></div>
+    <div class="card">
+      <label class="f" style="margin-top:0" for="mc-note">Mot du responsable HSE <span class="muted small">(dans la langue du rapport)</span></label><textarea class="in" id="mc-note" data-note rows="5" maxlength="2000" data-mic="0" placeholder="ex. Mois marqué par le démarrage de la toiture. Priorités du mois prochain : travail en hauteur et rangement.">${esc(c.notes[ym] || '')}</textarea>
+      <label class="f" for="mc-obj">Objectif mensuel d’observations <span class="muted small">(vide = pas d’objectif)</span></label><input class="in" id="mc-obj" data-r="obsTarget" type="text" inputmode="numeric" maxlength="6" value="${c.obsTarget || ''}" placeholder="ex. 4000">
+      <label class="f">Chiffres clés de la synthèse <span class="muted small">(${c.kpis.length} / 8, dans l’ordre choisi)</span></label>
+      <div class="mr-chips">${RPT_KPIS.map(([k, l]) => { const i = c.kpis.indexOf(k); return `<button type="button" data-kpi="${k}" class="${i >= 0 ? 'on' : ''}">${i >= 0 ? `<em>${i + 1}</em>` : ''}${esc(l)}</button>`; }).join('')}</div>
+    </div>
+
+    <div class="section-head"><span>Sections</span></div>
+    <p class="muted small" style="margin:-4px 4px 8px">Activez, renommez et rangez les sections. Le commentaire s’affiche sous la section, pour ${esc(ymLabel(ym))} seulement.</p>
+    <div class="mr-secs">${c.order.map((k, i) => { const l = RPT_SECTIONS.find(([x]) => x === k)?.[1] || k; return `<div class="card mr-sec ${c.sections[k] ? '' : 'off'}">
+      <div class="row"><input type="checkbox" class="switch" data-sec="${k}" ${c.sections[k] ? 'checked' : ''} aria-label="Afficher ${esc(l)}"><input class="in grow" data-name="${k}" maxlength="60" value="${esc(c.names[k] || '')}" placeholder="${esc(l)}" ${k === 'extra' ? 'disabled' : ''} aria-label="Nom de la section">
+        <button type="button" class="icon-btn mr-mv" data-mv="${k}:-1" ${i ? '' : 'disabled'} aria-label="Monter">${ic('chevron', 18)}</button><button type="button" class="icon-btn mr-mv dn" data-mv="${k}:1" ${i < c.order.length - 1 ? '' : 'disabled'} aria-label="Descendre">${ic('chevron', 18)}</button></div>
+      ${k === 'extra' ? `<p class="muted small" style="margin:8px 2px 0">${pages.length ? `${pages.length} page${pages.length > 1 ? 's' : ''} pour ce mois, à remplir plus bas` : 'Ajoutez vos pages plus bas (texte et photos)'}</p>` : `<details class="mr-com" ${com[k] ? 'open' : ''}><summary>${com[k] ? 'Commentaire' : 'Ajouter un commentaire'}</summary><textarea class="in" data-com="${k}" rows="3" maxlength="1200" data-mic="0" placeholder="ex. Hausse liée au démarrage de la toiture ; actions engagées avec les entreprises concernées.">${esc(com[k] || '')}</textarea></details>`}</div>`; }).join('')}</div>
+
+    <div class="section-head"><span>Pages libres de ${esc(ymLabel(ym))}</span></div>
+    ${pages.map((pg, i) => `<div class="card mr-page">
+      <div class="row"><b class="grow">Page ${i + 1}</b><button type="button" class="btn danger small-btn" data-prm="${i}" aria-label="Supprimer la page">${ic('x', 18)}</button></div>
+      <label class="f" for="mc-pt-${i}">Titre</label><input class="in" id="mc-pt-${i}" data-pt="${i}" maxlength="70" value="${esc(pg.title || '')}" placeholder="ex. Faits du mois, Bonnes pratiques, Visite de la direction">
+      <label class="f" for="mc-px-${i}">Texte</label><textarea class="in" id="mc-px-${i}" data-px="${i}" rows="5" maxlength="4000" data-mic="0">${esc(pg.text || '')}</textarea>
+      <label class="f">Photos <span class="muted small">(${(pg.photos || []).length} / 6)</span></label>
+      <div class="mr-thumbs">${(pg.photos || []).map((id, j) => `<div class="mr-thumb"><img data-blob="${esc(id)}" alt=""><button type="button" data-pdel="${i}:${j}" aria-label="Retirer la photo">${ic('x', 14)}</button></div>`).join('')}${(pg.photos || []).length < 6 ? `<label class="mr-thumb add">${ic('plus', 22)}<input type="file" accept="image/*" multiple class="hidden-input" data-padd="${i}" aria-label="Ajouter des photos"></label>` : ''}</div>
+    </div>`).join('')}
+    <button type="button" class="btn block" id="mc-addp">${ic('plus', 18)} Ajouter une page libre</button>
+
+    <div class="section-head"><span>Signataires</span></div>
+    <div class="card">
+      <div class="btns" style="margin:0"><div><label class="f" style="margin-top:0" for="mc-au">Établi par</label><input class="in" id="mc-au" data-r="author" maxlength="60" value="${esc(c.author)}" placeholder="${esc(cloud.enabled ? cloud.myName() : 'Nom')}"></div><div><label class="f" style="margin-top:0" for="mc-aur">Fonction</label><input class="in" id="mc-aur" data-r="authorRole" maxlength="60" value="${esc(R.authorRole || '')}" placeholder="${esc(c.authorRole)}"></div></div>
+      <div class="btns" style="margin:0"><div><label class="f" for="mc-ap">Validé par <span class="muted small">(facultatif)</span></label><input class="in" id="mc-ap" data-r="approver" maxlength="60" value="${esc(c.approver)}"></div><div><label class="f" for="mc-apr">Fonction</label><input class="in" id="mc-apr" data-r="approverRole" maxlength="60" value="${esc(c.approverRole)}" placeholder="ex. Directeur de projet"></div></div>
+    </div>
+
+    <div class="section-head"><span>Bas de page</span></div>
+    <div class="card"><label class="f" style="margin-top:0" for="mc-conf">Mention en bas de chaque page</label><input class="in" id="mc-conf" data-r="conf" maxlength="90" value="${esc(R.conf ?? '')}" placeholder="${esc(c.conf)}"></div>
+
+    <button class="btn primary big" id="mc-gen" style="margin-top:14px">${ic('download')} Télécharger le rapport PDF</button>
+    <button class="link-btn" id="mc-reset" style="display:block;margin:8px auto">Rétablir l’apparence par défaut</button>`;
+    // images
+    const setImg = async (el, id) => { const u = id ? await db.blobURL(id) : ''; if (u && el) el.src = u; };
+    await setImg(view.querySelector('.mr-cover-img'), c.coverId);
+    for (const im of view.querySelectorAll('img[data-blob]')) setImg(im, im.dataset.blob);
+    await preview();
+    se.scrollTop = sy;
+  };
+  // aperçu de la page de garde
+  const preview = async () => {
+    const c = rptCfg(pr), box = view.querySelector('.mrp'); if (!box) return;
+    box.className = `mrp mrp-${c.style} ${c.font === 'times' ? 'mrp-serif' : ''} ${c.cover ? '' : 'mrp-nocover'}`; box.style.setProperty('--c', c.color); box.style.setProperty('--a', c.accent);
+    box.querySelector('.mrp-men').textContent = (c.mention || c.info.name || PROJECT.name || '').toUpperCase();
+    box.querySelector('.mrp-title').textContent = c.title; box.querySelector('.mrp-sub').textContent = c.subtitle;
+    box.querySelector('.mrp-mon').textContent = c.lang === 'en' ? `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}` : (s => s.charAt(0).toUpperCase() + s.slice(1))(ymLabel(ym));
+    const ph = box.querySelector('.mrp-photo'), u = c.coverId ? await db.blobURL(c.coverId) : ''; ph.style.backgroundImage = u ? `url("${u}")` : ''; ph.hidden = !u;
+    const lg = box.querySelector('.mrp-logos'); lg.innerHTML = '';
+    if (c.logos) for (const k of ['logoId', 'logo2Id', 'logo3Id']) { const lu = pr[k] ? await db.blobURL(pr[k]) : ''; if (lu) { const im = document.createElement('img'); im.src = lu; im.alt = ''; lg.append(im); } }
+  };
+  const num = v => Math.max(0, parseInt(String(v).replace(/\D/g, ''), 10) || 0);
+  view.addEventListener('input', e => { const t = e.target, ds = t.dataset;
+    if (ds.r) { R[ds.r] = ds.r === 'obsTarget' ? num(t.value) : t.value; if (ds.r === 'conf' && !t.value) delete R.conf; }
+    else if (ds.info) R.info = { ...(R.info || {}), [ds.info]: t.value };
+    else if ('note' in ds) R.notes = { ...(R.notes || {}), [ym]: t.value };
+    else if (ds.name) R.names = { ...(R.names || {}), [ds.name]: t.value };
+    else if (ds.com) R.comments = { ...(R.comments || {}), [ym]: { ...((R.comments || {})[ym] || {}), [ds.com]: t.value } };
+    else if (ds.pt || ds.px) { const i = +(ds.pt ?? ds.px), l = [...((R.pages || {})[ym] || [])]; l[i] = { ...l[i], [ds.pt ? 'title' : 'text']: t.value }; R.pages = { ...(R.pages || {}), [ym]: l }; }
+    else if (ds.cc) { R[ds.cc] = t.value; const own = t.closest('.mr-sw-own'); own.style.setProperty('--c', t.value); own.classList.add('on'); own.parentElement.querySelectorAll('[data-sw]').forEach(x => x.classList.remove('on')); }
+    else return;
+    save(); preview();
+  });
+  view.addEventListener('change', async e => { const t = e.target, ds = t.dataset;
+    if (ds.o) { R[ds.o] = t.checked; save(); preview(); return; }
+    if (ds.sec) { R.sections = { ...(R.sections || {}), [ds.sec]: t.checked }; t.closest('.mr-sec').classList.toggle('off', !t.checked); save(); return; }
+    if (t.id === 'mc-m') { save.flush(); ym = t.value; history.replaceState(null, '', `#/monthly/edit?m=${ym}`); draw(); return; }
+    if (t.id === 'mc-cover' && t.files[0]) { R.coverId = await db.putBlob(await compressImage(t.files[0], 1800, 0.86)); save.flush(); toast('Photo de couverture ajoutée'); draw(); return; }
+    if (ds.padd) { const i = +ds.padd, l = [...((R.pages || {})[ym] || [])], ph2 = [...(l[i]?.photos || [])];
+      for (const f of [...t.files].slice(0, 6 - ph2.length)) ph2.push(await db.putBlob(await compressImage(f, 1600, 0.82)));
+      l[i] = { ...l[i], photos: ph2 }; R.pages = { ...(R.pages || {}), [ym]: l }; save.flush(); draw(); }
+  });
+  view.addEventListener('click', async e => { const b = e.target.closest('button'); if (!b) return; const ds = b.dataset;
+    if (ds.k) { if (ds.k === 'lang' && RPT_DEF_TITLES.includes(R.title || '')) delete R.title; R[ds.k] = ds.v; b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); save();
+      if (ds.k === 'lang') { save.flush(); draw(); } else preview(); return; }
+    if (ds.sw) { R[ds.sw] = ds.v; const row = b.parentElement; row.querySelectorAll('[data-sw]').forEach(x => x.classList.toggle('on', x === b)); row.querySelector('.mr-sw-own')?.classList.remove('on'); save(); preview(); return; }
+    if (ds.kpi) { const l = [...rptCfg(pr).kpis], i = l.indexOf(ds.kpi); if (i >= 0) l.splice(i, 1); else if (l.length >= 8) { toast('8 chiffres clés maximum : retirez-en un d’abord'); return; } else l.push(ds.kpi); R.kpis = l; save(); draw(); return; }
+    if (ds.mv) { const [k, dir] = ds.mv.split(':'), l = [...rptCfg(pr).order], i = l.indexOf(k), j = i + +dir; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; R.order = l; save(); draw(); return; }
+    if (ds.prm) { const l = [...((R.pages || {})[ym] || [])]; if (!await confirmBox('Supprimer cette page ?', 'Son texte et ses photos ne figureront plus dans le rapport.', 'Supprimer')) return; l.splice(+ds.prm, 1); R.pages = { ...(R.pages || {}), [ym]: l }; save.flush(); draw(); return; }
+    if (ds.pdel) { const [i, j] = ds.pdel.split(':').map(Number), l = [...((R.pages || {})[ym] || [])], ph2 = [...(l[i]?.photos || [])]; ph2.splice(j, 1); l[i] = { ...l[i], photos: ph2 }; R.pages = { ...(R.pages || {}), [ym]: l }; save.flush(); draw(); return; }
+    if (b.id === 'mc-addp') { const l = [...((R.pages || {})[ym] || [])]; if (l.length >= 10) { toast('10 pages libres maximum'); return; } l.push({ title: '', text: '', photos: [] }); R.pages = { ...(R.pages || {}), [ym]: l }; R.sections = { ...(R.sections || {}), extra: true }; save.flush(); await draw(); view.querySelector(`#mc-pt-${l.length - 1}`)?.focus(); return; }
+    if (b.id === 'mc-cover-del') { delete R.coverId; save.flush(); draw(); return; }
+    if (b.id === 'mc-reset') { if (!await confirmBox('Rétablir l’apparence par défaut ?', 'Style, couleurs, police, chiffres clés, ordre et noms des sections reviennent aux réglages d’origine. Vos textes, commentaires, pages libres et signataires sont gardés.', 'Rétablir', 'primary')) return;
+      for (const k of ['style', 'color', 'accent', 'font', 'kpis', 'order', 'names', 'sections', 'cover', 'toc', 'logos']) delete R[k]; save.flush(); draw(); return; }
+    if (b.id === 'mc-gen') { save.flush(); b.disabled = true; try { await monthlyPDF(await monthSrc({ ...PROJECT, reportCfg: R }), ym, rptCfg(pr)); } catch (err) { toast('PDF impossible : ' + (err?.message || err), 5000); } b.disabled = false; }
+  });
+  await draw();
+}
+/** v5.57 : le rapport HSE du mois pour le client — page de garde, sommaire, synthèse, puis une section par domaine ;
+ *  trois styles, couleurs et logos du projet, sections au choix, français ou anglais, mot du responsable HSE et signataires */
+async function monthlyPDF(S, ym, cfg = rptCfg(S.p)) {
+  toast('Préparation du rapport…');
+  const { jsPDF } = await lib('pdf'), p = S.p, d = monthStats(S, ym), b = monthStats(S, ymPrev(ym)), ytd = monthStats(S, ym.slice(0, 4) + '-01', ym);
+  const F = cfg.font === 'times' ? 'times' : 'helvetica', EN = cfg.lang === 'en', X = (fr, en) => EN ? en : fr, s = n => n > 1 ? 's' : '';
+  const I = { name: cfg.info.name || p.name || '', site: cfg.info.site || p.site || '', client: cfg.info.client || p.client || '', mainCompany: cfg.info.mainCompany || p.mainCompany || '' };
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true }), W = 210, Hh = 297, M = 16;
+  doc.setProperties({ title: `${cfg.title} — ${I.name || ''}`, subject: ym, author: cfg.author || '', creator: 'Atlas HSE' });
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), mix = (c, k) => c.map(v => Math.round(v + (255 - v) * k));
+  const C = hex(cfg.color), A = hex(cfg.accent), TINT = mix(C, .93), INK = [17, 24, 39], MU = [92, 102, 118], LINE = [221, 226, 233], RED = [183, 28, 28], GREEN = [46, 125, 50];
+  const sp = v => String(v ?? '').replace(/[  ]/g, ' ');
+  const nf = (n, dd = 0) => n == null || Number.isNaN(n) ? '—' : sp(Number(n).toLocaleString(EN ? 'en-GB' : 'fr-BE', { minimumFractionDigits: dd, maximumFractionDigits: dd }));
+  const MON_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const MS_FR = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'], MS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monL = m => EN ? `${MON_EN[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}` : (x => x.charAt(0).toUpperCase() + x.slice(1))(ymLabel(m)), mon = monL(ym), monP = monL(ymPrev(ym));
+  const dt = v => v ? sp(dateFR(v)) : '—', pct = (a, n) => n ? `${Math.round(a * 100 / n)} %` : '—', num = { halign: 'right' };
+  const subN = n => EN ? ({ 'Sans entreprise': 'No company', 'Entreprise retirée': 'Removed company' }[n] || n) : n;
+  const ref = cfg.ref ? cfg.ref.replace(/\{mois\}|\{month\}/gi, ym) : `${cfg.refPrefix || 'RHSE'}-${(p.code || (I.name || 'PRJ').replace(/[^A-Za-z0-9]/g, '').slice(0, 6)).toUpperCase()}-${ym}`, author = cfg.author || (cloud.enabled ? cloud.myName() : '') || X('Service HSE', 'HSE department');
+  // logos du projet (Configuration → Le projet)
+  const img = async id => { if (!id) return null; const bl = await db.getBlob(id).catch(() => null); if (!bl) return null;
+    const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.onerror = () => r(null); f.readAsDataURL(bl); }); if (!url) return null;
+    try { const pr = doc.getImageProperties(url); return { url, r: pr.width / pr.height, f: /png/i.test(url.slice(5, 20)) ? 'PNG' : 'JPEG' }; } catch { return null; } };
+  const logos = []; if (cfg.logos) for (const k of ['logoId', 'logo2Id', 'logo3Id']) { const L = await img(p[k]); if (L) logos.push(L); }
+  const coverImg = cfg.cover ? await img(cfg.coverId) : null, pagesM = (cfg.pages[ym] || []).filter(x => x && (x.title || x.text || x.photos?.length)).map(x => ({ ...x }));
+  for (const pg of pagesM) pg._im = (await Promise.all((pg.photos || []).slice(0, 6).map(img))).filter(Boolean);
+  // photo rognée pour remplir un cadre (comme « object-fit: cover »)
+  const fill = (I2, x, y0, w, h) => { const r0 = w / h; let iw = w, ih = h, ix = x, iy = y0; if (I2.r > r0) { iw = h * I2.r; ix = x - (iw - w) / 2; } else { ih = w / I2.r; iy = y0 - (ih - h) / 2; }
+    doc.saveGraphicsState(); doc.rect(x, y0, w, h, null); doc.clip(); doc.discardPath(); doc.addImage(I2.url, I2.f, ix, iy, iw, ih); doc.restoreGraphicsState(); };
+  const veil = (x, y0, w, h, col, op) => { doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: op })); doc.setFillColor(...col); doc.rect(x, y0, w, h, 'F'); doc.restoreGraphicsState(); };
+  const logo = (L, x, y, h, maxW = 40) => { let w = h * L.r, hh = h; if (w > maxW) { w = maxW; hh = w / L.r; } doc.addImage(L.url, L.f, x, y + (h - hh) / 2, w, hh); return w; };
+  // ---------- en-tête des pages intérieures ----------
+  const chrome = () => {
+    if (cfg.style === 'side') { doc.setFillColor(...C); doc.rect(0, 0, 5, Hh, 'F'); }
+    let x = M; for (const L of logos) x += logo(L, x, 7, 8, 30) + 4;
+    doc.setFont(F, 'bold'); doc.setFontSize(8.5); doc.setTextColor(...C); doc.text(sp(cfg.title), W - M, 10, { align: 'right' });
+    doc.setFont(F, 'normal'); doc.setTextColor(...MU); doc.text(sp(`${I.name || ''} · ${mon}`), W - M, 14, { align: 'right' });
+    doc.setDrawColor(...C); doc.setLineWidth(.5); doc.line(M, 18, W - M, 18); doc.setLineWidth(.2);
+  };
+  const _at = doc.autoTable.bind(doc); doc.autoTable = o => _at({ ...o, willDrawPage: dd => { if (dd.pageNumber > 1) chrome(); } });
+  let y = 0;
+  const newPage = () => { doc.addPage(); chrome(); y = 28; };
+  const need = h => { if (y + h > 274) newPage(); };
+  const para = (txt, { size = 9, color = MU, x = M, w = W - 2 * M, lh = 4.1, bold = false } = {}) => { doc.setFont(F, bold ? 'bold' : 'normal'); doc.setFontSize(size); const l = doc.splitTextToSize(sp(txt), w); need(l.length * lh + 1); doc.setTextColor(...color); doc.text(l, x, y); y += l.length * lh; doc.setFont(F, 'normal'); };
+  const toc = []; let secN = 0;
+  let curK = ''; const H = (txt, sub) => { if (curK && cfg.names[curK]) txt = cfg.names[curK]; need(30); secN++; toc.push([secN, txt, doc.getNumberOfPages()]);
+    doc.setFillColor(...C); doc.roundedRect(M, y - 5.5, 8, 8, 1.5, 1.5, 'F'); doc.setTextColor(255); doc.setFont(F, 'bold'); doc.setFontSize(10); doc.text(String(secN), M + 4, y + .2, { align: 'center' });
+    doc.setTextColor(...INK); doc.setFontSize(13.5); doc.text(sp(txt), M + 11, y + .4); y += 5.5;
+    if (sub) para(sub, { x: M + 11, w: W - 2 * M - 11, size: 8.6, lh: 3.8 });
+    y += 4; };
+  const sub2 = (txt, h = 0) => { need(14 + Math.min(h, 120)); doc.setFont(F, 'bold'); doc.setFontSize(9.5); doc.setTextColor(...INK); doc.text(sp(txt), M, y); doc.setFont(F, 'normal'); y += 4.5; };
+  const cell = v => v && typeof v === 'object' ? { ...v, content: sp(v.content) } : sp(v);
+  const T = (head, body, opts = {}) => { need(16); const cs = { ...(opts.columnStyles || {}) };
+    for (const k of Object.keys(cs)) if (cs[k].halign === 'right' && !cs[k].cellWidth) cs[k] = { ...cs[k], cellWidth: head.length > 4 ? 24 : 30 };
+    opts = { ...opts, columnStyles: cs, didParseCell: c => { if (c.section === 'head' && cs[c.column.index]?.halign === 'right') c.cell.styles.halign = 'right'; } };
+    doc.autoTable({ startY: y, head: [head.map(sp)], body: body.length ? body.map(r => r.map(cell)) : [[{ content: X('Rien à signaler sur la période', 'Nothing to report for the period'), colSpan: head.length, styles: { textColor: MU, fontStyle: 'italic' } }]],
+    theme: 'plain', margin: { left: M, right: M, top: 26, bottom: 18 }, rowPageBreak: 'avoid',
+    styles: { font: F, fontSize: 8.5, cellPadding: { top: 1.9, bottom: 1.9, left: 2, right: 2 }, textColor: INK, overflow: 'linebreak', lineColor: LINE, lineWidth: { bottom: .2 }, valign: 'middle' },
+    headStyles: { fillColor: TINT, textColor: C, fontStyle: 'bold', fontSize: 8, lineWidth: { bottom: .5 }, lineColor: C }, alternateRowStyles: {}, ...opts }); y = doc.lastAutoTable.finalY + 7; };
+  const total = cells => cells.map((c, i) => ({ content: String(c), styles: { fontStyle: 'bold', fillColor: [246, 247, 249], ...(i ? { halign: 'right' } : {}) } }));
+  // graphiques
+  const bars = (rows, { label = 62, color = C, fmt = v => nf(v), max } = {}) => { const mx = max || Math.max(1, ...rows.filter(r => !r[2]).map(r => r[1] || 0)), bw = W - 2 * M - label - 18; if (rows.length <= 16) need(rows.length * 6.6 + 4);
+    for (const [l, v, other] of rows) { if (other) { need(7); doc.setFontSize(8.2); doc.setTextColor(...MU); doc.setFont(F, 'italic'); doc.text(sp(l), M, y + 3.6); doc.text(sp(fmt(v)), W - M, y + 3.7, { align: 'right' }); doc.setFont(F, 'normal'); y += 6.6; continue; } need(7); doc.setFontSize(8.2); doc.setTextColor(...INK); doc.text(doc.splitTextToSize(sp(l), label - 3)[0], M, y + 3.6);
+      doc.setFillColor(...mix(color, .88)); doc.rect(M + label, y + .4, bw, 4.4, 'F'); doc.setFillColor(...color); if (v) doc.rect(M + label, y + .4, bw * Math.min(1, v / mx), 4.4, 'F');
+      doc.setTextColor(...MU); doc.text(sp(fmt(v)), W - M, y + 3.7, { align: 'right' }); y += 6.6; } y += 4; };
+  const donut = (cx, cy, r, parts, lbl) => { const tot = parts.reduce((t, [, v]) => t + v, 0); let a0 = -Math.PI / 2;
+    if (!tot) { doc.setDrawColor(...LINE); doc.setLineWidth(4); doc.circle(cx, cy, r - 2); doc.setLineWidth(.2); }
+    else for (const [, v, col] of parts) { if (!v) continue; const a1 = a0 + 2 * Math.PI * v / tot; doc.setFillColor(...col);
+      for (let a = a0; a < a1 - 1e-6; a += .04) { const b2 = Math.min(a + .045, a1); doc.triangle(cx, cy, cx + r * Math.cos(a), cy + r * Math.sin(a), cx + r * Math.cos(b2), cy + r * Math.sin(b2), 'F'); } a0 = a1; }
+    doc.setFillColor(255, 255, 255); doc.circle(cx, cy, r * .6, 'F'); doc.setFont(F, 'bold'); doc.setFontSize(14); doc.setTextColor(...INK); doc.text(nf(tot), cx, cy + 1.3, { align: 'center' });
+    doc.setFont(F, 'normal'); doc.setFontSize(6.6); doc.setTextColor(...MU); doc.text(lbl, cx, cy + 4.8, { align: 'center' }); };
+  // ---------- page de garde ----------
+  const info = [[X('Projet', 'Project'), I.name], [X('Site', 'Site'), I.site], [X('Client', 'Client'), I.client], [X('Entreprise générale', 'Main contractor'), I.mainCompany],
+    [X('Période', 'Period'), X(`du ${dt(ym + '-01')} au ${dt(ymEnd(ym))}`, `${dt(ym + '-01')} to ${dt(ymEnd(ym))}`)], [X('Destinataire', 'Recipient'), cfg.recipient],
+    [X('Établi par', 'Prepared by'), `${author}${cfg.authorRole ? ', ' + cfg.authorRole : ''}`], [X('Référence', 'Reference'), ref], [X('Date d’édition', 'Issue date'), dt(todayISO())]].filter(([, v]) => v);
+  const infoTable = (startY, x = M, w = W - 2 * M) => _at({ startY, theme: 'plain', margin: { left: x, right: W - x - w }, styles: { font: F, fontSize: 9.5, cellPadding: { top: 1.7, bottom: 1.7, left: 0, right: 2 }, textColor: INK, lineColor: LINE, lineWidth: { bottom: .15 } },
+    columnStyles: { 0: { cellWidth: 44, textColor: MU } }, body: info.map(([k, v]) => [sp(k), sp(v)]) });
+  const titleL = (t, w, size) => { doc.setFontSize(size); return doc.splitTextToSize(sp(t), w); };
+  if (cfg.cover) {
+    if (cfg.style === 'modern') {
+      doc.setFillColor(...C); doc.rect(0, 0, W, 168, 'F'); if (coverImg) { fill(coverImg, 0, 0, W, 168); veil(0, 0, W, 168, C, .78); } doc.setFillColor(...A); doc.rect(0, 168, W, 2.4, 'F');
+      let x = M; for (const L of logos) { const w = Math.min(48, 15 * L.r) + 10; doc.setFillColor(255, 255, 255); doc.roundedRect(x, 18, w, 24, 2, 2, 'F'); logo(L, x + 5, 22, 16, w - 10); x += w + 5; }
+      doc.setTextColor(...mix(C, .62)); doc.setFont(F, 'bold'); doc.setFontSize(10); doc.text(sp((cfg.mention || I.name || '').toUpperCase()), M, 96, { charSpace: .6 });
+      doc.setTextColor(255); doc.setFont(F, 'bold'); const tl = titleL(cfg.title, W - 2 * M, 30); doc.text(tl, M, 110);
+      doc.setFont(F, 'normal'); doc.setFontSize(19); doc.setTextColor(...mix(A, .25)); doc.text(sp(mon), M, 110 + tl.length * 11 + 4);
+      if (cfg.subtitle) { doc.setFontSize(11.5); doc.setTextColor(...mix(C, .75)); doc.text(doc.splitTextToSize(sp(cfg.subtitle), W - 2 * M), M, 110 + tl.length * 11 + 13); }
+      infoTable(184);
+    } else if (cfg.style === 'side') {
+      doc.setFillColor(...C); doc.rect(0, 0, 64, Hh, 'F'); doc.setFillColor(...A); doc.rect(64, 0, 1.8, Hh, 'F');
+      let yy = 20; for (const L of logos) { doc.setFillColor(255, 255, 255); doc.roundedRect(10, yy, 44, 22, 2, 2, 'F'); logo(L, 15, yy + 3, 16, 34); yy += 27; }
+      doc.setTextColor(255); doc.setFont(F, 'bold'); doc.setFontSize(54); doc.text(ym.slice(5, 7), 12, 246); doc.setFont(F, 'normal'); doc.setFontSize(18); doc.setTextColor(...mix(C, .6)); doc.text(ym.slice(0, 4), 13, 258);
+      const x0 = 76, w0 = W - x0 - M;
+      doc.setTextColor(...MU); doc.setFont(F, 'bold'); doc.setFontSize(10); doc.text(sp((cfg.mention || I.name || '').toUpperCase()), x0, 56, { charSpace: .6 });
+      doc.setTextColor(...C); doc.setFont(F, 'bold'); const tl = titleL(cfg.title, w0, 27); doc.text(tl, x0, 70);
+      doc.setFont(F, 'normal'); doc.setFontSize(17); doc.setTextColor(...INK); let my = 70 + tl.length * 10 + 3; doc.text(sp(mon), x0, my);
+      if (cfg.subtitle) { doc.setFontSize(11); doc.setTextColor(...MU); const sl = doc.splitTextToSize(sp(cfg.subtitle), w0); doc.text(sl, x0, my + 7); my += sl.length * 5 + 2; }
+      doc.setDrawColor(...A); doc.setLineWidth(1.1); doc.line(x0, my + 7, x0 + 30, my + 7); doc.setLineWidth(.2);
+      if (coverImg) { fill(coverImg, x0, my + 14, w0, 52); my += 58; }
+      infoTable(my + 18, x0, w0);
+    } else {
+      doc.setFillColor(...C); doc.rect(0, 0, W, 3.5, 'F');
+      let x = M; for (const L of logos) x += logo(L, x, 18, 17, 52) + 9;
+      doc.setTextColor(...MU); doc.setFont(F, 'bold'); doc.setFontSize(10); doc.text(sp((cfg.mention || I.name || '').toUpperCase()), M, 82, { charSpace: .6 });
+      doc.setTextColor(...C); doc.setFont(F, 'bold'); const tl = titleL(cfg.title, W - 2 * M, 30); doc.text(tl, M, 96);
+      doc.setFont(F, 'normal'); doc.setFontSize(19); doc.setTextColor(...INK); let my = 96 + tl.length * 11 + 4; doc.text(sp(mon), M, my);
+      if (cfg.subtitle) { doc.setFontSize(11.5); doc.setTextColor(...MU); const sl = doc.splitTextToSize(sp(cfg.subtitle), W - 2 * M); doc.text(sl, M, my + 8); my += sl.length * 5.2 + 2; }
+      doc.setDrawColor(...A); doc.setLineWidth(1.2); doc.line(M, my + 8, M + 36, my + 8); doc.setLineWidth(.2);
+      if (coverImg) { fill(coverImg, M, my + 15, W - 2 * M, 62); my += 68; }
+      infoTable(my + 22);
+    }
+    if (cfg.conf) { doc.setFontSize(8); doc.setTextColor(...MU); doc.text(sp(cfg.conf), cfg.style === 'side' ? 76 : M, 285); }
+    doc.addPage();
+  }
+  chrome(); y = 30;
+  // ---------- sommaire (numéros de page posés à la fin) ----------
+  const on = k => cfg.sections[k] !== false, nSec = cfg.order.filter(k => on(k) && k !== 'extra').length + (on('extra') ? pagesM.length : 0) + 1;
+  let tocPage = 0, tocY = 0;
+  if (cfg.toc) { tocPage = doc.getNumberOfPages(); doc.setFont(F, 'bold'); doc.setFontSize(15); doc.setTextColor(...INK); doc.text(X('Sommaire', 'Contents'), M, y); tocY = y + 9; y = tocY + nSec * 6.4 + 10; }
+  // ---------- synthèse ----------
+  doc.setFont(F, 'bold'); doc.setFontSize(15); doc.setTextColor(...INK); doc.text(X('Synthèse du mois', 'Monthly summary'), M, y); y += 4;
+  if (!cfg.cover) { y += 3; para(info.map(([k, v]) => `${k} : ${v}`).join(' · '), { size: 8.4 }); }
+  y += 4;
+  const tgt = cfg.obsTarget || 0, tgP = tgt ? Math.round(d.obs * 100 / tgt) : null;
+  const late = d.actLate;
+  const KPD = {
+    hours: [X('Heures prestées', 'Hours worked'), nf(d.hours || null), d.hours, b.hours, false],
+    lti: [X('Accidents avec arrêt', 'Lost time injuries'), String(d.fat + d.lti), d.fat + d.lti, b.fat + b.lti, true],
+    inc: [X('Incidents déclarés', 'Incidents reported'), d.inc + (d.grave ? X(` · ${d.grave} grave${s(d.grave)}`, ` · ${d.grave} serious`) : ''), d.inc, b.inc, true],
+    obs: [tgt ? X(`Observations · ${tgP} % obj.`, `Observations · ${tgP} % target`) : X('Observations terrain', 'Field observations'), tgt ? `${nf(d.obs)} / ${nf(tgt)}` : nf(d.obs), d.obs, b.obs, false],
+    good: [X('Bonnes pratiques observées', 'Good practices observed'), pct(d.obsBy.good, d.obs), d.obs ? d.obsBy.good * 100 / d.obs : null, b.obs ? b.obsBy.good * 100 / b.obs : null, false, ' pts'],
+    audits: [d.avg != null ? X('Audits PRT · score moyen', 'PRT audits · average') : X('Audits PRT', 'PRT audits'), d.audits && d.avg != null ? `${d.audits} · ${Math.round(d.avg)} %` : String(d.audits), d.avg, b.avg, false, ' pts'],
+    late: [X('Actions en retard', 'Overdue actions'), String(d.actLate), d.actLate, b.actLate, true],
+    closure: [X('Taux de clôture des actions', 'Action closure rate'), pct(d.actClosed, d.actNew), d.actNew ? d.actClosed * 100 / d.actNew : null, b.actNew ? b.actClosed * 100 / b.actNew : null, false, ' pts'],
+    perm: [X('Permis acceptés', 'Permits approved'), `${d.permOk} / ${d.perm}`, null, null, false],
+    train: [X('Participants aux formations', 'Training attendees'), nf(d.attendees), d.attendees, b.attendees, false],
+    trainH: [X('Heures de formation', 'Training hours'), nf(d.trainH || 0, d.trainH % 1 ? 1 : 0), d.trainH, b.trainH, false],
+    ltifr: [X('Taux de fréquence (LTIFR)', 'LTIFR'), d.ltifr == null ? '—' : nf(d.ltifr, 2), d.ltifr, b.ltifr, true],
+    trif: [X('Taux de fréquence total (TRIF)', 'TRIF'), d.trif == null ? '—' : nf(d.trif, 2), d.trif, b.trif, true],
+    people: [X('Effectif sur chantier', 'Headcount on site'), nf(d.people || null), d.people, b.people, false],
+    checks: [X('Contrôles d’équipements', 'Equipment inspections'), nf(d.checks), d.checks, b.checks, false],
+  };
+  const KP = cfg.kpis.map(k => KPD[k]).filter(Boolean);
+  const bw = (W - 2 * M - 9) / 4;
+  KP.forEach(([l, v, a, c, lowGood, unit], i) => { const x = M + (i % 4) * (bw + 3), yy = y + Math.floor(i / 4) * 25;
+    doc.setFillColor(...TINT); doc.roundedRect(x, yy, bw, 22, 2, 2, 'F'); doc.setFillColor(...C); doc.rect(x, yy + 3.5, 1.2, 15, 'F');
+    doc.setTextColor(...INK); doc.setFont(F, 'bold'); doc.setFontSize(14); doc.text(sp(v), x + 4.5, yy + 9.2);
+    doc.setFont(F, 'normal'); doc.setFontSize(7.5); doc.setTextColor(...MU); doc.text(sp(l), x + 4.5, yy + 14.2, { maxWidth: bw - 6 });
+    if (a != null && c != null && Math.abs(a - c) > .05) { const up = a > c, good = up === !lowGood, dif = Math.abs(a - c); doc.setTextColor(...(good ? GREEN : RED)); doc.setFontSize(7.2);
+      doc.text(sp(`${up ? '+' : '–'}${nf(dif, dif % 1 && dif < 10 ? 1 : 0)}${unit || ''} ${X('vs', 'vs')} ${(EN ? MS_EN : MS_FR)[+ymPrev(ym).slice(5, 7) - 1]}`), x + 4.5, yy + 18.6); } });
+  y += Math.ceil(KP.length / 4) * 25 + 3;
+  const note = (cfg.notes || {})[ym];
+  if (note) { const role = cfg.authorRole || X('responsable HSE', 'HSE manager'), head = X(`Le mot du ${role.charAt(0).toLowerCase() + role.slice(1)}`, `Comment from the ${role}`);
+    doc.setFont(F, 'normal'); doc.setFontSize(9); const l = doc.splitTextToSize(sp(note), W - 2 * M - 14), h = l.length * 4.3 + 15; need(h + 4);
+    doc.setFillColor(...mix(A, .9)); doc.roundedRect(M, y, W - 2 * M, h, 2, 2, 'F'); doc.setFillColor(...A); doc.rect(M, y, 1.5, h, 'F');
+    doc.setFont(F, 'bold'); doc.setFontSize(9.5); doc.setTextColor(...INK); doc.text(sp(head), M + 7, y + 7);
+    doc.setFont(F, 'normal'); doc.setFontSize(9); doc.text(l, M + 7, y + 12.6); doc.setFont(F, 'italic'); doc.setFontSize(8); doc.setTextColor(...MU); doc.text(sp(`— ${author}`), W - M - 5, y + h - 3, { align: 'right' }); doc.setFont(F, 'normal'); y += h + 8; }
+  // ---------- sections (ordre, noms et commentaires au choix) ----------
+  const SEC = {};
+  const graveL = d.incList.filter(i => ['Major', 'Serious'].includes(i.severity));
+  SEC.highlights = () => { H(X('Faits marquants', 'Key points'));
+    const fm = EN ? [
+      d.fat + d.lti ? `${d.fat + d.lti} lost time injur${d.fat + d.lti > 1 ? 'ies' : 'y'}${d.lost ? `, ${d.lost} day${s(d.lost)} lost` : ''}.` : 'No lost time injury.',
+      d.grave ? `${d.grave} serious incident${s(d.grave)}: ${graveL.map(i => `${i.ref || ''} ${i.title || ''}`.trim()).join('; ')}.` : 'No major or serious incident.',
+      `${nf(d.obs)} field observation${s(d.obs)}${tgt ? ` (${tgP} % of the ${nf(tgt)} target)` : ''}, of which ${pct(d.obsBy.good, d.obs)} good practices.`,
+      d.audits ? `${d.audits} PRT audit${s(d.audits)}${d.avg != null ? `, average score ${Math.round(d.avg)} %` : ''}${b.avg != null ? ` (${Math.round(b.avg)} % the previous month)` : ''}.` : 'No PRT audit during the period.',
+      `${d.actClosed} action${s(d.actClosed)} closed for ${d.actNew} raised; ${d.actLate} overdue at month end.`,
+      d.perm ? `${d.perm} permit${s(d.perm)} requested: ${d.permOk} approved, ${d.permKo} refused${d.permDelay != null ? `, approved in ${nf(d.permDelay, 1)} h on average` : ''}.` : 'No work permit requested.',
+    ] : [
+      d.fat + d.lti ? `${d.fat + d.lti} accident${s(d.fat + d.lti)} avec arrêt de travail${d.lost ? `, ${d.lost} jour${s(d.lost)} perdu${s(d.lost)}` : ''}.` : 'Aucun accident avec arrêt de travail.',
+      d.grave ? `${d.grave} incident${s(d.grave)} grave${s(d.grave)} : ${graveL.map(i => `${i.ref || ''} ${i.title || ''}`.trim()).join(' ; ')}.` : 'Aucun incident grave (majeur ou sérieux).',
+      `${nf(d.obs)} observation${s(d.obs)} terrain${tgt ? ` (${tgP} % de l’objectif de ${nf(tgt)})` : ''}, dont ${pct(d.obsBy.good, d.obs)} de bonnes pratiques.`,
+      d.audits ? `${d.audits} audit${s(d.audits)} PRT${d.avg != null ? `, score moyen ${Math.round(d.avg)} %` : ''}${b.avg != null ? ` (${Math.round(b.avg)} % le mois précédent)` : ''}.` : 'Aucun audit PRT sur la période.',
+      `${d.actClosed} action${s(d.actClosed)} clôturée${s(d.actClosed)} pour ${d.actNew} créée${s(d.actNew)} ; ${d.actLate} en retard en fin de mois.`,
+      d.perm ? `${d.perm} permis demandé${s(d.perm)} : ${d.permOk} accepté${s(d.permOk)}, ${d.permKo} refusé${s(d.permKo)}${d.permDelay != null ? `, approuvés en ${nf(d.permDelay, 1)} h en moyenne` : ''}.` : 'Aucun permis de travail demandé.',
+    ];
+    for (const f of fm) { doc.setFont(F, 'normal'); doc.setFontSize(9.2); const l = doc.splitTextToSize(sp(f), W - 2 * M - 7); need(l.length * 4.4 + 2); doc.setFillColor(...A); doc.rect(M + 1, y - 2.5, 2, 2, 'F'); doc.setTextColor(...INK); doc.text(l, M + 6, y); y += l.length * 4.4 + 1.9; }
+    y += 5; }
+  SEC.kpi = () => { H(X('Indicateurs de sécurité', 'Safety indicators'), X('Taux de fréquence par million d’heures prestées ; taux de gravité en jours perdus pour mille heures. Les taux ne se calculent que si les heures sont saisies dans Metrics.', 'Frequency rates per million hours worked; severity rate in days lost per thousand hours. Rates require the hours entered in Metrics.'));
+    const rr = (v, dd = 2) => v == null ? '—' : nf(v, dd), bold = t => ({ content: t, styles: { fontStyle: 'bold' } });
+    T([X('Indicateur', 'Indicator'), mon, monP, X(`Cumul ${ym.slice(0, 4)}`, `YTD ${ym.slice(0, 4)}`)], [
+      [X('Heures prestées', 'Hours worked'), nf(d.hours || null), nf(b.hours || null), nf(ytd.hours || null)], [X('Effectif déclaré (maximum)', 'Headcount (maximum)'), d.people || '—', b.people || '—', ytd.people || '—'],
+      [X('Accidents mortels', 'Fatalities'), d.fat, b.fat, ytd.fat], [X('Accidents avec arrêt (LTI)', 'Lost time injuries (LTI)'), d.lti, b.lti, ytd.lti], [X('Travail adapté (RWC)', 'Restricted work cases (RWC)'), d.rwc, b.rwc, ytd.rwc],
+      [X('Soins médicaux (MTI)', 'Medical treatment injuries (MTI)'), d.mti, b.mti, ytd.mti], [X('Premiers soins (FAI)', 'First aid injuries (FAI)'), d.fai, b.fai, ytd.fai],
+      [X('Incidents sans blessé (presque-accidents, dégâts)', 'Incidents without injury (near misses, damage)'), d.noInjury, b.noInjury, ytd.noInjury], [X('Jours perdus', 'Days lost'), d.lost, b.lost, ytd.lost],
+      [bold(X('Taux de fréquence avec arrêt (LTIFR)', 'Lost time injury frequency rate (LTIFR)')), rr(d.ltifr), rr(b.ltifr), rr(ytd.ltifr)], [bold(X('Taux de fréquence total (TRIF)', 'Total recordable injury frequency (TRIF)')), rr(d.trif), rr(b.trif), rr(ytd.trif)],
+      [bold(X('Taux de gravité', 'Severity rate')), rr(d.tg, 3), rr(b.tg, 3), rr(ytd.tg, 3)],
+    ], { columnStyles: { 0: { cellWidth: 92 }, 1: num, 2: num, 3: num } }); }
+  SEC.trend = () => { const six = [...Array(6)].map((_, k) => { let m = ym; for (let i = 0; i < 5 - k; i++) m = ymPrev(m); return m; }), st6 = six.map(m => monthStats(S, m));
+    H(X('Tendance sur six mois', 'Six-month trend'), X('Observations terrain (avec l’objectif mensuel), puis incidents et audits, mois par mois.', 'Field observations (with the monthly target), then incidents and audits, month by month.'));
+    const chart = (x0, w, series, target, title) => { const ch = 40, cy = y + 7 + ch, cx = x0 + 9, cw = w - 9, mx0 = Math.max(1, target || 0, ...st6.flatMap(t2 => series.map(([, , k]) => t2[k])));
+      const pw = 10 ** Math.floor(Math.log10(mx0 / 4)), step = [1, 2, 2.5, 5, 10].map(f => f * pw).find(v => v * 4 >= mx0) || pw * 10, mx = step * 4;
+      doc.setFont(F, 'bold'); doc.setFontSize(9); doc.setTextColor(...INK); doc.text(sp(title), x0, y + 2); doc.setFont(F, 'normal');
+      doc.setDrawColor(...LINE); for (let g = 0; g <= 4; g++) { const gy = cy - ch * g / 4; doc.line(cx, gy, cx + cw, gy); doc.setFontSize(6.6); doc.setTextColor(...MU); doc.text(nf(step * g), cx - 1.5, gy + 1, { align: 'right' }); }
+      const gw = cw / 6, bwid = (gw - 5) / series.length;
+      st6.forEach((t2, k) => { series.forEach(([, col, key], j) => { const v = t2[key], h = ch * v / mx, x = cx + k * gw + 2.5 + j * bwid; if (h > 0) { doc.setFillColor(...(six[k] === ym ? col : mix(col, .35))); doc.rect(x, cy - h, bwid - .8, h, 'F'); }
+          if (v) { doc.setFontSize(6.2); const inside = h > 8 && bwid > 8; doc.setTextColor(...(inside ? [255, 255, 255] : INK)); doc.text(nf(v), x + (bwid - .8) / 2, inside ? cy - h + 3.4 : cy - h - 1, { align: 'center' }); } });
+        const cur = six[k] === ym; doc.setFontSize(7.2); doc.setTextColor(...(cur ? INK : MU)); doc.setFont(F, cur ? 'bold' : 'normal'); doc.text(sp(`${(EN ? MS_EN : MS_FR)[+six[k].slice(5, 7) - 1]} ${six[k].slice(2, 4)}`), cx + k * gw + gw / 2, cy + 4.5, { align: 'center' }); doc.setFont(F, 'normal'); });
+      if (target) { const ty = cy - ch * target / mx; doc.setDrawColor(...A); doc.setLineWidth(.5); doc.setLineDashPattern([1.5, 1], 0); doc.line(cx, ty, cx + cw, ty); doc.setLineDashPattern([], 0); doc.setLineWidth(.2);
+        doc.setDrawColor(...A); doc.setLineWidth(.6); doc.setLineDashPattern([1.5, 1], 0); doc.line(cx, cy + 9.4, cx + 6, cy + 9.4); doc.setLineDashPattern([], 0); doc.setLineWidth(.2); doc.setFontSize(7.4); doc.setTextColor(...INK); doc.text(sp(X(`Objectif mensuel : ${nf(target)}`, `Monthly target: ${nf(target)}`)), cx + 8, cy + 10.4); }
+      if (series.length > 1) series.forEach(([l, col], j) => { const lx = cx + j * 30; doc.setFillColor(...col); doc.rect(lx, cy + 8, 2.8, 2.8, 'F'); doc.setFontSize(7.4); doc.setTextColor(...INK); doc.text(sp(l), lx + 4, cy + 10.4); }); };
+    need(64); const half = (W - 2 * M - 10) / 2;
+    chart(M, half, [[X('Observations', 'Observations'), C, 'obs']], tgt, X('Observations terrain', 'Field observations'));
+    chart(M + half + 10, half, [[X('Incidents', 'Incidents'), RED, 'inc'], [X('Audits', 'Audits'), A, 'audits']], 0, X('Incidents et audits', 'Incidents and audits'));
+    y += 66; }
+  const SEV_EN = { Major: 'Major', Serious: 'Serious', Moderate: 'Moderate', Minor: 'Minor' }, ST_L = st => EN ? (STAGES[st]?.l || st || '') : (STAGES[st]?.fr || STAGES[st]?.l || st || '');
+  SEC.inc = () => { H(X('Incidents', 'Incidents'), X(`${d.inc} incident${s(d.inc)} déclaré${s(d.inc)} sur la période, dont ${d.grave} grave${s(d.grave)}. Noms et données médicales exclus.`, `${d.inc} incident${s(d.inc)} reported during the period, ${d.grave} serious. Names and medical data excluded.`));
+    T([X('Date', 'Date'), X('Réf.', 'Ref.'), X('Description', 'Description'), X('Classification', 'Classification'), X('Gravité', 'Severity'), X('Entreprise', 'Company'), X('Statut', 'Status')],
+      d.incList.map(i => [dt(i.date), i.ref || '', (i.title || '').slice(0, 110), injOf(i) || (i.types || []).map(x => EN ? x : (INC_TYPE_FR[x] || x)).join(', ') || '—',
+        { content: (EN ? SEV_EN[i.severity] : SEV[i.severity]?.fr) || '—', styles: ['Major', 'Serious'].includes(i.severity) ? { textColor: RED, fontStyle: 'bold' } : {} }, subN(S.subs[i.subId]?.name || '—'), ST_L(i.stage)]),
+      { columnStyles: { 0: { cellWidth: 19 }, 1: { cellWidth: 17 }, 3: { cellWidth: 24 }, 4: { cellWidth: 17 }, 5: { cellWidth: 28 }, 6: { cellWidth: 25 } } }); }
+  SEC.obs = () => { H(X('Observations terrain', 'Field observations'), X(`${nf(d.obs)} observation${s(d.obs)}. Une part élevée de bonnes pratiques traduit une culture sécurité positive.`, `${nf(d.obs)} observation${s(d.obs)}. A high share of good practices reflects a positive safety culture.`));
+    if (tgt) { need(18); const gw = W - 2 * M, f = Math.min(1, d.obs / tgt), ok = d.obs >= tgt;
+      doc.setFontSize(8.6); doc.setTextColor(...INK); doc.setFont(F, 'bold'); doc.text(sp(X(`Objectif mensuel : ${nf(d.obs)} sur ${nf(tgt)}`, `Monthly target: ${nf(d.obs)} of ${nf(tgt)}`)), M, y);
+      doc.setTextColor(...(ok ? GREEN : tgP >= 90 ? A : RED)); doc.text(sp(`${tgP} %`), W - M, y, { align: 'right' }); doc.setFont(F, 'normal');
+      doc.setFillColor(...mix(C, .88)); doc.roundedRect(M, y + 2.5, gw, 4, 2, 2, 'F'); doc.setFillColor(...(ok ? GREEN : C)); if (f > 0) doc.roundedRect(M, y + 2.5, Math.max(4, gw * f), 4, 2, 2, 'F'); y += 14; }
+    need(46); const parts = [[X('Bonnes pratiques', 'Good practices'), d.obsBy.good, GREEN], [X('Actes dangereux', 'Unsafe acts'), d.obsBy.act, RED], [X('Conditions dangereuses', 'Unsafe conditions'), d.obsBy.condition, A]];
+    donut(M + 20, y + 18, 17, parts, X('au total', 'in total'));
+    parts.forEach(([l, v, col], i) => { const ly = y + 9 + i * 9; doc.setFillColor(...col); doc.rect(M + 47, ly - 3, 3.5, 3.5, 'F'); doc.setFontSize(9); doc.setTextColor(...INK); doc.text(sp(l), M + 53, ly); doc.setTextColor(...MU); doc.text(sp(`${nf(v)}  ·  ${pct(v, d.obs)}`), M + 120, ly, { align: 'right' }); });
+    y += 42;
+    if (d.obsSub.length) { sub2(X('Observations par entreprise', 'Observations per company'), Math.min(13, d.obsSub.length) * 6.6 + 4); const rest = d.obsSub.slice(12), nr = rest.length; bars([...d.obsSub.slice(0, 12).map(([n, k]) => [subN(n), k]), ...(nr ? [[X(`${nr} autre${s(nr)} entreprise${s(nr)}`, `${nr} other compan${nr > 1 ? 'ies' : 'y'}`), rest.reduce((a, [, k]) => a + k, 0), true]] : [])]); }
+    if (d.obsTheme.length) T([X('Thème PRT', 'PRT theme'), X('Observations', 'Observations')], d.obsTheme.slice(0, 10).map(([r, k]) => [EN ? (t2 => t2 ? `${parseInt(r, 10)}. ${t2.name}` : r)(THEMES.find(x => x.ref === r)) : (themeLabel(r) || r), String(k)]), { columnStyles: { 1: { ...num, cellWidth: 32 } } }); }
+  SEC.audit = () => { H(X('Audits PRT', 'PRT audits'), d.audits ? X(`${d.audits} audit${s(d.audits)}${d.avg != null ? `, score moyen ${Math.round(d.avg)} %` : ''}.`, `${d.audits} audit${s(d.audits)}${d.avg != null ? `, average score ${Math.round(d.avg)} %` : ''}.`) : X('Aucun audit sur la période.', 'No audit during the period.'));
+    if (d.auditSub.some(r => r[2] != null)) { sub2(X('Score moyen par entreprise', 'Average score per company'), Math.min(12, d.auditSub.length) * 6.6 + 4); bars(d.auditSub.slice(0, 12).map(([n, , a]) => [subN(n), a != null ? Math.round(a) : 0]), { max: 100, fmt: v => v + ' %' }); }
+    T([X('Entreprise', 'Company'), X('Audits', 'Audits'), X('Moyenne', 'Average'), X('Minimum', 'Minimum'), X('Maximum', 'Maximum')], d.auditSub.map(([n, k, a, mn, mx2]) => [subN(n), String(k), a != null ? Math.round(a) + ' %' : '—', mn != null ? Math.round(mn) + ' %' : '—', mx2 != null ? Math.round(mx2) + ' %' : '—']), { columnStyles: { 1: num, 2: num, 3: num, 4: num } }); }
+  SEC.act = () => { H(X('Actions correctives', 'Corrective actions'), X(`Taux de clôture ${pct(d.actClosed, d.actNew)}${d.actDays != null ? ` · délai moyen de clôture ${nf(d.actDays, 1)} jours` : ''}.`, `Closure rate ${pct(d.actClosed, d.actNew)}${d.actDays != null ? ` · average time to close ${nf(d.actDays, 1)} days` : ''}.`));
+    const PR = { High: X('Haute', 'High'), Medium: X('Moyenne', 'Medium'), Low: X('Basse', 'Low') };
+    T([X('Priorité', 'Priority'), X('Créées', 'Raised'), X('Ouvertes fin de mois', 'Open at month end'), X('En retard', 'Overdue')], [...d.actPrio.map(([k, ...r]) => [PR[k] || k, ...r.map(String)]),
+      total([X('Total', 'Total'), d.actNew, d.actOpen, d.actLate])], { columnStyles: { 1: num, 2: num, 3: num } });
+    if (d.actSub.length) T([X('Entreprise', 'Company'), X('Actions ouvertes', 'Open actions'), X('Dont en retard', 'Of which overdue')], d.actSub.slice(0, 15).map(([n, k, l]) => [subN(n), String(k), l ? { content: String(l), styles: { textColor: RED, fontStyle: 'bold' } } : '0']), { columnStyles: { 1: num, 2: num } }); }
+  SEC.perm = () => { H(X('Permis de travail, RAMS et levages', 'Work permits, RAMS and lifting'), d.permDelay != null ? X(`Délai moyen d’approbation d’un permis : ${nf(d.permDelay, 1)} heures.`, `Average permit approval time: ${nf(d.permDelay, 1)} hours.`) : '');
+    const pn = k => k.startsWith('dt:') ? (k.slice(3) || X('Autre document', 'Other document')) : (PERMIT_TYPES[k.slice(3)] ? (EN ? PERMIT_TYPES[k.slice(3)].l : PERMIT_TYPES[k.slice(3)].fr || PERMIT_TYPES[k.slice(3)].l) : X('Permis de travail', 'Work permit'));
+    T([X('Type de permis', 'Permit type'), X('Demandés', 'Requested'), X('Acceptés', 'Approved'), X('Refusés', 'Refused'), X('En cours', 'Pending')], d.permRows.map(([k, ...r]) => [pn(k), ...r.map(String)]), { columnStyles: { 1: num, 2: num, 3: num, 4: num } });
+    T([X('Document', 'Document'), X('Soumis', 'Submitted'), X('Approuvés', 'Approved'), X('Refusés', 'Refused')], [[X('RAMS (analyses de risques)', 'RAMS (risk assessments)'), d.rams, d.ramsOk, d.ramsKo].map(String),
+      [X(`Levages avec plan validé${d.liftMax ? ` (charge max. ${nf(d.liftMax, 1)} t)` : ''}`, `Lifts with approved plan${d.liftMax ? ` (max. load ${nf(d.liftMax, 1)} t)` : ''}`), d.lifts, d.lifts, 0].map(String)], { columnStyles: { 1: num, 2: num, 3: num } }); }
+  SEC.eq = () => { H(X('Équipements et produits dangereux', 'Equipment and hazardous substances'));
+    const red = v => v ? { content: String(v), styles: { textColor: RED, fontStyle: 'bold' } } : '0';
+    T([X('Indicateur', 'Indicator'), X('Valeur', 'Value')], [[X('Équipements suivis', 'Equipment tracked'), String(d.eqTotal)], [X('Contrôles réalisés sur la période', 'Inspections carried out'), String(d.checks)], [X('Contrôles non conformes', 'Non-compliant inspections'), red(d.checksKo)],
+      [X('Contrôles en retard en fin de mois', 'Overdue inspections at month end'), red(d.eqLate)], [X('Équipements hors service', 'Equipment out of service'), String(d.outOfService)],
+      [X('Produits dangereux au registre', 'Hazardous substances registered'), String(d.chems)], [X('Produits ajoutés sur la période', 'Substances added'), String(d.chemNew)]], { columnStyles: { 1: { ...num, cellWidth: 36 } } }); }
+  SEC.train = () => { H(X('Communication et formation', 'Communication and training'), d.trainH ? X(`${nf(d.trainH, 1)} heures de formation au total (durée × participants).`, `${nf(d.trainH, 1)} training hours in total (duration × attendees).`) : '');
+    T([X('Type', 'Type'), X('Sessions', 'Sessions'), X('Participants', 'Attendees')], [...d.evRows.map(([k, ...r]) => [EVENT_TYPES[k] ? (EN ? EVENT_TYPES[k].en : EVENT_TYPES[k].l) : X('Autre', 'Other'), ...r.map(String)]),
+      ...(d.evRows.length > 1 ? [total([X('Total', 'Total'), d.events, d.attendees])] : [])], { columnStyles: { 1: num, 2: num } }); }
+  SEC.team = () => { if (!d.team.length) return; H(X('Activité de l’équipe HSE', 'HSE team activity'), X(`${d.team.length} personne${s(d.team.length)} ont enregistré des audits, observations ou actions sur la période.`, `${d.team.length} ${d.team.length > 1 ? 'people' : 'person'} recorded audits, observations or actions during the period.`));
+    const tt = d.team.reduce((a, [, x, o, c]) => [a[0] + x, a[1] + o, a[2] + c], [0, 0, 0]);
+    T([X('Membre de l’équipe', 'Team member'), X('Audits', 'Audits'), X('Score moyen', 'Average score'), X('Observations', 'Observations'), X('Actions créées', 'Actions raised')],
+      [...d.team.map(([n, x, o, c, a]) => [n, String(x), a != null ? Math.round(a) + ' %' : '—', String(o), String(c)]), ...(d.team.length > 1 ? [total([X('Total', 'Total'), tt[0], d.avg != null ? Math.round(d.avg) + ' %' : '—', tt[1], tt[2]])] : [])],
+      { columnStyles: { 1: num, 2: num, 3: num, 4: num } }); }
+  SEC.extra = () => { for (const pg of pagesM) { curK = ''; H(pg.title || X('Informations complémentaires', 'Additional information'));
+      if (pg.text) { for (const par of String(pg.text).split(/\n{2,}/)) { para(par, { size: 9.4, color: INK, lh: 4.5 }); y += 2.5; } y += 2; }
+      const pw = (W - 2 * M - 6) / 2;
+      for (let i = 0; i < pg._im.length; i += 2) { const row = pg._im.slice(i, i + 2), ph = Math.min(78, Math.max(...row.map(I2 => pw / I2.r))); need(ph + 6);
+        row.forEach((I2, j) => { const one = pg._im.length === 1, w2 = one ? W - 2 * M : pw, h2 = one ? Math.min(110, w2 / I2.r) : ph; fill(I2, M + j * (pw + 6), y, w2, h2); if (one) y += h2 - ph; }); y += ph + 6; } } };
+  const comment = k => { const txt = ((cfg.comments || {})[ym] || {})[k]; if (!txt) return; doc.setFont(F, 'normal'); doc.setFontSize(9); const l = doc.splitTextToSize(sp(txt), W - 2 * M - 12), h = l.length * 4.2 + 12; need(h + 4);
+    doc.setFillColor(...TINT); doc.roundedRect(M, y, W - 2 * M, h, 1.5, 1.5, 'F'); doc.setFillColor(...C); doc.rect(M, y, 1.2, h, 'F');
+    doc.setFont(F, 'bold'); doc.setFontSize(8.4); doc.setTextColor(...C); doc.text(X('Commentaire', 'Comment'), M + 6, y + 6); doc.setFont(F, 'normal'); doc.setFontSize(9); doc.setTextColor(...INK); doc.text(l, M + 6, y + 11.2); y += h + 7; };
+  for (const k of cfg.order) if (on(k) && SEC[k]) { curK = k; SEC[k](); if (k !== 'extra') comment(k); curK = ''; }
+  // ---------- validation ----------
+  need(50); curK = 'sign'; H(X('Validation', 'Approval')); curK = '';
+  const sigs = [[X('Établi par', 'Prepared by'), author, cfg.authorRole], ...(cfg.approver ? [[X('Validé par', 'Approved by'), cfg.approver, cfg.approverRole]] : [])], sw = (W - 2 * M - 6) / 2;
+  sigs.forEach(([k, n, r], i) => { const x = M + i * (sw + 6); doc.setDrawColor(...LINE); doc.roundedRect(x, y, sw, 32, 2, 2);
+    doc.setFontSize(7.8); doc.setTextColor(...MU); doc.text(sp(k.toUpperCase()), x + 4, y + 6, { charSpace: .3 }); doc.setFont(F, 'bold'); doc.setFontSize(10); doc.setTextColor(...INK); doc.text(sp(n), x + 4, y + 12);
+    doc.setFont(F, 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MU); if (r) doc.text(sp(r), x + 4, y + 16.5); doc.text(X('Date et signature', 'Date and signature'), x + 4, y + 28); doc.setDrawColor(...LINE); doc.line(x + 32, y + 28, x + sw - 4, y + 28); });
+  y += 40; para(X('Chiffres tirés des enregistrements de l’application à la date d’édition. Les noms et données de santé des personnes blessées ne figurent pas dans ce rapport.', 'Figures taken from the application records on the issue date. Names and health data of injured persons are not included in this report.'), { size: 7.6 });
+  // ---------- sommaire : numéros de page ----------
+  if (tocPage) { doc.setPage(tocPage); let ty = tocY;
+    for (const [n, l, pg] of toc) { doc.setFont(F, 'bold'); doc.setFontSize(10); doc.setTextColor(...C); doc.text(String(n), M, ty); doc.setFont(F, 'normal'); doc.setTextColor(...INK); const lt = sp(l); doc.text(lt, M + 9, ty);
+      const x1 = M + 11 + doc.getTextWidth(lt), x2 = W - M - 8; doc.setDrawColor(...LINE); doc.setLineDashPattern([.4, 1.2], 0); if (x2 > x1) doc.line(x1, ty, x2, ty); doc.setLineDashPattern([], 0);
+      doc.text(String(pg), W - M, ty, { align: 'right' }); ty += 6.4; } }
+  // ---------- pied de page ----------
+  const n = doc.getNumberOfPages(), first = cfg.cover ? 2 : 1;
+  for (let i = first; i <= n; i++) { doc.setPage(i); doc.setDrawColor(...LINE); doc.line(M, 284, W - M, 284); doc.setFont(F, 'normal'); doc.setFontSize(7.4); doc.setTextColor(...MU);
+    doc.text(sp(ref), M, 289); if (cfg.conf) doc.text(sp(cfg.conf), W / 2, 289, { align: 'center', maxWidth: 110 }); doc.text(`${i} / ${n}`, W - M, 289, { align: 'right' }); }
+  const safe = v => sp(v).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  readySheet(new File([doc.output('blob')], `${safe(cfg.title)}_${safe(I.name || 'projet')}_${ym}.pdf`, { type: 'application/pdf' }));
+}
+
 /** Planche A4 d'étiquettes (3 × 7, format Avery L7160 / 63,5 × 38,1 mm) — une par équipement */
 async function eqLabelsPDF(list) {
   if (!list.length) return toast('Aucun équipement dans la liste affichée');
@@ -8748,9 +9293,10 @@ const CFG_STEPS = [
 /** état de chaque étape : ok / todo / lock — même règle partout (page du projet, mise en route, espace créateur) */
 function cfgState(p, plans) {
   const L = Object.fromEntries(projLamps(p, plans).map(x => [x.k, x]));
-  const ok = { projet: !!(p.name && p.site && p.helpEmail), org: (p.companyIds || []).length > 0 || !!(p.mainCompany || p.client),
+  const sosOk = ((Array.isArray(p.emergency) ? p.emergency : []).some(x => x && x.n) || !!p.onCallPhone) && musterOf(p).some(m => m.name);
+  const ok = { projet: !!(p.name && p.site && p.helpEmail && sosOk), org: (p.companyIds || []).length > 0 || !!(p.mainCompany || p.client),
     acces: !teamOn() || (L.admin?.ok !== false && projPeople(p).length > 1), modules: true, docs: L.flow ? L.flow.ok : true, plan: !!(L.plan?.ok && L.zones?.ok), controle: true };
-  const hint = { projet: !p.site ? 'Site à préciser' : !p.helpEmail ? 'Contact HSE à préciser' : '', org: '', acces: L.admin && !L.admin.ok ? L.admin.hint : teamOn() && projPeople(p).length < 2 ? 'Invitez votre équipe' : '',
+  const hint = { projet: !p.site ? 'Site à préciser' : !p.helpEmail ? 'Contact HSE à préciser' : !(Array.isArray(p.emergency) ? p.emergency : []).some(x => x && x.n) && !p.onCallPhone ? 'Numéros d’urgence à ajouter' : !musterOf(p).some(m => m.name) ? 'Point de rassemblement à ajouter' : '', org: '', acces: L.admin && !L.admin.ok ? L.admin.hint : teamOn() && projPeople(p).length < 2 ? 'Invitez votre équipe' : '',
     docs: L.flow && !L.flow.ok ? L.flow.hint : '', plan: !L.plan?.ok ? 'Aucun plan pour l’instant' : !L.zones?.ok ? 'Zones à tracer' : '' };
   return CFG_STEPS.map(S => ({ ...S, ok: ok[S.k], hint: hint[S.k] || '', locked: !!S.lock && partLocked(p, S.lock) && !cloud.isOwner() }));
 }
@@ -8852,8 +9398,8 @@ async function vProject(id, step) {
       <p class="sp-check small" data-spck="root">${spCheckTxt(p.sp?.root)}</p>
       <details class="sp-more"${SP_MODS.some(([k]) => p.sp?.[k]) ? ' open' : ''}><summary>Un dossier par module <span class="muted small">(facultatif)</span></summary>
         ${SP_MODS.map(([k, l]) => `<label class="f">${esc(l)}</label><input class="in" data-sp="${k}" type="url" inputmode="url" autocomplete="off" value="${esc(p.sp?.[k] || '')}" placeholder="Vide = dossier du projet"><p class="sp-check small" data-spck="${k}">${spCheckTxt(p.sp?.[k])}</p>`).join('')}</details>
-      <label class="f">Logos du rapport PDF <span class="muted small">(2 maximum)</span></label>
-      <div class="logo-slots">${[['logoId', 'Logo 1'], ['logo2Id', 'Logo 2']].map(([k, l]) => `<div class="logo-slot">
+      <label class="f">Logos des rapports PDF <span class="muted small">(3 maximum : votre société, le partenaire, le client)</span></label>
+      <div class="logo-slots">${[['logoId', 'Logo 1'], ['logo2Id', 'Logo 2'], ['logo3Id', 'Logo 3']].map(([k, l]) => `<div class="logo-slot">
         <div class="logo-box" data-lbox="${k}">${p[k] ? '<img alt="">' : `<span class="muted small">${l}</span>`}</div>
         <div class="row" style="gap:6px"><label class="btn grow small-btn">${p[k] ? 'Changer' : 'Ajouter'}<input type="file" accept="image/*" class="hidden-input" data-lin="${k}"></label>${p[k] ? `<button class="btn danger small-btn" data-ldel="${k}" aria-label="Retirer">${ic('x', 18)}</button>` : ''}</div></div>`).join('')}</div>
       <p class="muted small" style="margin:6px 0 0">Utilisez les fichiers officiels (PNG ou JPG, fond blanc) fournis par votre société.</p>
@@ -8964,7 +9510,7 @@ async function vProject(id, step) {
       const g = e.target.closest('[data-go]'); if (g) document.getElementById(g.dataset.go)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
     });
   }
-  for (const k of ['logoId', 'logo2Id']) if (p[k]) { const im = view.querySelector(`[data-lbox="${k}"] img`); if (im) { const u = await db.blobURL(p[k]); if (u) im.src = u; } }
+  for (const k of ['logoId', 'logo2Id', 'logo3Id']) if (p[k]) { const im = view.querySelector(`[data-lbox="${k}"] img`); if (im) { const u = await db.blobURL(p[k]); if (u) im.src = u; } }
   view.querySelectorAll('[data-img]').forEach(async im => { { const u = await db.blobURL(im.dataset.img); if (u) im.src = u; } });
   view.addEventListener('input', e => {
     const k = e.target.dataset.k;
@@ -9048,7 +9594,7 @@ async function vProject(id, step) {
       p.code ||= p.name.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
       const tpl = others.find(x => x.id === $('#tpl')?.value);
       if (tpl) for (const k of ['modulesOff', 'companyIds', 'liftDirectors', 'ramsDays', 'aiOff', 'helpEmail', 'client', 'mainCompany']) if (tpl[k] !== undefined && tpl[k] !== null) p[k] = Array.isArray(tpl[k]) ? [...tpl[k]] : tpl[k];
-      if (tpl) for (const k of ['logoId', 'logo2Id']) p[k] ||= tpl[k] || null;
+      if (tpl) for (const k of ['logoId', 'logo2Id', 'logo3Id']) p[k] ||= tpl[k] || null;
       const created = await db.put('projects', p), other = $('#who')?.value === 'other';
       toast('Projet créé'); location.replace('#/project/' + created.id);
       if (other) { await cloud.sync().catch(() => {}); setTimeout(() => handOverSheet(created, () => render()), 300); } // v5.37 : remise dès la création
@@ -9072,7 +9618,7 @@ async function vProject(id, step) {
   $('#p-dossier')?.addEventListener('click', () => projDossier(p).catch(e => toast('Export impossible : ' + (e?.message || e), 5000)));
   const LOGL = { name: 'Nom', code: 'Code', site: 'Site', client: 'Client', helpEmail: 'Contact HSE', companyIds: 'Entreprises', modulesOff: 'Modules', roles: 'Fonctions', removedRoles: 'Fonctions', levels: 'Hiérarchie', flows: 'Qui valide quoi',
     emergency: 'Numéros d’urgence', assembly: 'Point de rassemblement', onCallName: 'Astreinte', onCallPhone: 'Astreinte', look: 'Apparence', labels: 'Noms des modules', liftDirectors: 'Lift directors', archived: 'Archivage', jobs: 'Fonction par projet',
-    teamFam: 'Familles de l’équipe', mainCompany: 'Entreprise générale', aiOff: 'Assistant IA', retainUntil: 'Conservation des données', ramsDays: 'Durée des RAMS', logoId: 'Logo', logo2Id: 'Logo', appName: 'Nom de l’app', appLogoId: 'Logo de l’app', color: 'Couleur' };
+    teamFam: 'Familles de l’équipe', mainCompany: 'Entreprise générale', aiOff: 'Assistant IA', retainUntil: 'Conservation des données', ramsDays: 'Durée des RAMS', logoId: 'Logo', logo2Id: 'Logo', logo3Id: 'Logo', appName: 'Nom de l’app', appLogoId: 'Logo de l’app', color: 'Couleur' };
   const drawLog = () => {
     const box = $('#p-log'); if (!box) return;
     const log = [...(p.log || [])].reverse().slice(0, 12);
@@ -10533,6 +11079,7 @@ async function vStats() {
   view.innerHTML = `
     <div class="tabs3 four">${[[7, '7 j'], [30, '30 j'], [90, '3 mois'], [0, 'Tout']].map(([v, l]) => `<button data-per="${v}" class="${statsF.period === v ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${pList.length > 1 ? `<div class="chips-bar flush scope-bar"><button data-scope="all" class="${statsF.scope === 'all' ? 'on' : ''}">Tous les projets</button>${pList.map(p => `<button data-scope="${p.id}" class="${statsF.scope === p.id ? 'on' : ''}" style="--c:${esc(p.color || '#1A56A8')}"><i></i>${esc(p.name)}</button>`).join('')}</div>` : ''}
+    ${PROJECT ? `<a class="card link mr-link" href="#/monthly"><span class="set-ic">${ic('file', 20)}</span><span class="grow"><b>Rapport mensuel HSE</b><small>Le PDF du mois pour le client : chiffres clés, incidents, audits, actions, permis</small></span>${ic('chevron', 18)}</a>` : ''}
     <div class="section-head"><span>Tableau de bord HSE</span></div>
     ${dashHTML()}
     <div class="section-head"><span>Audits PRT</span></div>
@@ -10989,6 +11536,8 @@ const routes = [
   [/^\/insp\/([^/]+)\/t\/([\d.]+)$/, vTheme, 'audits'],
   [/^\/actions$/, vActions, 'actions'],
   [/^\/stats$/, vStats, 'stats'],
+  [/^\/monthly$/, (q) => vMonthly(q), 'stats'],
+  [/^\/monthly\/edit$/, (q) => vMonthlyCfg(q), 'stats'],
   [/^\/action\/([^/]+)$/, vAction, 'actions'],
   [/^\/map$/, vMap, 'map'],
   [/^\/subs$/, vSubs, 'subs'],
@@ -11210,6 +11759,7 @@ setTimeout(hideBoot, 5000);
 (async function boot() {
   navigator.storage?.persist?.().catch(() => {}); // demande au navigateur de ne pas effacer les audits
   await initI18n(); // langue : téléphone ou choix dans Réglages
+  { const sb = $('#top-sos'); if (sb) { sb.innerHTML = ic('siren', 20) + '<span>Urgence</span>'; sb.hidden = false; } } // v5.56
   { const lb = $('#top-lang'); if (lb) { lb.hidden = false; lb.textContent = lang().toUpperCase(); lb.onclick = langPick; } } // v5.39 : langue en un geste, en haut à droite
   applyTheme((await getSettings()).theme);
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', async () => applyTheme((await getSettings()).theme));

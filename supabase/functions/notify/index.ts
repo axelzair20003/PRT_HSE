@@ -218,6 +218,37 @@ async function daily(): Promise<Msg[]> {
     out.push({ to, title: l.length > 1 ? `${l.length} documents d’entreprise à renouveler` : 'Document d’entreprise à renouveler', body: '', url: '#/todo', cat: 'doc',
       i18n: { en: { title: l.length > 1 ? `${l.length} company documents to renew` : 'Company document to renew', body: '' }, nl: { title: l.length > 1 ? `${l.length} bedrijfsdocumenten te vernieuwen` : 'Bedrijfsdocument te vernieuwen', body: '' } } });
   }
+  // v5.56 : le 1er du mois (heure belge), le rapport HSE du mois écoulé est prêt — aux admins de chaque projet
+  const be = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Brussels' }));
+  if (be.getDate() === 1) {
+    const pm = new Date(be.getFullYear(), be.getMonth() - 1, 1), m = pm.getMonth(), ym = `${pm.getFullYear()}-${String(m + 1).padStart(2, '0')}`;
+    const MF = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+    const ME = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const MN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+    const { data: projs } = await sb.from('docs').select('id, data').eq('kind', 'project').eq('deleted', false);
+    for (const pr of projs || []) {
+      if ((pr as any).data?.archived) continue;
+      const to = await admins(pr.id); if (!to.length) continue;
+      out.push({ to, title: `Rapport HSE de ${MF[m]} prêt`, body: '', url: `#/monthly?m=${ym}&p=${encodeURIComponent(pr.id)}`, cat: 'met',
+        i18n: { en: { title: `${ME[m]} HSE report ready`, body: '' }, nl: { title: `HSE-rapport van ${MN[m]} klaar`, body: '' } } });
+    }
+  }
+  // v5.56 : résumé du matin pour l'équipe Atlas (créateurs) — des nombres, jamais de nom
+  const { data: dg } = await sb.rpc('creator_digest');
+  if (dg) {
+    const monday2 = be.getDay() === 1, n = (k: string) => +(dg as any)[k] || 0, s = (x: number) => x > 1 ? 's' : '';
+    const fr = [n('requests') ? `${n('requests')} demande${s(n('requests'))} à valider` : '', n('soon') ? `${n('soon')} projet${s(n('soon'))} bientôt non payé${s(n('soon'))}` : '',
+      n('unpaid') ? `${n('unpaid')} projet${s(n('unpaid'))} non payé${s(n('unpaid'))}` : '', monday2 && n('nomfa') ? `${n('nomfa')} compte${s(n('nomfa'))} sans double authentification` : ''].filter(Boolean);
+    if (fr.length) {
+      const en = [n('requests') ? `${n('requests')} request${s(n('requests'))} to approve` : '', n('soon') ? `${n('soon')} project${s(n('soon'))} unpaid soon` : '',
+        n('unpaid') ? `${n('unpaid')} unpaid project${s(n('unpaid'))}` : '', monday2 && n('nomfa') ? `${n('nomfa')} account${s(n('nomfa'))} without two-factor` : ''].filter(Boolean);
+      const nl = [n('requests') ? `${n('requests')} aanvra${n('requests') > 1 ? 'gen' : 'ag'} goed te keuren` : '', n('soon') ? `${n('soon')} project${n('soon') > 1 ? 'en' : ''} binnenkort onbetaald` : '',
+        n('unpaid') ? `${n('unpaid')} onbetaald${n('unpaid') > 1 ? 'e' : ''} project${n('unpaid') > 1 ? 'en' : ''}` : '', monday2 && n('nomfa') ? `${n('nomfa')} account${s(n('nomfa'))} zonder tweestapsverificatie` : ''].filter(Boolean);
+      const { data: own } = await sb.from('profiles').select('id').eq('owner', true).eq('active', true);
+      const to = (own || []).map((p: any) => p.id);
+      if (to.length) out.push({ to, title: 'Atlas : ' + fr.join(' · '), body: '', url: '#/people', cat: 'people', i18n: { en: { title: 'Atlas: ' + en.join(' · '), body: '' }, nl: { title: 'Atlas: ' + nl.join(' · '), body: '' } } });
+    }
+  }
   return out;
 }
 
@@ -251,7 +282,7 @@ Deno.serve(async req => {
       try {
         const lg = s.prefs?.lang; // langue choisie dans l'app sur ce téléphone ; texte pas traduit dans cette langue → anglais (v5.8)
         const L = m.i18n?.[lg] || (lg && lg !== 'fr' ? m.i18n?.en : null) || m;
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: L.title, body: L.body, url: m.url, tag: e.op === 'people' ? `people-${e.ev}-${e.project}` : e.op === 'daily' ? ({ eq: 'controles', doc: 'documents', cert: 'certificats' } as Record<string, string>)[m.cat] || 'retard' : `${e.kind}-${e.id}` }), { TTL: 86400 });
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: L.title, body: L.body, url: m.url, tag: e.op === 'people' ? `people-${e.ev}-${e.project}` : e.op === 'daily' ? ({ eq: 'controles', doc: 'documents', cert: 'certificats', met: 'rapport-mensuel', people: 'resume-createurs' } as Record<string, string>)[m.cat] || 'retard' : `${e.kind}-${e.id}` }), { TTL: 86400 });
         sent++;
       } catch (err: any) { if ([404, 410].includes(err?.statusCode)) await sb.from('push_subs').delete().eq('id', s.id); }
     }

@@ -1,22 +1,30 @@
 // Service worker : tout le code de l'app est mis en cache → fonctionnement 100 % hors ligne.
 // Pour publier une mise à jour : modifier CACHE (ex. v1.0.1), puis rouvrir l'app 2 fois.
-const CACHE = 'prt-hse-v5.55.0';
+const CACHE = 'prt-hse-v5.57.0';
+// v5.56 : deux réserves. Le code de l'app (petit, change à chaque version) est retéléchargé à chaque mise à jour ;
+// les bibliothèques, icônes et modèles (lourds, ne changent presque jamais) sont gardés d'une version à l'autre.
+// Si un fichier de vendor/, icons/ ou assets/ change, augmenter LIBS (ex. atlas-libs-2).
+const LIBS = 'atlas-libs-1';
 const FILES = [
-  './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/v4.css',
-  'js/app.min.js', 'js/config.js', 'js/monitor.js', 'vendor/sentry.min.js', 'i18n/en.json', 'i18n/nl.json', 'i18n/pt.json', 'i18n/pl.json', 'i18n/ro.json', 'i18n/tr.json', 'i18n/es.json', 'i18n/it.json', 'i18n/uk.json', 'i18n/bg.json', 'i18n/ar.json',
-  'vendor/xlsx.full.min.js', 'vendor/exceljs.min.js', 'assets/prt-template.xlsx', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'vendor/pdf.min.js', 'vendor/qrcode.min.js', 'vendor/jsQR.min.js', 'vendor/pdf.worker.min.js', 'vendor/supabase.js',
-  'icons/icon-192.png', 'icons/logo-hse.svg', 'icons/icon-512.png', 'icons/icon-512-maskable.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png', 'icons/favicon-32.png', 'icons/shield-white.svg',
+  './', 'index.html', 'manifest.webmanifest', 'css/atlas.min.css', 'js/app.min.js', 'js/config.js', 'js/monitor.js', 'i18n/en.json', 'i18n/nl.json', 'i18n/pt.json', 'i18n/pl.json', 'i18n/ro.json', 'i18n/tr.json', 'i18n/es.json', 'i18n/it.json', 'i18n/uk.json', 'i18n/bg.json', 'i18n/ar.json',
+];
+const LIB_FILES = [
+  'vendor/sentry.min.js', 'vendor/xlsx.full.min.js', 'vendor/exceljs.min.js', 'assets/prt-template.xlsx', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'vendor/pdf.min.js', 'vendor/qrcode.min.js', 'vendor/jsQR.min.js', 'vendor/pdf.worker.min.js', 'vendor/supabase.js', 'icons/icon-192.png', 'icons/logo-hse.svg', 'icons/icon-512.png', 'icons/icon-512-maskable.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png', 'icons/favicon-32.png', 'icons/shield-white.svg',
 ];
 // Rien de confidentiel dans cette liste : le plan du chantier n'est jamais publié avec l'app.
 // ⚠️ Ne lister ici QUE des fichiers présents dans le dépôt : un fichier absent bloque l'installation des mises à jour.
 self.addEventListener('install', e => {
   // la nouvelle version s'installe et prend la main tout de suite (plus besoin de rouvrir l'app plusieurs fois)
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(Promise.all([
+    caches.open(CACHE).then(c => c.addAll(FILES)),
+    // bibliothèques : seulement celles qui manquent (rien à retélécharger d'une version à l'autre)
+    caches.open(LIBS).then(async c => { for (const f of LIB_FILES) if (!(await c.match(f))) await c.add(f); }),
+  ]).then(() => self.skipWaiting()));
 });
 // la page demande l'activation quand l'utilisateur touche « Mettre à jour »
 self.addEventListener('message', e => { if (e.data === 'skipWaiting') self.skipWaiting(); });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== LIBS).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
@@ -31,7 +39,7 @@ self.addEventListener('fetch', e => {
   }
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request).then(res => {
-      if (res.ok && new URL(e.request.url).origin === location.origin) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+      if (res.ok && new URL(e.request.url).origin === location.origin) { const copy = res.clone(); caches.open(/\/(vendor|icons|assets)\//.test(u.pathname) ? LIBS : CACHE).then(c => c.put(e.request, copy)); }
       return res;
     }).catch(() => e.request.mode === 'navigate' ? caches.match('index.html') : Response.error()))
   );
