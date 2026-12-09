@@ -3718,6 +3718,12 @@ td.it-due.late { color: #C62828; font-weight: 600; }
 .pp-log { padding: 4px 14px; } .pp-line { display: grid; gap: 1px; padding: 10px 0; border-bottom: 1px solid var(--line); } .pp-line:last-child { border-bottom: 0; }
 .pp-line small { font-size: 12px; }
 /* v5.44 : une invitation à accepter, des demandes à valider ou un projet en lecture seule passent avant les icônes */
-@media (max-width: 1023px) { main.v-home > .notice[data-notice="pinv"], main.v-home > .notice[data-notice="preq"], main.v-home > .notice[data-notice="ro"] { order: -5; } }
+@media (max-width: 1023px) { main.v-home > .notice[data-notice="pinv"], main.v-home > .notice[data-notice="preq"], main.v-home > .notice[data-notice="ro"], main.v-home > .notice[data-notice="mfa"], main.v-home > .notice[data-notice="tosend"] { order: -5; } }
+.pj-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 6px; } .pj-acts .btn { min-height: 44px; justify-content: flex-start; }
+.mode-seg { flex-wrap: wrap; } .mode-seg button { flex: 1 1 30%; min-height: 48px; line-height: 1.2; padding: 4px 6px; }
+.send-card { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .send-card .grow { display: grid; gap: 2px; min-width: 0; } .send-card small { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.send-card .btn { min-height: 44px; }
 .card.link.pp-acc { display: flex; } .pp-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .pp-name .chip { margin: 0; }
 .pinv-txt { display: block; margin-top: 2px; font-size: 14px; color: var(--muted); line-height: 1.35; }
+
+a.card.notice { color: inherit; text-decoration: none; } a.card.notice b { color: var(--ink); }

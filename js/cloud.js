@@ -488,6 +488,8 @@ export const planSet = (p, { seats = null, mode = null, state = null, ends = nul
 /** Invitations à des projets que j'ai reçues (compte existant) : à accepter ou refuser */
 export const myInvitations = async () => (enabled && session && navigator.onLine ? (await rpc('my_invitations')) || [] : []);
 export async function answerInvite(p, accept) { await rpc('invite_answer', { p, accept }); if (accept) await loadProfile(); }
+/** v5.45 : le lien d'une invitation est parti */
+export const markSent = (p, mail) => rpc('invite_mark_sent', { p, mail });
 /** Créateurs : nombre de demandes d'ajout qui attendent */
 export async function pendingRequests() { const { count, error } = await sb.from('member_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'); if (error) throw friendly(error); return count || 0; }
 /** Journal des personnes (créateurs : tout ; admin d'un projet : son projet) */

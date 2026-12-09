@@ -208,19 +208,37 @@ async function daily(): Promise<Msg[]> {
   return out;
 }
 
+// v5.45 : personnes — textes neutres (écran verrouillé) : ni nom, ni e-mail, ni projet
+const PEOPLE: Record<string, Record<string, { title: string; body: string }>> = {
+  request: { fr: { title: 'Demande d’ajout à valider', body: 'Une personne attend votre accord pour rejoindre un projet' }, en: { title: 'Request to approve', body: 'Someone is waiting for your approval to join a project' }, nl: { title: 'Aanvraag goed te keuren', body: 'Iemand wacht op uw akkoord om een project te vervoegen' } },
+  approved: { fr: { title: 'Demande acceptée', body: 'Envoyez maintenant le lien à la personne : Équipe et accès' }, en: { title: 'Request accepted', body: 'Now send the link to the person: Team and access' }, nl: { title: 'Aanvraag aanvaard', body: 'Stuur nu de link naar de persoon: Team en toegang' } },
+  approvedAcc: { fr: { title: 'Demande acceptée', body: 'La personne a déjà un compte : elle accepte le projet dans son app' }, en: { title: 'Request accepted', body: 'The person already has an account: they accept the project in their app' }, nl: { title: 'Aanvraag aanvaard', body: 'De persoon heeft al een account: die aanvaardt het project in de app' } },
+  refused: { fr: { title: 'Demande refusée', body: 'Touchez pour voir le motif dans l’app' }, en: { title: 'Request declined', body: 'Tap to see the reason in the app' }, nl: { title: 'Aanvraag geweigerd', body: 'Tik om de reden in de app te zien' } },
+  invited: { fr: { title: 'Un projet vous attend', body: 'Acceptez-le ou refusez-le depuis l’accueil de l’app' }, en: { title: 'A project is waiting for you', body: 'Accept or decline it from the app home screen' }, nl: { title: 'Een project wacht op u', body: 'Aanvaard of weiger het vanaf het startscherm van de app' } },
+};
+async function peopleMsgs(e: any): Promise<Msg[]> {
+  let to: string[] = [], key = e.ev, url = '#/';
+  if (e.ev === 'request') { const { data } = await sb.from('profiles').select('id').eq('owner', true).eq('active', true); to = (data || []).map((p: any) => p.id); url = '#/people'; }
+  else if (e.ev === 'approved' || e.ev === 'refused') { to = e.to ? [e.to] : []; url = '#/team'; if (e.ev === 'approved' && e.account) key = 'approvedAcc'; }
+  else if (e.ev === 'invited') { to = e.to ? [e.to] : []; }
+  const T = PEOPLE[key]; if (!T) return [];
+  to = [...new Set(to.filter(u => u && u !== e.by))];
+  return to.length ? [{ to, ...T.fr, url, cat: 'people', own: true, i18n: { en: T.en, nl: T.nl } }] : [];
+}
+
 Deno.serve(async req => {
   const c = await cfg();
   if (!c.notify_secret || req.headers.get('x-notify-secret') !== c.notify_secret) return new Response('forbidden', { status: 403 });
   const e = await req.json();
   let sent = 0;
-  for (const m of e.op === 'daily' ? await daily() : await rules(e)) {
+  for (const m of e.op === 'daily' ? await daily() : e.op === 'people' ? await peopleMsgs(e) : await rules(e)) {
     const { data: all } = await sb.from('push_subs').select('id, endpoint, p256dh, auth, prefs').in('user_id', m.to);
     const subs = (all || []).filter((s: any) => s.prefs?.[m.cat] !== false); // catégorie coupée par la personne sur ce téléphone
     for (const s of subs) {
       try {
         const lg = s.prefs?.lang; // langue choisie dans l'app sur ce téléphone ; texte pas traduit dans cette langue → anglais (v5.8)
         const L = m.i18n?.[lg] || (lg && lg !== 'fr' ? m.i18n?.en : null) || m;
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: L.title, body: L.body, url: m.url, tag: e.op === 'daily' ? ({ eq: 'controles', doc: 'documents', cert: 'certificats' } as Record<string, string>)[m.cat] || 'retard' : `${e.kind}-${e.id}` }), { TTL: 86400 });
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: L.title, body: L.body, url: m.url, tag: e.op === 'people' ? `people-${e.ev}-${e.project}` : e.op === 'daily' ? ({ eq: 'controles', doc: 'documents', cert: 'certificats' } as Record<string, string>)[m.cat] || 'retard' : `${e.kind}-${e.id}` }), { TTL: 86400 });
         sent++;
       } catch (err: any) { if ([404, 410].includes(err?.statusCode)) await sb.from('push_subs').delete().eq('id', s.id); }
     }
