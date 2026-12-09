@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.58.1';
+export const APP_VERSION = '5.59.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1156,6 +1156,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.59.0', 'Décembre 2026', ['Postes clés des circuits : plusieurs personnes par poste. Touchez un poste pour voir ses titulaires, en ajouter ou en retirer ; au moment d’envoyer une demande, on choisit laquelle signe', 'Fiche d’un projet : « Confier à un client » devient un bouton discret, expliqué (seulement si un client reprend le projet)']],
   ['5.58.1', 'Décembre 2026', ['Fiche d’un projet (Équipe, Configuration) : le retour ramène à l’écran d’où on l’a ouverte, et chaque retour remonte d’un seul écran']],
   ['5.58.0', 'Décembre 2026', ['Retours en arrière logiques dans l’espace créateur : un projet, un compte ou une équipe ouverts depuis « Projets et comptes » y ramènent, sans aller-retour dans l’historique', 'Dates incomplètes affichées clairement (plus de « — → — »)', 'Un plan de levage ou une RAMS déjà envoyés ne s’appellent plus « Nouveau »']],
   ['5.57.0', 'Décembre 2026', ['Rapport mensuel entièrement personnalisable (Rapport mensuel → Personnaliser le rapport) : aperçu de la page de garde, trois styles, toutes les couleurs, police, photo de couverture, jusqu’à trois logos, sous-titre, informations affichées, chiffres clés au choix, sections activées, renommées et rangées, commentaire sous chaque section, pages libres avec photos, français ou anglais, signataires', 'Objectif mensuel d’observations suivi dans le rapport (jauge et ligne sur la tendance)', 'Nouvelle section : activité de chaque membre de l’équipe HSE', 'Correction : score moyen des audits du rapport mensuel']],
@@ -9206,9 +9207,10 @@ function projTeamCard(p) {
   const noHse = (p.companyIds || []).filter(sid => !ppl.some(x => compKeyOfUid(x.id, p) === sid && jobsOf(x, p).includes('hse')));
   const noFn = (by._none || []).length;
   const warn = [empty && `${empty} poste${empty > 1 ? 's' : ''} à désigner`, noHse.length && `${noHse.length} entreprise${noHse.length > 1 ? 's' : ''} sans HSE`, noFn && `${noFn} personne${noFn > 1 ? 's' : ''} sans fonction`].filter(Boolean);
-  const names = w => esc(w.slice(0, 2).map(x => x.name || x.email).join(', ')) + (w.length > 2 ? ` <small class="muted">+${w.length - 2}</small>` : '');
-  const post = x => x.who.length ? `<div class="tf"><span>${esc(x.l)}</span><b>${names(x.who)}</b></div>`
-    : edit ? `<button type="button" class="tf todo tm-post" data-tmpost="${esc(x.id)}"><span>${esc(x.l)}</span><b>${ic('alert', 14)} À désigner</b></button>` : `<div class="tf todo"><span>${esc(x.l)}</span><b>${ic('alert', 14)} À désigner</b></div>`;
+  const names = w => esc(w.slice(0, 3).map(x => x.name || x.email).join(', ')) + (w.length > 3 ? ` <small class="muted">+${w.length - 3}</small>` : '');
+  // v5.59 : un poste peut avoir plusieurs titulaires — la case s'ouvre toujours sur la liste (ajouter, retirer)
+  const post = x => { const inner = `<span>${esc(x.l)}${x.who.length > 1 ? ` <em class="tm-n">${x.who.length}</em>` : ''}</span><b>${x.who.length ? names(x.who) : `${ic('alert', 14)} À désigner`}</b>${edit ? `<small class="tm-edit">${x.who.length ? 'Gérer' : 'Désigner'}</small>` : ''}`;
+    return edit ? `<button type="button" class="tf tm-post ${x.who.length ? '' : 'todo'}" data-tmpost="${esc(x.id)}">${inner}</button>` : `<div class="tf ${x.who.length ? '' : 'todo'}">${inner}</div>`; };
   const line = f => { const l = by[f], nc = new Set(l.map(x => x.company).filter(Boolean)).size, na = l.filter(x => x.account).length;
     return `<details class="tm-fl" data-fam="${esc(f)}"><summary><span class="grow"><b>${esc(famName(f))}</b><small>${l.length} personne${l.length > 1 ? 's' : ''}${nc ? ` · ${nc} entreprise${nc > 1 ? 's' : ''}` : ''} · ${na} avec compte</small></span>${ic('chevron', 18)}</summary><div class="tm-fd"></div></details>`; };
   return `<div class="section-head" id="sec-team"><span>Équipe du projet</span><span class="muted small">${all.length} personne${all.length > 1 ? 's' : ''} · ${ppl.length} avec compte</span></div>
@@ -9244,18 +9246,48 @@ document.addEventListener('click', async e => {
   const ch = e.target.closest('[data-tmj]');
   if (ch) { const d = ch.closest('.tm-fl'), on = ch.getAttribute('aria-pressed') !== 'true'; d.querySelectorAll('[data-tmj]').forEach(x => x.setAttribute('aria-pressed', String(x === ch && on))); if (on) d.dataset.tmj = ch.dataset.tmj; else delete d.dataset.tmj; teamFamList(d); return; }
   const po = e.target.closest('[data-tmpost]'), p = TEAM_P;
-  if (po && p) {
-    const id = po.dataset.tmpost;
-    if (id === '@lift') { document.getElementById('sec-lift')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-    const role = id === '@client' ? 'client_cm' : id, inP = new Set(projPeople(p).map(x => x.id));
-    // un poste client se donne à quelqu'un du côté client, jamais à une entreprise qui travaille pour lui
-    const cli = CLIENT_JOBS.includes(role), ok = x => inP.has(x.id) && (!cli || compKeyOfUid(x.id, p) === '@client');
-    if (cli && !projPeople(p).some(ok)) { toast('Invitez d’abord une personne du client dans le projet', 4000); return; }
-    return personSheet({ title: `Désigner · ${id === '@client' ? 'Client' : jobName(role, p)}`, hint: `La fonction s’ajoute à ses fonctions sur ce chantier : elle pourra signer à cette étape. Sa fonction principale ne change pas.${cli ? ' Seules les personnes du client sont proposées.' : ''}`, only: ok,
-      onPick: async uid => { if (!uid) return; const cur = p.extraJobs?.[uid] || []; if (!cur.includes(role)) p.extraJobs = { ...(p.extraJobs || {}), [uid]: [...cur, role].slice(0, 8) }; await db.put('projects', p); if (PROJECT?.id === p.id) PROJECT.extraJobs = p.extraJobs; toast(`${personFull(uid)} : ${jobName(role, p)}`); render(); } });
-  }
+  if (po && p) return postSheet(p, po.dataset.tmpost);
   if (e.target.closest('[data-tmtable]') && p) teamTable(p);
 });
+/** v5.59 : un poste clé et ses titulaires — on peut en désigner plusieurs ; au moment d'envoyer une demande, on choisit lequel signe */
+async function postSheet(p, id) {
+  const inP = () => new Set(projPeople(p).map(x => x.id)), role = id === '@client' ? 'client_cm' : id === '@lift' ? null : id, cli = role && CLIENT_JOBS.includes(role);
+  const label = id === '@client' ? 'Client (CM ou HSE)' : id === '@lift' ? 'Lift director' : jobName(id, p);
+  const holders = () => { const ppl = projPeople(p); return id === '@lift' ? ppl.filter(x => (p.liftDirectors || []).includes(x.id))
+    : id === '@client' ? ppl.filter(x => jobsOf(x, p).some(j => CLIENT_JOBS.includes(j))) : ppl.filter(x => jobsOf(x, p).includes(id)); };
+  // d'où vient le poste : ajouté ici (retirable) ou fonction principale de la personne (se change dans l'équipe)
+  const added = x => id === '@lift' ? true : (p.extraJobs?.[x.id] || []).some(j => id === '@client' ? CLIENT_JOBS.includes(j) : j === id);
+  const persist = async () => { await db.put('projects', p); if (PROJECT?.id === p.id) Object.assign(PROJECT, { extraJobs: p.extraJobs, liftDirectors: p.liftDirectors }); };
+  const ok = x => inP().has(x.id) && (!cli || compKeyOfUid(x.id, p) === '@client');
+  let changed = false;
+  const open = () => { const w = holders();
+    openSheet(`<h3>${esc(label)}</h3>
+      <p class="muted small" style="margin-top:0">${id === '@lift' ? 'Les lift directors valident les plans de levage avant le client.' : 'Ces personnes peuvent signer à cette étape des circuits.'} ${w.length > 1 ? 'Au moment d’envoyer une demande, on choisit laquelle signe.' : 'Vous pouvez en désigner plusieurs : au moment d’envoyer une demande, on choisit laquelle signe.'}</p>
+      <div class="ps-list">${w.length ? w.map(x => `<div class="ps-row"><span class="p-av">${initialsOf(x.name || x.email)}</span><span class="grow"><b>${esc(x.name || x.email || '—')}</b><small class="muted">${esc([x.company, added(x) ? (id === '@lift' ? '' : 'désigné ici') : 'fonction principale'].filter(Boolean).join(' · '))}</small></span>
+        ${added(x) ? `<button type="button" class="btn small-btn danger" data-psdel="${esc(x.id)}" aria-label="Retirer ${esc(x.name || '')}">Retirer</button>` : `<span class="muted small ps-fix">À changer dans<br>l’équipe</span>`}</div>`).join('') : `<div class="ps-empty">${ic('alert', 18)} Personne pour l’instant</div>`}</div>
+      <button type="button" class="btn primary block" id="ps-add" style="margin-top:12px">${ic('plus', 18)} ${w.length ? 'Ajouter une autre personne' : 'Désigner une personne'}</button>
+      <button type="button" class="btn block" data-close style="margin-top:8px">Terminé</button>`, (el, close) => {
+      el.querySelector('#ps-add').onclick = () => {
+        if (cli && !projPeople(p).some(ok)) { toast('Invitez d’abord une personne du client dans le projet', 4000); return; }
+        const have = new Set(holders().map(x => x.id)); close();
+        personSheet({ title: `Ajouter · ${label}`, hint: id === '@lift' ? 'Cette personne validera les plans de levage de ce projet avant le client.' : `La fonction s’ajoute à ses fonctions sur ce chantier : elle pourra signer à cette étape. Sa fonction principale ne change pas.${cli ? ' Seules les personnes du client sont proposées.' : ''}`,
+          only: x => ok(x) && !have.has(x.id),
+          onPick: async uid => { if (uid) { if (id === '@lift') p.liftDirectors = [...new Set([...(p.liftDirectors || []), uid])];
+              else { const cur = p.extraJobs?.[uid] || []; if (!cur.includes(role)) p.extraJobs = { ...(p.extraJobs || {}), [uid]: [...cur, role].slice(0, 8) }; }
+              await persist(); changed = true; toast(`${personFull(uid)} : ${label}`); }
+            open(); } });
+      };
+      el.querySelectorAll('[data-psdel]').forEach(b => b.onclick = async () => { const uid = b.dataset.psdel;
+        if (!await confirmBox(`Retirer ${personFull(uid)} ?`, `Cette personne ne signera plus à l’étape « ${label} ». Les demandes déjà envoyées ne changent pas.`, 'Retirer')) return;
+        if (id === '@lift') p.liftDirectors = (p.liftDirectors || []).filter(x => x !== uid);
+        else { const rest = (p.extraJobs?.[uid] || []).filter(j => id === '@client' ? !CLIENT_JOBS.includes(j) : j !== id); const ej = { ...(p.extraJobs || {}) }; if (rest.length) ej[uid] = rest; else delete ej[uid]; p.extraJobs = ej; }
+        await persist(); changed = true; close(); open(); });
+      // fermeture (Terminé ou toucher à côté) : l'écran derrière se met à jour
+      const bg = el.parentElement; bg.addEventListener('click', e => { if ((e.target === bg || e.target.closest('[data-close]')) && changed) { changed = false; setTimeout(renderKeep, 0); } });
+    });
+  };
+  open();
+}
 /** PC : tableau pleine largeur, triable, filtres, export Excel */
 function teamTable(p) {
   const T = teamFamOf(p), fam = x => knownJob(x.job, p) ? famOf(p, x.job) : '_none';
@@ -10095,8 +10127,8 @@ async function planSheet(x, done) {
   if (!x) return;
   const proj = await db.get('projects', x.p);
   openSheet(`<h3>${esc(x.name)}</h3><p class="muted small" style="margin-top:0">${proj ? '' : `${x.ownerEmail ? `Propriétaire : ${esc(cloud.shownId(x.ownerEmail))}` : 'Projet interne, sans propriétaire'} · `}${x.used} place${x.used > 1 ? 's' : ''} prise${x.used > 1 ? 's' : ''}${x.pending ? ` · ${x.pending} demande${x.pending > 1 ? 's' : ''} en attente` : ''}</p>
-    ${proj ? `<div class="pj-owner"><span class="grow"><small>Propriétaire</small><b>${x.ownerEmail ? esc(cloud.shownId(x.ownerEmail)) : 'Aucun : géré par l’équipe Atlas'}</b>${Object.keys(proj.locks || {}).some(k => k !== 'acces' && proj.locks[k] === true) ? `<small>${ic('lock', 12)} Verrous : ${esc(LOCK_KEYS().filter(k => proj.locks[k] === true).map(k => LOCK_TXT[k]).join(' · '))}</small>` : ''}</span>
-      <span class="pj-obtn">${x.ownerEmail ? `<button type="button" class="btn small-btn" data-pa="locks">${ic('lock', 16)} Verrous</button><button type="button" class="btn small-btn" data-pa="back">Reprendre</button>` : `<button type="button" class="btn small-btn primary" data-pa="give">${ic('user', 16)} Confier le projet</button>`}</span></div>` : ''}
+    ${proj ? `<div class="pj-owner"><span class="grow"><small>Propriétaire</small><b>${x.ownerEmail ? esc(cloud.shownId(x.ownerEmail)) : 'Aucun : géré par l’équipe Atlas'}</b>${x.ownerEmail ? '' : '<small>Seulement si un client reprend le projet : il le gère et le paie, vous gardez la main.</small>'}${Object.keys(proj.locks || {}).some(k => k !== 'acces' && proj.locks[k] === true) ? `<small>${ic('lock', 12)} Verrous : ${esc(LOCK_KEYS().filter(k => proj.locks[k] === true).map(k => LOCK_TXT[k]).join(' · '))}</small>` : ''}</span>
+      <span class="pj-obtn">${x.ownerEmail ? `<button type="button" class="btn small-btn" data-pa="locks">${ic('lock', 16)} Verrous</button><button type="button" class="btn small-btn" data-pa="back">Reprendre</button>` : `<button type="button" class="btn small-btn" data-pa="give" title="Remettre le projet à un client : il le gère et le paie, vous gardez la main">${ic('user', 16)} Confier à un client</button>`}</span></div>` : ''}
     <div class="pj-acts">
       ${proj ? `<button type="button" class="btn small-btn" data-pa="team">${ic('users', 16)} Équipe</button><button type="button" class="btn small-btn" data-pa="cfg">${ic('gear', 16)} Configuration</button>` : ''}
       <button type="button" class="btn small-btn" data-pa="log">${ic('list', 16)} Journal</button></div>

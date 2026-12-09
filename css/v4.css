@@ -3942,3 +3942,16 @@ button.card.notice { width: 100%; text-align: left; font: inherit; color: inheri
 .mrp-side .mrp-rows { left: 36%; right: 10px; top: 70%; }
 .mrp-nocover::after { content: 'Sans page de garde'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #ffffffd9; color: #4a5568; font: 600 11px/1.2 -apple-system, sans-serif; }
 .logo-slots { grid-template-columns: repeat(3, 1fr); }
+/* v5.59 : postes clés — plusieurs titulaires */
+.tm-post { text-align: left; cursor: pointer; position: relative; }
+.tm-post:not(.todo) { border: 1px solid var(--line); background: var(--surface); }
+.tm-post:not(.todo):hover { background: var(--surface-2); border-color: var(--brand-2); }
+.tm-post .tm-edit { display: block; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--brand-2); }
+.tm-post.todo .tm-edit { color: #8a4b00; }
+.tm-n { font-style: normal; display: inline-flex; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--brand); color: #fff; font-size: 11px; font-weight: 700; align-items: center; justify-content: center; margin-left: 4px; }
+.ps-list { display: grid; gap: 8px; }
+.ps-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.ps-row b { display: block; font-size: 15px; }
+.ps-row small { display: block; }
+.ps-fix { text-align: right; font-size: 12px; line-height: 1.25; }
+.ps-empty { display: flex; align-items: center; gap: 8px; padding: 14px; border: 1px dashed #c98a3a; border-radius: 12px; color: #8a4b00; font-weight: 600; }
