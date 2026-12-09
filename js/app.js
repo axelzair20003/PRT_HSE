@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.58.0';
+export const APP_VERSION = '5.58.1';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -137,21 +137,27 @@ function langPick() {
     const b = e.target.closest('[data-lg]'); if (!b) return; close(); if (b.dataset.lg !== cur) { setLangPref(b.dataset.lg); location.reload(); }
   }));
 }
-// v5.58 : retours en arrière — un écran ouvert depuis l'espace créateur y revient ; et si la cible est la page précédente, on recule dans l'historique (pas de boucle)
-let NAV_PREV = '', NAV_CUR = location.hash || '#/';
-const NAV_FROM = {}, NAV_SCROLL = {}, NAV_ROOTS = /^#\/(people|studio)$/, navPath = h => (h || '#/').split('?')[0];
+// v5.58 : retours en arrière — un écran ouvert depuis l'espace créateur (ou depuis un volet) y revient ;
+// la pile des écrans visités dit si la cible est la page précédente : alors on recule dans l'historique (pas de boucle)
+let NAV_PIN = '', NAV_CUR = location.hash || '#/';
+const NAV_STACK = [NAV_CUR], NAV_FROM = {}, NAV_SCROLL = {}, NAV_ROOTS = /^#\/(people|studio)$/, navPath = h => (h || '#/').split('?')[0];
+const navPrev = () => NAV_STACK[NAV_STACK.length - 2] || '';
 window.addEventListener('hashchange', () => {
   if (NAV_ROOTS.test(navPath(NAV_CUR))) NAV_SCROLL[navPath(NAV_CUR)] = document.scrollingElement.scrollTop;
-  NAV_PREV = NAV_CUR; NAV_CUR = location.hash || '#/';
-  const prev = navPath(NAV_PREV), cur = navPath(NAV_CUR);
+  const left = NAV_CUR; NAV_CUR = location.hash || '#/';
+  const prev = navPath(left), cur = navPath(NAV_CUR);
+  if (navPrev() === NAV_CUR) NAV_STACK.pop(); // on a reculé
+  else { if (prev === '#/project/new' && /^#\/project\/[^/]+$/.test(cur)) NAV_STACK.pop(); /* « Nouveau projet » remplacé par le projet créé */ NAV_STACK.push(NAV_CUR); if (NAV_STACK.length > 60) NAV_STACK.splice(0, 20); }
   if (/^#\/?(todo|menu|suivi|settings|map)?$/.test(cur)) for (const k in NAV_FROM) delete NAV_FROM[k]; // de retour sur un écran principal : on oublie le parcours
-  if (NAV_ROOTS.test(prev) && !NAV_ROOTS.test(cur)) NAV_FROM[cur] = prev;
-  // projet tout juste créé : l'écran « Nouveau projet » est remplacé, le retour mène là d'où l'on venait
-  if (prev === '#/project/new' && /^#\/project\/[^/]+$/.test(cur)) { const o = NAV_FROM[prev] || '#/studio'; NAV_FROM[cur] = o; NAV_PREV = o; delete NAV_FROM[prev]; }
+  if (NAV_PIN === cur) NAV_PIN = ''; else if (NAV_ROOTS.test(prev) && !NAV_ROOTS.test(cur)) NAV_FROM[cur] = prev;
+  // projet tout juste créé : le retour mène là d'où l'on venait
+  if (prev === '#/project/new' && /^#\/project\/[^/]+$/.test(cur)) { NAV_FROM[cur] = NAV_FROM[prev] || '#/studio'; delete NAV_FROM[prev]; }
 });
+/** v5.58.1 : aller vers un écran depuis un volet (fiche projet…) — le retour ramène à l'écran d'où l'on vient */
+const goFrom = h => { const here = location.hash || '#/'; if (navPath(here) === navPath(h)) return; NAV_FROM[navPath(h)] = here; NAV_PIN = navPath(h); location.hash = h; };
 const navRestore = () => { const cur = navPath(location.hash); if (NAV_ROOTS.test(cur) && NAV_SCROLL[cur] != null) { const y = NAV_SCROLL[cur]; delete NAV_SCROLL[cur]; requestAnimationFrame(() => { document.scrollingElement.scrollTop = y; }); } };
 function setTop({ title, sub = '', back = null, actions = [], onTitle = null }) {
-  const from = NAV_FROM[navPath(location.hash)]; if (from && back && back !== true) back = from;
+  const here0 = navPath(location.hash), from = NAV_FROM[here0], viaFrom = !!(from && back && back !== true); if (viaFrom) back = from;
   if (NAV_TITLES[title]) title = modName(NAV_TITLES[title], title);
   const t = $('#title');
   t.innerHTML = `<span>${esc(title)}${onTitle ? ic('chevron', 16).replace('class="ic"', 'class="ic title-chev"') : ''}</span>` + (sub ? `<small>${esc(sub)}</small>` : '');
@@ -161,7 +167,7 @@ function setTop({ title, sub = '', back = null, actions = [], onTitle = null }) 
   b.hidden = !back;
   // logo de l'app à gauche du titre sur les écrans principaux (sans bouton retour)
   const tl = $('#top-logo'), th = $('#top-home'); if (th) th.hidden = !!back; if (tl && !back && tl.getAttribute('src') !== BRAND.logo) tl.src = BRAND.logo;
-  b.onclick = () => { if (back === true || (NAV_PREV && navPath(back) === navPath(NAV_PREV) && history.length > 1)) history.back(); else location.hash = back; };
+  b.onclick = () => { if (viaFrom) delete NAV_FROM[here0]; if (back === true || (navPrev() && navPath(back) === navPath(navPrev()))) history.back(); else location.hash = back; };
   const ta = $('#top-actions');
   ta.innerHTML = '';
   for (const a of actions) {
@@ -1150,6 +1156,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.58.1', 'Décembre 2026', ['Fiche d’un projet (Équipe, Configuration) : le retour ramène à l’écran d’où on l’a ouverte, et chaque retour remonte d’un seul écran']],
   ['5.58.0', 'Décembre 2026', ['Retours en arrière logiques dans l’espace créateur : un projet, un compte ou une équipe ouverts depuis « Projets et comptes » y ramènent, sans aller-retour dans l’historique', 'Dates incomplètes affichées clairement (plus de « — → — »)', 'Un plan de levage ou une RAMS déjà envoyés ne s’appellent plus « Nouveau »']],
   ['5.57.0', 'Décembre 2026', ['Rapport mensuel entièrement personnalisable (Rapport mensuel → Personnaliser le rapport) : aperçu de la page de garde, trois styles, toutes les couleurs, police, photo de couverture, jusqu’à trois logos, sous-titre, informations affichées, chiffres clés au choix, sections activées, renommées et rangées, commentaire sous chaque section, pages libres avec photos, français ou anglais, signataires', 'Objectif mensuel d’observations suivi dans le rapport (jauge et ligne sur la tendance)', 'Nouvelle section : activité de chaque membre de l’équipe HSE', 'Correction : score moyen des audits du rapport mensuel']],
   ['5.56.0', 'Décembre 2026', ["Rapport HSE mensuel pour le client (Pilotage → Rapport mensuel) : synthèse, faits marquants, taux de fréquence et de gravité, tendance sur six mois, incidents, observations, audits, actions, permis, équipements, formations ; un PDF prêt à envoyer", "Le 1er de chaque mois, les admins du projet reçoivent une notification : le rapport du mois écoulé est prêt", "Bouton Urgence en un geste sur l’accueil (et en haut sur PC) : 112, astreinte, numéros du chantier, point de rassemblement, même hors ligne", "Un projet sans numéros d’urgence ni point de rassemblement est signalé dans sa configuration", "Équipe Atlas : résumé du matin (demandes à valider, projets bientôt non payés, comptes sans double authentification le lundi)", "Mises à jour 2 à 3 fois plus légères : les bibliothèques ne sont plus retéléchargées à chaque version ; styles réunis et compressés"]],
@@ -10113,8 +10120,8 @@ async function planSheet(x, done) {
     el.querySelector('#pl-bill').onclick = () => { close(); contractSheet(x, done); };
     el.querySelector('.pj-acts').onclick = async ev => {
       const a = ev.target.closest('[data-pa]')?.dataset.pa; if (!a) return;
-      if (a === 'team') { close(); await switchProject(x.p); location.hash = '#/team'; return; }
-      if (a === 'cfg') { close(); location.hash = `#/project/${encodeURIComponent(x.p)}`; return; }
+      if (a === 'team') { close(); await switchProject(x.p); goFrom('#/team'); return; }
+      if (a === 'cfg') { close(); goFrom(`#/project/${encodeURIComponent(x.p)}`); return; }
       if (a === 'locks') { close(); return locksSheet(proj, done); }
       if (a === 'give') { close(); return handOverSheet(proj, done); }
       if (a === 'back') { close(); return takeBackProject(proj, done); }
