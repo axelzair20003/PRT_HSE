@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.50.0';
+export const APP_VERSION = '5.51.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -656,7 +656,12 @@ const docTypesOf = (proj = PROJECT) => (Array.isArray(proj?.docTypes) ? proj.doc
 const docTypeOf = (key, proj = PROJECT) => docTypesOf(proj).find(t => t.id === key) || null;
 const pfk = p => p?.flowKey || (PERMIT_TYPES[p?.type] ? 'permit_' + p.type : 'permit'); // v5.37 : chaque type de permis a son circuit
 const permitsOn = (proj = PROJECT) => Object.entries(PERMIT_TYPES).filter(([k]) => !(proj?.permitsOff || []).includes(k)); // permis proposés sur le projet
-const permitT = p => p?.flowKey ? { fr: p.dtName || docTypeOf(p.flowKey)?.name || 'Document', l: p.dtName || docTypeOf(p.flowKey)?.name || 'Document', f: [], c: docTypeOf(p.flowKey)?.color || '#534AB7', custom: true } : PERMIT_TYPES[p?.type];
+// v5.51 : questions du formulaire — celles du projet (éditeur de l'équipe Atlas), sinon celles d'origine ; un permis envoyé garde les questions de son envoi
+const formDefault = key => /^permit_/.test(key) && PERMIT_TYPES[key.slice(7)] ? PERMIT_TYPES[key.slice(7)].f : [];
+const formOf = (key, proj = PROJECT) => Array.isArray(proj?.forms?.[key]) ? proj.forms[key] : formDefault(key);
+const formFor = (p, key) => p?.status && p.status !== 'draft' && Array.isArray(p.form) ? p.form : formOf(key);
+const permitT = p => p?.flowKey ? { fr: p.dtName || docTypeOf(p.flowKey)?.name || 'Document', l: p.dtName || docTypeOf(p.flowKey)?.name || 'Document', f: formFor(p, p.flowKey), c: docTypeOf(p.flowKey)?.color || '#534AB7', custom: true }
+  : PERMIT_TYPES[p?.type] ? { ...PERMIT_TYPES[p.type], f: formFor(p, 'permit_' + p.type) } : undefined;
 /** entreprise (clé d'organigramme) et niveau d'une personne sur le projet — même logique que le serveur */
 let SUB_BY_NAME = {};
 function compKeyOfUid(uid, proj = PROJECT) {
@@ -1127,6 +1132,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.51.0', 'Décembre 2026', ['Questions des permis modifiables par l’équipe Atlas, projet par projet : texte, obligatoire, réponse normale, choix des listes, ordre, ajout et retrait ; un permis déjà envoyé garde ses questions', 'Les types de documents personnalisés peuvent maintenant avoir leurs propres questions']],
   ['5.50.0', 'Décembre 2026', ['Face ID ne se lance plus deux fois : une mise à jour de l’app attend le déverrouillage, et le rechargement qui suit ne redemande rien', 'Barre du bas en verre : pilule flottante, transparente, pastille qui glisse sous l’onglet choisi ; plus de trait ambre']],
   ['5.49.0', 'Décembre 2026', ['Deux personnes modifient la même fiche : la deuxième n’écrase plus la première sans le savoir. Sa version est gardée de côté et l’accueil propose « Garder la version actuelle » ou « Remettre la mienne »']],
   ['5.48.0', 'Décembre 2026', ['Sauvegarde complète : elle contient maintenant tout (fiches, comptes, accès aux projets, places, invitations, demandes, liens, journal) et tous les fichiers, quel que soit l’appareil qui les a envoyés. Restauration testée.']],
@@ -4298,7 +4304,7 @@ async function permitGo(p, op) {
     const miss = [...[{ k: 'holderName', l: 'titulaire' }, { k: 'description', l: 'description' }, { k: 'startDate', l: 'date de début' }].filter(f => isEmpty(p[f.k])).map(f => f.l), !p.zone && 'zone', ...qMissing(T.f, p.x).map(f => f.l)].filter(Boolean);
     if (miss.length) { flagRequired(); toast('À compléter : ' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '…' : ''), 4500); return; }
     if (!await confirmBox('Permis de dernière minute', 'Le permis est approuvé tout de suite à ton nom, sans passer par les 4 étapes. Ce sera indiqué sur le permis.', 'Approuver')) return;
-    const now = new Date().toISOString();
+    const now = new Date().toISOString(); p.form = (T.f || []).map(f => ({ ...f }));
     Object.assign(p, { status: 'approved', approver: null, submittedAt: now, approvedAt: now, express: { by: cloud.uid(), at: now }, participants: [...new Set([...(p.participants || []), p.owner, cloud.uid()].filter(Boolean))] });
     await db.put('permits', p); toast('Permis approuvé (dernière minute)'); render(); return;
   }
@@ -4314,6 +4320,7 @@ async function permitGo(p, op) {
     if (p.type === 'lifting') { const l = await db.get('lifts', p.liftId); const is = l ? liftIssues(l, p.startDate || todayISO()) : ['plan de levage introuvable']; if (is.length) { toast('Levage non autorisé : ' + is[0], 4500); return; }
       p.liftWind = l.windMax ?? null; // v5.41 : vent prévu comparé à la limite du lifting plan (Code IV.4-17)
       if (l.windMax != null && +p.x?.windFc > +l.windMax) { flagRequired(); toast(`Vent prévu ${p.x.windFc} km/h > limite du lifting plan ${l.windMax} km/h : levage interdit, reportez-le`, 6000); return; } }
+    p.form = (T.f || []).map(f => ({ ...f })); // v5.51 : le permis garde les questions telles qu'au moment de l'envoi
     if (!teamOn()) { p.status = 'approved'; p.submittedAt = new Date().toISOString(); await db.put('permits', p); render(); return; }
     const steps = flowOf(pfk(p));
     if (!steps.length) { const now = new Date().toISOString(); Object.assign(p, { status: 'approved', approver: null, step: 0, submittedAt: now, approvedAt: now, noSign: true }); await db.put('permits', p); toast('Enregistré : aucune signature n’est demandée pour ce document'); render(); return; } // v5.31 : circuit sans étape
@@ -8307,6 +8314,29 @@ async function vDocTypes(projId) {
   });
   draw();
 }
+/** v5.51 : questions d'un formulaire de permis ou d'un type de document — éditeur réservé à l'équipe Atlas */
+const FQ_T = { yn: 'Oui / Non', ynna: 'Oui / Non / N.A.', text: 'Texte court', area: 'Texte long', sel: 'Liste · un choix', multi: 'Liste · plusieurs choix', date: 'Date', time: 'Heure', num: 'Nombre' };
+function formEditorHTML(fs, ed, custom) {
+  const tl = f => f.t === 'yn' && f.na ? FQ_T.ynna : FQ_T[f.t] || f.t, ok = f => f.noOk && f.badYes ? 'no' : f.noOk ? 'both' : 'yes';
+  const cond = f => { if (!f.if) return ''; const q = fs.find(x => x.k === f.if[0]), v = [].concat(f.if[1]).map(x => x === true ? 'Oui' : x === false ? 'Non' : x).join(' ou ');
+    return `<span class="fq-if">${ic('chevronRight', 12)} ${t('Seulement si')} « ${esc((q?.l || '?').slice(0, 50))} » = ${esc(String(v).slice(0, 60))}</span>`; };
+  return `<div class="section-head"><span>Questions du formulaire</span><span class="muted small">${fs.length}</span></div>
+    ${ed ? `<p class="muted small" style="margin:-4px 4px 10px">Réservé à l’équipe Atlas. Les changements valent pour les nouveaux permis de ce projet ; un permis déjà envoyé garde ses questions.</p>` : `<p class="muted small" style="margin:-4px 4px 10px">${ic('lock', 13)} Seule l’équipe Atlas modifie les questions.</p>`}
+    <div class="card fq-ed">${fs.map((f, i) => ed ? `<div class="fq" data-q="${i}">
+        <div class="fq-top"><span class="fq-n">${i + 1}</span><textarea class="in fq-l" data-ql data-mic="0" rows="2" maxlength="300" aria-label="Texte de la question ${i + 1}">${esc(f.l)}</textarea></div>
+        <div class="fq-meta"><span class="chip">${esc(tl(f))}</span>${cond(f)}
+          <label class="fq-sw"><input type="checkbox" data-qreq ${f.req ? 'checked' : ''}> Obligatoire</label>
+          ${f.t === 'yn' ? `<label class="fq-sw"><input type="checkbox" data-qna ${f.na ? 'checked' : ''}> N.A. possible</label><select class="in fq-ok" data-qok aria-label="Réponse normale"><option value="yes" ${ok(f) === 'yes' ? 'selected' : ''}>Réponse normale : Oui</option><option value="no" ${ok(f) === 'no' ? 'selected' : ''}>Réponse normale : Non</option><option value="both" ${ok(f) === 'both' ? 'selected' : ''}>Oui et Non sont normaux</option></select>` : ''}</div>
+        ${['sel', 'multi'].includes(f.t) ? `<label class="f">Choix, un par ligne</label><textarea class="in fq-o" data-qo data-mic="0" rows="${Math.min(8, Math.max(3, (f.o || []).length))}">${esc((f.o || []).join('\n'))}</textarea>` : ''}
+        <div class="fq-acts"><button type="button" class="icon-btn" data-qup aria-label="Monter" ${i ? '' : 'disabled'}>${ic('chevronUp', 16)}</button><button type="button" class="icon-btn" data-qdn aria-label="Descendre" ${i < fs.length - 1 ? '' : 'disabled'}>${ic('chevronDown', 16)}</button><button type="button" class="btn small-btn" data-qdel>Retirer</button></div></div>`
+      : `<div class="fq ro"><span class="fq-n">${i + 1}</span><span class="grow"><b>${esc(f.l)}</b><small class="muted">${esc(tl(f))}${f.req ? ' · obligatoire' : ''}</small>${cond(f)}</span></div>`).join('') || '<p class="muted small" style="margin:0">Aucune question : seul le tronc commun (titulaire, dates, zone, description) est demandé.</p>'}</div>
+    ${ed ? `<div class="card fq-ed fq-new"><label class="f" style="margin-top:0" for="fq-nl">Nouvelle question</label><textarea class="in" id="fq-nl" data-mic="0" rows="2" maxlength="300" placeholder="ex. Le balisage est-il en place ?"></textarea>
+      <label class="f" for="fq-nt">Type de réponse</label><select class="in" id="fq-nt">${Object.entries(FQ_T).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
+      <div id="fq-no" hidden><label class="f" for="fq-nopt">Choix, un par ligne</label><textarea class="in" id="fq-nopt" data-mic="0" rows="3"></textarea></div>
+      <label class="fq-sw" style="margin-top:10px"><input type="checkbox" id="fq-nreq" checked> Obligatoire</label>
+      <button type="button" class="btn block" id="fq-add" style="margin-top:10px">${ic('plus', 16)} Ajouter la question</button></div>
+      ${custom ? `<button type="button" class="btn block" id="fq-reset" style="margin-top:10px">Revenir aux questions d’origine</button>` : ''}` : ''}`;
+}
 async function vDocType(projId, key) {
   if (!cloud.isAdmin() && cloud.enabled) return vNotFound();
   const p = await db.get('projects', projId); if (!p) return vNotFound();
@@ -8317,6 +8347,10 @@ async function vDocType(projId, key) {
   const edit = canFlows(p) && key !== 'rams', ppl = teamOn() ? projPeople(p) : [], comps = orgCompanies(p, subs), O = orgOf(p); // v5.47 : RAMS = même circuit partout
   const roles = [...rolesOf(p)].sort((a, b) => natural(a.name, b.name));
   let steps = [...flowIds(key, p)], prevKey = comps.find(c => c.tier === 't3')?.key || comps[0]?.key;
+  // v5.51 : questions du formulaire — modifiables par l'équipe Atlas (contrôlé par le serveur)
+  const hasForm = (t.permit || !t.builtin) && !['rams', 'lift', 'permit'].includes(key), fedit = hasForm && (cloud.isOwner() || !cloud.enabled);
+  let fs = hasForm ? formOf(key, p).map(f => ({ ...f, o: f.o ? [...f.o] : undefined })) : [];
+  const fsave = async (msg) => { p.forms = { ...(p.forms || {}), [key]: fs }; await db.put('projects', p); if (PROJECT?.id === p.id) PROJECT.forms = p.forms; if (msg) toast(msg); };
   setTop({ title: t.name, sub: 'Type de document', back: `#/project/${projId}/doctypes` });
   view.className = 'v-cfg';
   const save = async () => {
@@ -8350,15 +8384,48 @@ async function vDocType(projId, key) {
         <select class="in" id="pv-c">${comps.map(c => `<option value="${esc(c.key)}" ${c.key === prevKey ? 'selected' : ''}>${esc(c.name)} · ${esc(O.tiers.find(x => x.id === c.tier)?.name || '')}</option>`).join('')}</select>
         <ol class="dt-pv">${steps.map((id, i) => { const h = holders(id, prevKey); return `<li class="${h.length || !teamOn() ? '' : 'miss'}"><span class="n">${i + 1}</span><span class="grow">${h.length ? esc(h.slice(0, 3).map(x => x.name).join(', ')) + (h.length > 3 ? ` +${h.length - 3}` : '') : teamOn() ? 'Personne pour cette étape' : esc(flowStep(id, p).l)}<small>${esc(flowStep(id, p).l)}</small></span></li>`; }).join('') || '<li><span class="grow muted small">Valable dès le dépôt</span></li>'}</ol>
         ${teamOn() ? '' : '<p class="muted small" style="margin:6px 0 0">Les noms apparaissent en mode équipe.</p>'}</div>
+      ${hasForm ? formEditorHTML(fs, fedit, Array.isArray(p.forms?.[key]) && t.builtin) : ''}
       ${edit && t.permit ? `<button type="button" class="btn danger block" id="dt-hide" style="margin-top:16px">${ic('trash', 18)} Retirer ce permis du projet</button><p class="muted small" style="margin:6px 2px 0">Il ne sera plus proposé. Les permis déjà créés restent consultables, et on peut le rétablir dans la liste des types.</p>` : ''}
       ${edit && !t.builtin ? `<button type="button" class="btn danger block" id="dt-del" style="margin-top:16px">${ic('trash', 18)} Supprimer ce type</button><p class="muted small" style="margin:6px 2px 0">Les documents déjà créés restent consultables.</p>` : ''}`;
   };
   draw();
   view.addEventListener('change', async e => {
+    if (fedit && e.target.closest('.fq-ed')) { // v5.51 : éditeur de questions
+      const el = e.target, i = +el.closest('[data-q]')?.dataset.q, f = fs[i];
+      if (el.matches('[data-ql]') && f) { const v = el.value.trim().slice(0, 300); if (!v) { el.value = f.l; return toast('Le texte de la question ne peut pas être vide'); } f.l = v; return fsave('Question modifiée'); }
+      if (el.matches('[data-qreq]') && f) { if (el.checked) f.req = 1; else delete f.req; return fsave(); }
+      if (el.matches('[data-qok]') && f) { const v = el.value; delete f.noOk; delete f.badYes; if (v === 'no') { f.noOk = 1; f.badYes = 1; } if (v === 'both') f.noOk = 1; return fsave(); }
+      if (el.matches('[data-qna]') && f) { if (el.checked) f.na = 1; else delete f.na; return fsave(); }
+      if (el.matches('[data-qo]') && f) { const o = [...new Set(el.value.split('\n').map(x => x.trim()).filter(Boolean))].slice(0, 60); if (!o.length) { el.value = f.o.join('\n'); return toast('Une liste a besoin d’au moins un choix'); }
+        const lost = fs.filter(q => q.if?.[0] === f.k && [].concat(q.if[1]).every(v => typeof v === 'string' && !o.includes(v)));
+        f.o = o; await fsave('Choix enregistrés'); if (lost.length) toast(`Attention : « ${lost[0].l.slice(0, 40)} » s’affichait selon un choix qui n’existe plus`, 6000); return; }
+      if (el.id === 'fq-nt') { const box = view.querySelector('#fq-no'); if (box) box.hidden = !['sel', 'multi'].includes(el.value); return; }
+      return;
+    }
     if (e.target.id === 'pv-c') { prevKey = e.target.value; draw(); return; }
     if (e.target.id === 'dt-name') { t.name = e.target.value.trim().slice(0, 60) || t.name; await save(); setTop({ title: t.name, sub: 'Type de document', back: `#/project/${projId}/doctypes` }); }
   });
   view.addEventListener('click', async e => {
+    const fb = e.target.closest('.fq-ed button, #fq-reset');
+    if (fb && fedit) { // v5.51 : éditeur de questions
+      const i = +fb.closest('[data-q]')?.dataset.q;
+      const mv = j => { if (j < 0 || j >= fs.length) return; [fs[i], fs[j]] = [fs[j], fs[i]]; };
+      if (fb.dataset.qup != null) { mv(i - 1); await fsave(); return draw(); }
+      if (fb.dataset.qdn != null) { mv(i + 1); await fsave(); return draw(); }
+      if (fb.dataset.qdel != null) { const f = fs[i], dep = fs.filter(q => q.if?.[0] === f.k);
+        if (!await confirmBox('Retirer cette question ?', `« ${esc(f.l.slice(0, 80))} »${dep.length ? ` — ${dep.length} question${dep.length > 1 ? 's' : ''} qui en dépend${dep.length > 1 ? 'ent' : ''} ${dep.length > 1 ? 'seront aussi retirées' : 'sera aussi retirée'}.` : ''} Les permis déjà envoyés gardent leurs réponses.`, 'Retirer')) return;
+        fs = fs.filter(q => q !== f && q.if?.[0] !== f.k); await fsave('Question retirée'); return draw(); }
+      if (fb.id === 'fq-add') { const l = view.querySelector('#fq-nl').value.trim().slice(0, 300), ty = view.querySelector('#fq-nt').value, o = [...new Set(view.querySelector('#fq-nopt').value.split('\n').map(x => x.trim()).filter(Boolean))].slice(0, 60);
+        if (!l) return toast('Écrivez la question');
+        if (['sel', 'multi'].includes(ty) && !o.length) return toast('Ajoutez au moins un choix, un par ligne');
+        const [tt, na] = ty === 'ynna' ? ['yn', 1] : [ty, 0];
+        fs = [...fs, { k: 'q' + Math.random().toString(36).slice(2, 8), l, t: tt, ...(na ? { na: 1 } : {}), ...(view.querySelector('#fq-nreq').checked ? { req: 1 } : {}), ...(['sel', 'multi'].includes(tt) ? { o } : {}) }];
+        await fsave('Question ajoutée'); return draw(); }
+      if (fb.id === 'fq-reset' && await confirmBox('Revenir aux questions d’origine ?', 'Toutes les modifications de ce formulaire sur ce projet seront perdues. Les permis déjà envoyés gardent leurs questions.', 'Revenir')) {
+        const fm = { ...(p.forms || {}) }; delete fm[key]; p.forms = fm; await db.put('projects', p); if (PROJECT?.id === p.id) PROJECT.forms = p.forms;
+        fs = formDefault(key).map(f => ({ ...f, o: f.o ? [...f.o] : undefined })); toast('Questions d’origine remises'); return draw(); }
+      return;
+    }
     if (!edit) return;
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.col) { t.color = b.dataset.col; await save(); draw(); return; }

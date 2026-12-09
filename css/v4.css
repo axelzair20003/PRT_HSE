@@ -3813,3 +3813,25 @@ button.card.notice { width: 100%; text-align: left; font: inherit; color: inheri
 @media (max-width: 1023px) and (prefers-reduced-motion: reduce) { #tab-lens.move { animation: none; } }
 /* tablette en portrait : la barre reste une pilule centrée, pas étirée sur toute la largeur */
 @media (min-width: 700px) and (max-width: 1023px) { #tabbar, :root[data-theme="dark"] #tabbar { left: 0; right: 0; margin: 0 auto; width: min(560px, calc(100vw - 28px)); } }
+
+/* v5.51 : éditeur des questions de formulaire (équipe Atlas) */
+.fq-ed { display: grid; gap: 0; padding: 4px 14px; }
+.fq { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.fq:last-child { border-bottom: 0; }
+.fq.ro { display: flex; gap: 10px; align-items: flex-start; } .fq.ro .grow { display: grid; gap: 2px; } .fq.ro small { font-size: 13px; }
+.fq-top { display: flex; gap: 10px; align-items: flex-start; }
+.fq-n { flex: none; width: 26px; height: 26px; margin-top: 8px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--surface-2); color: var(--muted); }
+.fq-l { flex: 1; min-height: 48px; resize: vertical; font-size: 15px; line-height: 1.35; }
+.fq-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding-left: 36px; }
+.fq-meta .chip { font-size: 12px; }
+.fq-if { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); }
+.fq-sw { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; cursor: pointer; }
+.fq-sw input { width: 20px; height: 20px; accent-color: var(--brand); }
+.fq-ok { width: auto; min-height: 44px; font-size: 14px; padding-block: 6px; }
+.fq-o { display: block; box-sizing: border-box; margin-left: 36px; width: calc(100% - 36px); max-width: calc(100% - 36px); font-size: 14px; line-height: 1.4; }
+.fq .f { margin: 0 0 -2px 36px; }
+.fq-acts { display: flex; gap: 8px; justify-content: flex-end; }
+.fq-acts .icon-btn { width: 44px; height: 44px; background: var(--surface-2); color: var(--ink); border-radius: 12px; }
+.fq-acts .icon-btn:disabled { opacity: .35; }
+.fq-l, .fq-new textarea { box-sizing: border-box; max-width: 100%; }
+.fq-new { padding: 14px; margin-top: 12px; }
