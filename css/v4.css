@@ -3694,3 +3694,30 @@ td.it-due.late { color: #C62828; font-weight: 600; }
 .mb-projs .pp-row:first-child { border-top: 0; }
 .mb-projs .pp-row.on b { color: var(--brand); }
 .mb-projs .pp-row > svg { flex: none; color: var(--muted); } .mb-projs .pp-row.on > svg { color: var(--brand); }
+
+.card.link.levels-link { display: flex; }
+/* v5.44 : personnes et places */
+.seat-card { display: flex; align-items: center; gap: 14px; }
+.seat-card .grow { display: grid; gap: 2px; min-width: 0; } .seat-card small { color: var(--muted); font-size: 13px; }
+.seat-bar { flex: none; width: 92px; height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.seat-bar i { display: block; height: 100%; background: var(--brand); border-radius: inherit; }
+.seat-card.full .seat-bar i { background: #B45309; } .seat-card.full b { color: #B45309; }
+.pp-tabs { margin-bottom: 12px; } .pp-tabs button { flex: 1; min-height: 44px; padding: 0 6px; font-size: 15px; white-space: nowrap; }
+.pp-tabs .n { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 4px; padding: 0 5px; border-radius: 99px; background: #B45309; color: #fff; font-size: 12px; font-weight: 700; }
+.pp-req { display: grid; gap: 10px; }
+.pp-req .grow, .pp-acc .grow, .pp-proj .grow { display: grid; gap: 2px; min-width: 0; }
+.pp-req small, .pp-acc small, .pp-proj small { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.pp-btns, .pinv-btns { display: flex; gap: 8px; flex-wrap: wrap; } .pinv-btns { margin-top: 8px; }
+.pp-btns .btn, .pinv-btns .btn { min-height: 44px; } .pp-btns .btn { flex: 1; }
+.pp-proj { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.pp-proj.off { opacity: .75; }
+.pp-seat { flex: none; display: grid; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pp-seat small { font-weight: 400; } .pp-seat.full { color: #B45309; }
+.pp-acc { display: flex; align-items: center; gap: 12px; }
+.warn-chip { background: #B45309 !important; }
+.pp-log { padding: 4px 14px; } .pp-line { display: grid; gap: 1px; padding: 10px 0; border-bottom: 1px solid var(--line); } .pp-line:last-child { border-bottom: 0; }
+.pp-line small { font-size: 12px; }
+/* v5.44 : une invitation à accepter, des demandes à valider ou un projet en lecture seule passent avant les icônes */
+@media (max-width: 1023px) { main.v-home > .notice[data-notice="pinv"], main.v-home > .notice[data-notice="preq"], main.v-home > .notice[data-notice="ro"] { order: -5; } }
+.card.link.pp-acc { display: flex; } .pp-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .pp-name .chip { margin: 0; }
+.pinv-txt { display: block; margin-top: 2px; font-size: 14px; color: var(--muted); line-height: 1.35; }

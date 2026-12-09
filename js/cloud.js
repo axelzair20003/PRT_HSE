@@ -401,7 +401,7 @@ async function fetchBlob(id) {
 let TEAM = {}; // dernières fiches lues : e-mail, nom, projets (pour ajouter / retirer un projet)
 const teamRow = x => ({ id: x.id, email: x.email, name: x.name, role: x.global ? 'admin' : x.role, projRole: x.role, global: !!x.global, owner: x.owner === true,
   active: x.account_active !== false && x.active !== false, memberActive: x.active !== false, perms: x.perms || {}, job: x.job || '', company: x.company || '', manager: x.manager || null,
-  projects: x.projects || [], created_at: x.created_at, code: x.code || null });
+  projects: x.projects || [], created_at: x.created_at, code: x.code || null, state: x.state || (x.id ? 'member' : 'invite'), request: x.request || null });
 /** L'équipe du projet ouvert (ou d'un autre projet), telle que je peux la gérer */
 export async function team(p = CUR) {
   if (!p) return { profiles: [], invites: [] };
@@ -431,6 +431,7 @@ export async function invite(email, name, role = 'inspector', perms = null, proj
     if (error) throw friendly(error); return { account: false };
   }
   let out = { account: false };
+  if (!mfaStrict()) throw new Error('Activez la double authentification (Réglages) pour gérer les personnes');
   for (const p of list) {
     const { data, error } = await sb.rpc('member_add', { p, mail, person: name.trim(), nrole: role === 'admin' ? 'admin' : 'inspector', njob: job || null, nperms: perms || {}, ncompany: (company || '').trim() || null, nmanager: manager || null });
     if (error) throw friendly(error); out = data || out;
@@ -473,6 +474,24 @@ export async function removeInvite(email, p = CUR) {
   if (r.error) throw friendly(r.error);
   if (!p || isOwner()) { const { error } = await sb.from('invites').delete().eq('email', email).is('projects', null); if (error && p) throw friendly(error); }
 }
+// ---------- v5.44 : personnes et places (Axel et Ahmed restent maîtres des personnes) ----------
+/** Double authentification réellement en place sur cette session (exigée pour gérer des personnes) */
+export const mfaStrict = () => !enabled || (mfaOn() && !mfaPending());
+const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) throw friendly(error); return data; };
+/** Places, mode et état d'un projet : { seats, used, pending, mode, state, ends_on, open } */
+export const usage = p => rpc('project_usage', { p: p || CUR });
+/** Créateurs : tous les comptes, invitations, demandes et projets */
+export const peopleOverview = () => rpc('people_overview');
+export const decideRequest = (rid, accept, why = null) => rpc('request_decide', { rid, accept, why });
+export const planSet = (p, { seats = null, mode = null, state = null, ends = null, note = null, clearEnds = false } = {}) =>
+  rpc('plan_set', { p, nseats: seats, nmode: mode, nstate: state, nends: ends, nnote: note, clear_ends: clearEnds });
+/** Invitations à des projets que j'ai reçues (compte existant) : à accepter ou refuser */
+export const myInvitations = async () => (enabled && session && navigator.onLine ? (await rpc('my_invitations')) || [] : []);
+export async function answerInvite(p, accept) { await rpc('invite_answer', { p, accept }); if (accept) await loadProfile(); }
+/** Créateurs : nombre de demandes d'ajout qui attendent */
+export async function pendingRequests() { const { count, error } = await sb.from('member_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'); if (error) throw friendly(error); return count || 0; }
+/** Journal des personnes (créateurs : tout ; admin d'un projet : son projet) */
+export const peopleLog = (p = null, lim = 500) => rpc('people_log_list', { p, lim });
 /** Retirer une personne d'un projet (son compte et ses fiches restent) */
 export async function removeMember(id, p = CUR) { const { error } = await sb.rpc('member_remove', { p, target: id }); if (error) throw friendly(error); }
 export async function setActive(id, active) {

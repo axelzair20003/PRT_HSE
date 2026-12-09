@@ -40,7 +40,7 @@ const P = {
   fingerprint: '<path d="M12 11v3a8 8 0 0 1-1.5 4.7M8.5 7.6A5 5 0 0 1 17 11v2.5M7 11a5 5 0 0 1 .3-1.7M7 14.5V11M17 17.5c-.3 1-.7 1.9-1.2 2.7M14.5 11.3v2.2a11 11 0 0 1-1 4.5M5.2 7.5A8 8 0 0 1 20 11v1"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>',
-  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14M12 17.5v.01"/>',
+  help: '<circle cx="12" cy="12" r="9.25"/><path d="M9.25 9.4a2.85 2.85 0 0 1 5.5 1.05c0 1.9-2.75 2.35-2.75 4.05"/><path d="M12 17.6v.01" stroke-width="2.6"/>',
   download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   upload: '<path d="M12 16V5M7 10l5-5 5 5M5 20h14"/>',
   share: '<path d="M12 3v12M8 7l4-4 4 4M5 12v8h14v-8"/>',

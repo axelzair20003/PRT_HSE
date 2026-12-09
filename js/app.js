@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.43.0';
+export const APP_VERSION = '5.44.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -118,6 +118,15 @@ const promptNumber = (title, text) => new Promise(res => {
     (el, close) => { const i = el.querySelector('#pn-v'); setTimeout(() => i.focus(), 250); el.querySelector('#pn-ok').onclick = () => { const v = parseFloat(String(i.value).replace(',', '.')); if (!(v > 0)) { toast('Indiquez une distance en mètres'); return; } fin(v); close(); }; el.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => fin(null))); });
 });
 const confirmBox = (title, text, ok = 'Confirmer', cls = 'danger') => ask(title, text, [{ label: ok, value: true, cls }, { label: 'Annuler', value: false }]);
+/** v5.44 : demande un court texte (ex. motif d'un refus) — renvoie null si annulé, '' si laissé vide */
+const promptBox = (title, text, val = '') => new Promise(res => {
+  let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+  openSheet(`<h3>${esc(title)}</h3><p class="muted small">${esc(text)}</p><input class="in" id="pb-v" maxlength="300" value="${esc(val)}">
+    <div class="btns" style="margin-top:10px"><button class="btn" data-close>Annuler</button><button class="btn primary" id="pb-ok">Confirmer</button></div>`,
+    (el, close) => { const i = el.querySelector('#pb-v'); setTimeout(() => i.focus(), 250);
+      el.querySelector('#pb-ok').onclick = () => { fin(i.value.trim()); close(); };
+      new MutationObserver((_, ob) => { if (!el.isConnected) { ob.disconnect(); fin(null); } }).observe(document.body, { childList: true }); });
+});
 
 const NAV_TITLES = {}; // titre d'origine d'un module (menu) → clé du module, pour afficher le nom choisi sur le projet
 // v5.39 : choix de la langue depuis la barre du haut (même liste que Réglages)
@@ -319,6 +328,16 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instal
 async function homeNotices(nAudits) {
   const out = [], now = Date.now();
   const snooze = await db.getMeta('noticeSnooze', {});
+  // v5.44 : invitation à un autre projet (compte existant), demandes à valider (créateurs), projet en lecture seule
+  if (cloud.enabled && navigator.onLine) {
+    const soon = pr => Promise.race([pr.catch(() => null), new Promise(r => setTimeout(() => r(null), 1500))]);
+    const [invs, nReq, u] = await Promise.all([soon(cloud.myInvitations()), cloud.isOwner() ? soon(cloud.pendingRequests()) : null, PROJECT && !cloud.isOwner() ? soon(cloud.usage(PROJECT.id)) : null]);
+    for (const v of invs || []) out.push(`<div class="card notice" data-notice="pinv"><span class="notice-ic">${ic('users', 20)}</span>
+      <span class="grow"><b>Invitation : ${esc(v.project_name || 'projet')}</b><span class="pinv-txt">${esc(v.invited_by_name || '')} vous propose ce projet${v.role === 'admin' ? ' comme admin' : v.job ? ` (${esc(jobName(v.job) || v.job)})` : ''}. Votre compte reste le même.</span>
+      <span class="pinv-btns"><button class="btn primary small-btn" data-pinv="${esc(v.project)}" data-ok="1">Accepter</button><button class="btn small-btn" data-pinv="${esc(v.project)}" data-ok="0">Refuser</button></span></span></div>`);
+    if (nReq) out.push(`<a class="card notice" href="#/people" data-notice="preq"><span class="notice-ic">${ic('users', 20)}</span><span class="grow"><b>${nReq} demande${nReq > 1 ? 's' : ''} d’ajout à valider</b><span class="muted small">Des personnes attendent votre accord pour rejoindre un projet</span></span>${ic('chevron')}</a>`);
+    if (u && u.open === false) out.push(`<div class="card notice warn" data-notice="ro"><span class="notice-ic">${ic('lock', 20)}</span><span class="grow"><b>Projet ${u.state === 'suspended' ? 'suspendu' : 'terminé'} : lecture seule</b><span class="muted small">Vous pouvez consulter et exporter. Pour le rouvrir, contactez l’équipe Atlas.</span></span></div>`);
+  }
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   if (!isStandalone() && !(snooze.install > now) && (ios || installEvt)) out.push(`<div class="card notice" data-notice="install"><span class="notice-ic">${ic('download', 20)}</span>
     <span class="grow"><b>Installez l’app sur l’écran d’accueil</b><span class="muted small">${ios ? 'Touchez Partager ⬆︎ puis « Sur l’écran d’accueil ». ' : ''}Elle s’ouvre plus vite, en plein écran, et vos audits restent protégés.</span></span>
@@ -347,6 +366,12 @@ function bindNotices() {
   view.querySelectorAll('[data-snooze]').forEach(b => b.onclick = async () => {
     const sn = await db.getMeta('noticeSnooze', {}); sn[b.dataset.snooze] = Date.now() + (b.dataset.snooze === 'install' ? 7 : 3) * 864e5;
     await db.setMeta('noticeSnooze', sn); b.closest('.notice').remove();
+  });
+  view.querySelectorAll('[data-pinv]').forEach(b => b.onclick = async () => {
+    const ok = b.dataset.ok === '1';
+    if (!ok && !await confirmBox('Refuser ce projet ?', 'Vous ne le verrez pas. La personne qui vous a invité pourra vous réinviter.', 'Refuser')) return;
+    try { await cloud.answerInvite(b.dataset.pinv, ok); toast(ok ? 'Projet ajouté : choisissez-le dans la liste des projets' : 'Invitation refusée', 4000); if (ok) { await cloud.sync().catch(() => {}); await loadProject(); } render(); }
+    catch (e) { toast(e.message, 4500); }
   });
   view.querySelector('[data-rej]')?.addEventListener('click', async e => { await cloud.clearRejected(); e.target.closest('.notice')?.remove(); });
   view.querySelector('[data-bk]')?.addEventListener('click', async e => { await backupNow(); e.target.closest('.notice')?.remove(); });
@@ -959,7 +984,7 @@ function guideSheet() {
   ];
   openSheet(`<h3>Bienvenue dans ${esc(BRAND.name)}</h3><p class="muted" style="margin-top:-4px">4 onglets en bas de l’écran, c’est tout :</p>
     <div class="guide">${steps.map(([icn, c, t, d]) => `<div class="guide-row"><span class="help-ic" style="--mc:${c}">${ic(icn, 22)}</span><span><b data-i18n-ctx="tab">${t}</b><small>${d}</small></span></div>`).join('')}</div>
-    <p class="muted small" style="margin:10px 2px">Une question ? Le bouton ${ic('lifebuoy', 14)} en haut de l’accueil écrit directement au responsable HSE.</p>
+    <p class="muted small" style="margin:10px 2px">Une question ? Le bouton ${ic('help', 14)} en haut de l’accueil écrit directement au responsable HSE.</p>
     <button class="btn primary block" data-close>J’ai compris</button>`, () => {});
   try { localStorage.setItem('guideSeen', '1'); } catch { /* stockage indisponible */ }
 }
@@ -1069,6 +1094,15 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.44.0', 'Décembre 2026', ['Personnes et places : chaque projet a un nombre de places, et chaque ajout est validé par l’équipe Atlas (ou le projet gère lui-même, si l’équipe Atlas le décide)',
+    'Écran « Personnes et places » pour l’équipe Atlas : demandes à valider, places par projet, tous les comptes, journal téléchargeable',
+    'Une personne qui a déjà un compte accepte ou refuse un nouveau projet depuis son accueil',
+    'Double authentification obligatoire pour gérer des personnes ; bloquer un compte ou donner un mot de passe provisoire : équipe Atlas seulement',
+    'Projet suspendu ou terminé : lecture seule pour tous',
+    'Bouton Aide plus clair (point d’interrogation)']],
+  ['5.43.1', 'Décembre 2026', ['Photos, plans et documents d’entreprise : visibles seulement par les personnes du projet concerné',
+    'Adresses e-mail des collègues : visibles seulement par les personnes qui gèrent l’équipe',
+    'Petites corrections d’affichage (accords au singulier, carte « Hiérarchie d’approbation »)']],
   ['5.43.0', 'Décembre 2026', ['Un rôle par projet : on peut être admin sur un chantier et ouvrier sur un autre, avec la même connexion',
     'Fiche d’une personne : tous ses projets, et sa fonction, ses droits et son N+1 réglés projet par projet',
     'Équipe et accès : la liste suit le projet ouvert ; une personne qui a déjà un compte reçoit le projet sans nouveau lien',
@@ -1472,8 +1506,8 @@ async function vHome() {
   const hello = new Date().getHours() >= 18 ? 'Bonsoir' : 'Bonjour';
   // v4.82 : sur PC le bandeau porte la salutation (le projet se change dans le menu de gauche)
   const pcW = matchMedia('(min-width: 1024px)').matches, today1 = today.charAt(0).toUpperCase() + today.slice(1);
-  setTop(pcW ? { title: hello + (fn ? ' ' + fn : ''), sub: [today1, PROJECT?.name].filter(Boolean).join(' · '), actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide', onClick: () => { location.hash = '#/help'; } }, { icon: 'me', aria: 'Mon compte et réglages', onClick: () => location.hash = '#/settings' }]  }
-    : { title: PROJECT?.name || BRAND.name, sub: PROJECT?.site || 'Changer de projet', onTitle: projectSheet, actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'lifebuoy', aria: 'Aide', onClick: () => { location.hash = '#/help'; } }, { icon: 'me', aria: 'Mon compte et réglages', onClick: () => location.hash = '#/settings' }]  });
+  setTop(pcW ? { title: hello + (fn ? ' ' + fn : ''), sub: [today1, PROJECT?.name].filter(Boolean).join(' · '), actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'help', aria: 'Aide', onClick: () => { location.hash = '#/help'; } }, { icon: 'me', aria: 'Mon compte et réglages', onClick: () => location.hash = '#/settings' }]  }
+    : { title: PROJECT?.name || BRAND.name, sub: PROJECT?.site || 'Changer de projet', onTitle: projectSheet, actions: [{ icon: 'search', aria: 'Rechercher dans toute l’app', onClick: () => globalSearch() }, { icon: 'help', aria: 'Aide', onClick: () => { location.hash = '#/help'; } }, { icon: 'me', aria: 'Mon compte et réglages', onClick: () => location.hash = '#/settings' }]  });
   const nActive = subList.filter(s => !s.archived).length;
   const teamAdmin = cloud.enabled && cloud.isAdmin();
   const prof = cloud.enabled ? await db.getMeta('profiles', {}) : {};
@@ -2081,7 +2115,7 @@ async function vNew(q) {
   const [insps, acts] = await Promise.all([pAll('inspections'), pAll('actions')]);
   const has = subList.some(s => !s.archived);
   view.innerHTML = `<a class="btn primary big new-audit new-zone" href="#/start">${ic('pin')}<span>Audit de zone ou plusieurs entreprises<small>choisir l’endroit sur le plan, puis les entreprises</small></span></a>
-    <div class="section-head"><span>Ou choisissez l’entreprise</span>${has ? `<span class="muted small">${subList.filter(s => !s.archived).length} entreprises</span>` : ''}</div>
+    <div class="section-head"><span>Ou choisissez l’entreprise</span>${has ? `<span class="muted small">${(n => `${n} entreprise${n > 1 ? 's' : ''}`)(subList.filter(s => !s.archived).length)}</span>` : ''}</div>
     ${has ? subGrid(subList, insps, acts) : noCompanyCard()}`;
   bindSubGrid();
   if ($('#kit-in')) $('#kit-in').onchange = e => restoreFile(e.target.files[0], true);
@@ -6490,9 +6524,10 @@ async function vMenu() {
   const C = { observation: obs.length, inspection: insps.length, incident: incs.filter(i => !['closed', 'cancelled'].includes(i.stage)).length, action: acts.filter(a => a.status !== 'Closed').length,
     communication: evs.length, permit: perms.filter(p => ['pending', 'approved'].includes(p.status)).length, rams: rams.filter(r => r.status === 'approved').length,
     equipment: eqs.map(eqNorm).filter(e => eqState(e) === 'overdue').length, hazard: chems.length, subs: null };
+  const CL1 = { observation: 'observation', inspection: 'audit', incident: 'ouvert', action: 'ouverte', communication: 'événement', rams: 'approuvée', hazard: 'produit' }; // v5.43.1 : accord au singulier
   const CL = { observation: 'observations', inspection: 'audits', incident: 'ouverts', action: 'ouvertes', communication: 'événements', permit: 'en cours', rams: 'approuvées', equipment: 'en retard', hazard: 'produits' };
   const row = (href, icon, c, l, s) => `<a class="menu-row" href="${href}"><span class="ib-dot" style="--c:${c}">${ic(icon, 18)}</span><span class="grow"><b>${esc(l)}</b>${s ? `<small>${esc(s)}</small>` : ''}</span>${ic('chevron', 18)}</a>`;
-  const mods = MODULES.filter(m => m.href && modReady(m)).map(m => row(m.href, m.icon, m.c, m.k === 'inspection' ? 'Audits PRT' : m.label, C[m.k] === null || C[m.k] === undefined ? '' : `${C[m.k]} ${CL[m.k]}`));
+  const mods = MODULES.filter(m => m.href && modReady(m)).map(m => row(m.href, m.icon, m.c, m.k === 'inspection' ? 'Audits PRT' : m.label, C[m.k] === null || C[m.k] === undefined ? '' : `${C[m.k]} ${C[m.k] > 1 ? CL[m.k] : (CL1[m.k] || CL[m.k])}`));
   view.innerHTML = `${await kpiStrip(month, avgPct, acts.filter(isLate).length, acts.filter(a => a.status !== 'Closed').length)}
     <div class="section-head"><span>Registres</span></div><div class="card menu-list">${mods.join('')}</div>
     <div class="section-head"><span>Chantier</span></div><div class="card menu-list">
@@ -7834,6 +7869,7 @@ async function vStudio() {
       <div class="ck-tg"><h4>Équipe</h4>
         ${tool('href="#/team"', 'users', 'Personnes et droits', teamOn() ? `${nPeople} compte${nPeople > 1 ? 's' : ''} · inviter, fonctions, projets` : 'Disponible en mode équipe')}
         ${teamOn() ? tool('data-tool="viewas"', 'eye', 'Voir comme…', 'L’écran d’un conducteur, d’un client, d’un HSE') : ''}
+        ${own && cloud.enabled ? tool('href="#/people"', 'users', 'Personnes et places', 'Demandes à valider, places par projet, tous les comptes, journal') : ''}
         ${own && cloud.enabled ? tool('data-tool="links"', 'link', 'Liens de création', 'Donner Atlas à quelqu’un pour qu’il crée son projet') : ''}
         ${own ? tool('href="#/feedback"', 'bulb', 'Retours et idées', nFb ? `${nFb} à traiter` : 'Ce que l’équipe propose ou signale') : ''}</div>
       <div class="ck-tg"><h4>Chantier</h4>
@@ -7902,7 +7938,7 @@ async function vProjects() {
         <span class="mono">${esc(p.code && p.code.length <= 4 ? p.code.toUpperCase() : initialsOf(p.name || p.code || ''))}</span>
         <span class="grow"><b>${esc(p.name)}</b>${p.id === PROJECT?.id ? ' <span class="chip role">Actif</span>' : ''}${p.archived ? ' <span class="chip role insp">Archivé</span>' : ''}
           <span class="muted small">${esc(p.site || '—')}</span>
-          <span class="proj-stats">${n} audit${n > 1 ? 's' : ''} · ${(p.companyIds || []).length} entreprises · ${np} plan${np > 1 ? 's' : ''}</span></span>
+          <span class="proj-stats">${n} audit${n > 1 ? 's' : ''} · ${(p.companyIds || []).length} entreprise${(p.companyIds || []).length > 1 ? 's' : ''} · ${np} plan${np > 1 ? 's' : ''}</span></span>
         ${ic('chevron')}</a>`;
     }).join('')}`;
 }
@@ -9032,7 +9068,7 @@ const isSimpleAcc = (mail = cloud.profile?.email) => String(mail || '').endsWith
 function settingsLayout() {
   // v5.14 : trois groupes fixes. Pour moi (colonne 1), Pour le chantier (colonne 2, admins), puis légal et zone sensible en bas
   const ORDER = [['Mon compte', 'compte', 'me', 'A'], ['Préférences', 'pref', 'gear', 'A'], ['Notifications', 'notif', 'megaphone', 'A'],
-    ['Administration', 'admin', 'shield', 'B'], ['Apparence de l’app', 'look', 'edit', 'B'], ['Audits PRT', 'prt', 'clipboard', 'B'], ['Données et sauvegarde', 'data', 'download', 'B'], ['Aide', 'help', 'lifebuoy', 'A'],
+    ['Administration', 'admin', 'shield', 'B'], ['Apparence de l’app', 'look', 'edit', 'B'], ['Audits PRT', 'prt', 'clipboard', 'B'], ['Données et sauvegarde', 'data', 'download', 'B'], ['Aide', 'help', 'help', 'A'],
     ['Informations légales', 'legal', 'book', 'C'], ['Zone sensible', 'danger', 'trash', 'C']];
   const kids = [...view.children], secs = []; let cur = null; const before = [], after = [];
   for (const el of kids) {
@@ -9061,7 +9097,7 @@ function settingsLayout() {
     ['look', 'Apparence', ['look'], 'Nom et logo de l’app, visibles par toute l’équipe.', 'edit', 'Chantier'],
     ['prt', 'Audits PRT', ['prt'], 'Barème de notation et export des audits.', 'clipboard', 'Chantier'],
     ['data', 'Données', ['data', 'danger'], 'Sauvegardes et effacement des données.', 'download', 'Chantier'],
-    ['help', 'Aide et informations', ['help', 'legal'], 'Guide de démarrage, confidentialité et mentions légales.', 'lifebuoy', 'Autres']];
+    ['help', 'Aide et informations', ['help', 'legal'], 'Guide de démarrage, confidentialité et mentions légales.', 'help', 'Autres']];
   const list = document.createElement('div'); list.className = 'set-secs';
   const pageOf = {}, boxes = {};
   for (const sec of secs) {
@@ -9129,7 +9165,7 @@ async function vSettings() {
     ${cloud.isCompAdmin() ? `<div class="section-head"><span>Mon entreprise</span></div><div class="menu-list set-list"><a href="#/company">${ic('building')}<span class="grow"><b>Mon entreprise</b><small>Personnel, comptes et invitations de mon entreprise</small></span>${ic('chevron')}</a></div>` : ''}
     <div class="section-head"><span>Aide</span></div>
     <div class="menu-list set-list">
-      <button type="button" id="guide">${ic('lifebuoy')}<span class="grow"><b>Guide de démarrage</b><small>Les 4 onglets de l’app en 30 secondes</small></span>${ic('chevron')}</button>
+      <button type="button" id="guide">${ic('book')}<span class="grow"><b>Guide de démarrage</b><small>Les 4 onglets de l’app en 30 secondes</small></span>${ic('chevron')}</button>
     </div>
     <div class="section-head"><span>Audits PRT</span></div>
     <div class="menu-list set-list">
@@ -9284,6 +9320,109 @@ async function shareInvite(email, name, code) {
     el.querySelector('[data-c]').onclick = async () => { try { await navigator.clipboard.writeText(text); toast('Message copié'); } catch { toast('Copie impossible'); } };
   });
 }
+// ---------- v5.44 : Personnes et places — l'écran de l'équipe Atlas (créateurs) ----------
+let PEOPLE_TAB = 'req';
+const MODE_TXT = { validate: 'Validé par l’équipe Atlas', free: 'Le projet gère lui-même' };
+const STATE_TXT = { active: 'Actif', suspended: 'Suspendu', ended: 'Terminé' };
+async function vPeople() {
+  if (!cloud.isOwner()) return vNotFound();
+  setTop({ title: 'Personnes et places', sub: 'Tous les projets', back: '#/projects' });
+  if (!navigator.onLine) { view.innerHTML = `<div class="card empty-state">${ic('users', 32)}<b>Connexion nécessaire</b><span class="small">Cet écran se lit en direct sur le serveur.</span></div>`; return; }
+  view.innerHTML = '<div class="empty">Chargement…</div>';
+  let o; try { o = await cloud.peopleOverview(); } catch (e) { view.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
+  if (!o) return vNotFound();
+  const P = Object.fromEntries(o.projects.map(x => [x.p, x])), pName = id => P[id]?.name || 'Projet supprimé';
+  const seatTxt = x => x.seats ? `${x.used} / ${x.seats}` : `${x.used} · sans limite`;
+  const roleTxt = m => m.role === 'admin' ? 'Admin' : (jobName(m.job) || m.job || 'Utilisateur');
+  const ago = iso => { if (!iso) return 'jamais connecté'; const d = Math.floor((Date.now() - new Date(iso)) / 864e5); return d < 1 ? 'connecté aujourd’hui' : d === 1 ? 'connecté hier' : `connecté il y a ${d} j`; };
+  const tabs = [['req', `Demandes${o.requests.length ? `<span class="n">${o.requests.length}</span>` : ''}`], ['proj', 'Projets'], ['acc', 'Comptes'], ['log', 'Journal']];
+  const body = () => {
+    if (PEOPLE_TAB === 'req') return o.requests.length ? `${o.requests.length > 1 ? `<button type="button" class="btn block" id="pp-all">${ic('check', 18)} Tout accepter (${o.requests.length})</button>` : ''}
+      ${o.requests.map(q => `<div class="card pp-req"><span class="grow"><b>${esc(q.name || cloud.shownId(q.email))}</b>
+        <small>${esc(cloud.shownId(q.email))}${q.account ? ' · a déjà un compte' : ''}</small>
+        <small><b>${esc(pName(q.p))}</b> · ${esc(roleTxt(q))}${q.company ? ' · ' + esc(q.company) : ''}</small>
+        <small class="muted">Demandé par ${esc(q.byName)} le ${dateFR(String(q.at).slice(0, 10))} · ${esc(seatTxt(P[q.p] || { used: 0 }))} places</small></span>
+        <span class="pp-btns"><button type="button" class="btn primary small-btn" data-rq="${esc(q.id)}" data-ok="1">Accepter</button><button type="button" class="btn small-btn" data-rq="${esc(q.id)}" data-ok="0">Refuser</button></span></div>`).join('')}`
+      : `<div class="card empty-state">${ic('check', 32)}<b>Aucune demande</b><span class="small">Quand un admin de projet veut ajouter quelqu’un, la demande arrive ici.</span></div>`;
+    if (PEOPLE_TAB === 'proj') return o.projects.filter(x => !x.archived).map(x => { const full = x.seats && x.used + x.pending >= x.seats;
+      return `<button type="button" class="card pp-proj ${x.open ? '' : 'off'}" data-pl="${esc(x.p)}"><span class="grow"><b>${esc(x.name)}</b>
+        <small>${x.ownerEmail ? esc(cloud.shownId(x.ownerEmail)) : 'Projet interne'} · ${MODE_TXT[x.mode]}${x.ends_on ? ' · fin le ' + dateFR(x.ends_on) : ''}</small></span>
+        <span class="pp-seat ${full ? 'full' : ''}">${esc(seatTxt(x))}${x.pending ? `<small>+${x.pending} en attente</small>` : ''}</span>${x.state !== 'active' || !x.open ? `<span class="chip role danger-chip">${x.state === 'active' ? 'Terminé' : STATE_TXT[x.state]}</span>` : ''}${ic('chevron', 18)}</button>`; }).join('');
+    if (PEOPLE_TAB === 'acc') return `<div class="a-search">${ic('search', 18)}<input class="in" id="pp-q" type="search" placeholder="Nom, e-mail, projet…" aria-label="Rechercher un compte" autocomplete="off"></div>
+      <div id="pp-acc">${o.accounts.map(a => `<a class="card link member-card pp-acc" href="#/member/${esc(a.id)}" data-k="${esc([a.name, a.email, ...a.projects.map(m => pName(m.p))].join(' ').toLowerCase())}">
+        <span class="avatar ${a.owner || a.global ? 'admin' : ''}">${initialsOf(a.name || a.email)}</span><span class="grow"><span class="pp-name"><b>${esc(a.name || cloud.shownId(a.email))}</b>
+        ${a.owner ? ' <span class="chip role">Équipe Atlas</span>' : a.global ? ' <span class="chip role">Admin général</span>' : ''}${a.active ? '' : ' <span class="chip role danger-chip">Bloqué</span>'}${!a.mfa && (a.owner || a.global || a.projects.some(m => m.role === 'admin')) ? ' <span class="chip role warn-chip">Sans 2FA</span>' : ''}</span>
+        <small class="ellip">${esc(cloud.shownId(a.email))} · ${esc(ago(a.last))}</small>
+        <small class="ellip">${a.projects.length ? a.projects.map(m => `${esc(pName(m.p))} · ${esc(roleTxt(m))}`).join(' — ') : 'Aucun projet'}</small></span>${ic('chevron', 18)}</a>`).join('')}</div>
+      ${o.invites.length ? `<div class="section-head"><span>Invitations en attente</span><span class="muted small">${o.invites.length}</span></div>${o.invites.map(i => `<div class="card member-card pp-acc"><span class="avatar pending">${ic('clock', 18)}</span><span class="grow"><b>${esc(i.name || cloud.shownId(i.email))}</b><small>${esc(pName(i.p))} · ${esc(roleTxt(i))} · ${i.account ? 'doit accepter dans son app' : 'n’a pas encore créé son compte'}</small></span></div>`).join('')}` : ''}`;
+    return `<p class="muted small" style="margin:0 4px 10px">Chaque ajout, retrait, changement de rôle et décision est écrit ici par le serveur. Personne ne peut le modifier.</p>
+      <button type="button" class="btn block" id="pp-xls">${ic('download', 18)} Télécharger le journal (Excel)</button><div id="pp-log" class="card pp-log"><div class="empty">Chargement…</div></div>`;
+  };
+  const draw = () => {
+    view.innerHTML = `${mfaGate()}<div class="seg pp-tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" aria-selected="${PEOPLE_TAB === k}" class="${PEOPLE_TAB === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body()}`;
+    if (PEOPLE_TAB === 'log') cloud.peopleLog(null, 100).then(rows => { const box = $('#pp-log'); if (!box) return;
+      box.innerHTML = rows.length ? rows.map(r => `<div class="pp-line"><small class="muted">${new Date(r.at).toLocaleString('fr-BE', { dateStyle: 'short', timeStyle: 'short' })}${r.project_name ? ' · ' + esc(r.project_name) : ''}</small>
+        <span><b>${esc(r.action)}</b> · ${esc(r.target_name || cloud.shownId(r.email || '') || '—')}</span><small class="muted">par ${esc(r.actor_name)}</small></div>`).join('') : '<div class="empty">Rien pour l’instant</div>'; }).catch(e => { const box = $('#pp-log'); if (box) box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+    const q = $('#pp-q'); if (q) q.oninput = () => { const w = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean); view.querySelectorAll('#pp-acc [data-k]').forEach(c => { c.hidden = !w.every(x => c.dataset.k.includes(x)); }); };
+  };
+  draw();
+  const decide = async (id, ok) => { await cloud.decideRequest(id, ok); o.requests = o.requests.filter(q => q.id !== id); };
+  view.addEventListener('click', async e => {
+    const tb = e.target.closest('[data-tab]'); if (tb) { PEOPLE_TAB = tb.dataset.tab; return draw(); }
+    const rq = e.target.closest('[data-rq]');
+    if (rq) {
+      const ok = rq.dataset.ok === '1', q = o.requests.find(x => x.id === rq.dataset.rq);
+      let why = null;
+      if (!ok) { why = await promptBox('Refuser cette demande ?', 'Motif (facultatif), noté dans le journal', ''); if (why === null) return; }
+      try { await cloud.decideRequest(rq.dataset.rq, ok, why); o.requests = o.requests.filter(x => x.id !== rq.dataset.rq); toast(ok ? (q?.account ? 'Accepté : la personne accepte le projet dans son app' : 'Accepté : l’invitation est dans l’équipe du projet') : 'Demande refusée', 4500); o = await cloud.peopleOverview().catch(() => o); draw(); }
+      catch (x) { toast(x.message, 5000); }
+      return;
+    }
+    if (e.target.closest('#pp-all')) {
+      if (!await confirmBox(`Accepter les ${o.requests.length} demandes ?`, 'Chaque personne reçoit son accès. Une demande sur un projet complet est refusée par le serveur et reste dans la liste.', 'Tout accepter', 'primary')) return;
+      let ko = 0; for (const q of [...o.requests]) { try { await decide(q.id, true); } catch { ko++; } }
+      o = await cloud.peopleOverview().catch(() => o); draw(); toast(ko ? `${ko} demande${ko > 1 ? 's' : ''} non acceptée${ko > 1 ? 's' : ''} (projet complet ?)` : 'Toutes les demandes sont acceptées', 4500); return;
+    }
+    const pl = e.target.closest('[data-pl]'); if (pl) return planSheet(P[pl.dataset.pl], async () => { o = await cloud.peopleOverview().catch(() => o); draw(); });
+    if (e.target.closest('#pp-xls')) {
+      try { toast('Préparation du journal…'); const rows = await cloud.peopleLog(null, 5000), XLSX = await lib('xlsx'), wb = XLSX.utils.book_new();
+        const sh = XLSX.utils.aoa_to_sheet([['Journal des personnes — ' + BRAND.name], [`Édité le ${dateFR(todayISO())} · ${rows.length} ligne${rows.length > 1 ? 's' : ''}`], [],
+          ['Date', 'Projet', 'Action', 'Personne', 'E-mail', 'Fait par', 'Détail'],
+          ...rows.map(r => [new Date(r.at).toLocaleString('fr-BE'), r.project_name || '', r.action, r.target_name || '', cloud.shownId(r.email || ''), r.actor_name, Object.entries(r.detail || {}).map(([k, v]) => `${k} : ${Array.isArray(v) ? v.join(' → ') : v ?? ''}`).join(' ; ')])]);
+        sh['!cols'] = [18, 22, 26, 22, 28, 20, 50].map(wch => ({ wch })); XLSX.utils.book_append_sheet(wb, sh, 'Journal');
+        XLSX.writeFile(wb, `Journal-personnes-${todayISO()}.xlsx`); } catch (x) { toast('Export impossible : ' + (x?.message || x), 5000); }
+    }
+  });
+}
+/** v5.44 : places, mode, état et fin d'un projet (créateurs) */
+function planSheet(x, done) {
+  if (!x) return;
+  openSheet(`<h3>${esc(x.name)}</h3><p class="muted small" style="margin-top:0">${x.used} place${x.used > 1 ? 's' : ''} prise${x.used > 1 ? 's' : ''}${x.pending ? ` · ${x.pending} demande${x.pending > 1 ? 's' : ''} en attente` : ''}. Le serveur fait respecter ces règles.</p>
+    <label class="f" for="pl-seats" style="margin-top:0">Nombre de places <span class="muted small">(vide = sans limite)</span></label>
+    <input class="in" id="pl-seats" type="number" inputmode="numeric" min="1" max="5000" value="${x.seats || ''}">
+    <label class="f">Ajout des personnes</label>
+    <div class="seg" id="pl-mode">${Object.entries(MODE_TXT).map(([k, l]) => `<button type="button" data-m="${k}" class="${x.mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <p class="muted small" style="margin:6px 2px 0">« Le projet gère lui-même » : son admin ajoute ses gens sans vous demander, dans la limite des places. Il ne peut jamais nommer un admin.</p>
+    <label class="f">État</label>
+    <div class="seg" id="pl-state">${Object.entries(STATE_TXT).map(([k, l]) => `<button type="button" data-s="${k}" class="${x.state === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <p class="muted small" style="margin:6px 2px 0">Suspendu ou terminé : tout le monde peut consulter et exporter, personne ne peut plus rien modifier, sauf vous.</p>
+    <label class="f" for="pl-end">Fin du projet <span class="muted small">(facultatif, lecture seule après cette date)</span></label>
+    <input class="in" id="pl-end" type="date" value="${x.ends_on || ''}">
+    <label class="f" for="pl-note">Note interne <span class="muted small">(contrat, facture…)</span></label>
+    <input class="in" id="pl-note" maxlength="300" value="${esc(x.note || '')}">
+    <div style="display:grid;gap:10px;margin-top:14px"><button class="btn primary block" id="pl-go">Enregistrer</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+    for (const g of ['#pl-mode', '#pl-state']) el.querySelectorAll(`${g} button`).forEach(b => b.onclick = () => el.querySelectorAll(`${g} button`).forEach(y => y.classList.toggle('on', y === b)));
+    el.querySelector('#pl-go').onclick = async () => {
+      const sv = el.querySelector('#pl-seats').value.trim(), seats = sv === '' ? 0 : Math.round(+sv);
+      if (sv !== '' && (seats < 1 || seats > 5000)) return toast('Nombre de places : de 1 à 5000, ou vide');
+      if (seats && seats < x.used && !await confirmBox(`Moins de places que de personnes (${x.used}) ?`, 'Personne n’est retiré, mais plus aucun ajout ne sera possible.', 'Enregistrer', 'primary')) return;
+      const state = el.querySelector('#pl-state .on')?.dataset.s, end = el.querySelector('#pl-end').value;
+      if (state !== 'active' && x.state === 'active' && !await confirmBox(`${STATE_TXT[state]} : lecture seule ?`, 'Plus personne ne pourra rien créer ni modifier sur ce projet, sauf vous.', 'Confirmer')) return;
+      try { await cloud.planSet(x.p, { seats, mode: el.querySelector('#pl-mode .on')?.dataset.m, state, ends: end || null, clearEnds: !end, note: el.querySelector('#pl-note').value }); close(); toast('Enregistré'); done?.(); }
+      catch (e) { toast(e.message, 5000); }
+    };
+  });
+}
 // ---------- v5.30 : liens de création (créateurs) et remise d'un projet (FS-DIST-01, 04, 15) ----------
 const createLinkURL = code => `${location.origin}${location.pathname}#/go/${code}`;
 const linkState = l => l.revoked ? ['off', 'Retiré'] : l.used_at ? ['ok', 'Utilisé'] : new Date(l.expires_at) < new Date() ? ['off', 'Expiré'] : ['run', 'En attente'];
@@ -9296,7 +9435,7 @@ async function linksSheet() {
     <p class="muted small" style="margin-top:0">Un lien permet à une personne de créer <b>son</b> projet et d’en devenir propriétaire. Il ne sert qu’une fois. Vous gardez la main sur tous les projets.</p>
     <button class="btn primary block" id="lk-new">${ic('plus', 18)} Nouveau lien</button>
     <div class="lk-list">${list.map(l => { const [c, t] = linkState(l); return `<div class="lk-row"><span class="grow"><b>${esc(l.note || 'Lien sans nom')}</b>
-      <small>${l.used_at ? `${esc(l.used_email || '')} · ${esc(projects.find(p => p.id === l.project_id)?.name || 'projet créé')}` : `Valable jusqu’au ${dateFR(String(l.expires_at).slice(0, 10))}`}${Object.keys(l.locks || {}).filter(k => l.locks[k]).length ? ' · ' + ic('lock', 12) + ' ' + Object.keys(l.locks).filter(k => l.locks[k]).map(k => LOCK_TXT[k]).join(' · ') : ''}</small></span>
+      <small>${l.seats ? `${l.seats} places · ${l.people_mode === 'free' ? 'gère lui-même' : 'validé par nous'} · ` : ''}${l.used_at ? `${esc(l.used_email || '')} · ${esc(projects.find(p => p.id === l.project_id)?.name || 'projet créé')}` : `Valable jusqu’au ${dateFR(String(l.expires_at).slice(0, 10))}`}${Object.keys(l.locks || {}).filter(k => l.locks[k]).length ? ' · ' + ic('lock', 12) + ' ' + Object.keys(l.locks).filter(k => l.locks[k]).map(k => LOCK_TXT[k]).join(' · ') : ''}</small></span>
       <span class="lk-st ${c}">${t}</span>${!l.used_at && !l.revoked && c === 'run' ? `<button type="button" class="btn small-btn" data-lshow="${esc(l.id)}">Envoyer</button><button type="button" class="btn small-btn" data-lrev="${esc(l.id)}">Retirer</button>` : ''}</div>`; }).join('') || '<p class="muted small">Aucun lien pour le moment.</p>'}</div>
     <button class="btn block" data-close style="margin-top:12px">Fermer</button>`, (el, close) => {
     el.querySelector('#lk-new').onclick = () => { close(); newLinkSheet(projects); };
@@ -9316,15 +9455,24 @@ function newLinkSheet(projects) {
     <label class="f" for="nl-tpl">Réglages de départ</label>
     <select class="in" id="nl-tpl"><option value="standard">Chantier type (réglages d’origine d’Atlas)</option><option value="blank">Vierge (aucune signature, tout à régler)</option>${projects.map(p => `<option value="copy:${esc(p.id)}">Copie des réglages de « ${esc(p.name)} »</option>`).join('')}</select>
     <p class="muted small" style="margin:6px 2px 0">Une copie reprend fonctions, organigramme, qui valide quoi, modules et apparence. Jamais les personnes ni les fiches.</p>
+    <label class="f" for="nl-seats">Nombre de places</label>
+    <input class="in" id="nl-seats" type="number" inputmode="numeric" min="1" max="5000" value="10">
+    <p class="muted small" style="margin:6px 2px 0">Comptes et invitations en attente du projet. Vous, les créateurs, ne comptez pas.</p>
+    <label class="f">Ajout des personnes</label>
+    <div class="seg" id="nl-mode"><button type="button" data-m="validate" class="on">Validé par nous</button><button type="button" data-m="free">Il gère lui-même</button></div>
+    <label class="f" for="nl-end">Fin du projet <span class="muted small">(facultatif)</span></label>
+    <input class="in" id="nl-end" type="date">
     <label class="f">Ce que la personne ne pourra pas changer</label>
     <div class="check-grid" data-srch="1">${Object.entries(LOCK_TXT).map(([k, l]) => `<label class="check-item"><input type="checkbox" data-lock="${k}"><span>${ic('lock', 14)} ${esc(l)}</span></label>`).join('')}</div>
     <p class="muted small" style="margin:6px 2px 0">Rien de coché = liberté totale. Vous pourrez toujours tout corriger vous-même.</p>
     <div style="display:grid;gap:10px;margin-top:14px"><button class="btn primary block" id="nl-go">Créer le lien</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+    el.querySelectorAll('#nl-mode [data-m]').forEach(b => b.onclick = () => el.querySelectorAll('#nl-mode [data-m]').forEach(x => x.classList.toggle('on', x === b)));
     el.querySelector('#nl-go').onclick = async () => {
+      const seats = Math.round(+el.querySelector('#nl-seats').value || 0); if (seats < 1 || seats > 5000) return toast('Nombre de places : de 1 à 5000');
       const locks = {}; el.querySelectorAll('[data-lock]').forEach(x => { if (x.checked) locks[x.dataset.lock] = true; });
       const days = +el.querySelector('#nl-days').value || 14;
       try {
-        const l = await cloud.createLink({ note: el.querySelector('#nl-note').value.trim().slice(0, 120), template: el.querySelector('#nl-tpl').value, locks, expires_at: new Date(Date.now() + days * 864e5).toISOString() });
+        const l = await cloud.createLink({ note: el.querySelector('#nl-note').value.trim().slice(0, 120), template: el.querySelector('#nl-tpl').value, locks, seats, people_mode: el.querySelector('#nl-mode .on')?.dataset.m || 'validate', ends_on: el.querySelector('#nl-end').value || null, expires_at: new Date(Date.now() + days * 864e5).toISOString() });
         close(); showLink(l);
       } catch (x) { toast(x.message, 4000); }
     };
@@ -9379,7 +9527,7 @@ function handOverSheet(p, done) {
     <p class="muted small" style="margin-top:0">La personne devient propriétaire : elle règle tout le projet (sauf les verrous) et invite son équipe. Elle ne voit aucun autre projet. Vous gardez la main.</p>
     <label class="f" for="ho-n">Nom et prénom</label><input class="in" id="ho-n" maxlength="80" autocomplete="off">
     <label class="f" for="ho-e">Adresse e-mail</label><input class="in" id="ho-e" type="email" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="off">
-    <p class="muted small" style="margin:6px 2px 0">Si la personne a déjà un compte limité à ce projet, il devient propriétaire. Un compte qui travaille sur d’autres projets est refusé.</p>
+    <p class="muted small" style="margin:6px 2px 0">Si la personne a déjà un compte Atlas, elle accepte le projet dans son app. Si elle est déjà dans l’équipe, elle devient propriétaire tout de suite.</p>
     ${locksPickHTML(p.locks)}
     <p class="login-err" id="ho-err"></p>
     <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="ho-go">Remettre le projet</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
@@ -9390,7 +9538,7 @@ function handOverSheet(p, done) {
         p.locks = locksPicked(el); await db.put('projects', p); if (PROJECT?.id === p.id) PROJECT.locks = p.locks; // v5.33 : verrous choisis à la remise (créateur)
         const r = await cloud.handOver(p.id, e, n); close();
         p.projOwnerEmail = r.email; await db.put('projects', p).catch(() => {}); done?.();
-        if (r.code) shareInvite(r.email, n, r.code); else toast(`${n || r.email} est propriétaire du projet`, 4000);
+        if (r.code) shareInvite(r.email, n, r.code); else toast(r.consent ? `${n || r.email} doit accepter le projet dans son app` : `${n || r.email} est propriétaire du projet`, 4500);
       } catch (x) { el.querySelector('#ho-err').textContent = x.message; }
     };
   });
@@ -9501,10 +9649,16 @@ function bindAccessMatrix(state, onChange) {
   });
 }
 /** v5.14 : un admin de chantier ne gère que les comptes dont tous les chantiers sont les siens */
-function canManage(p) {
-  if (cloud.isOwner()) return true; if (!p) return false;
-  const sc = cloud.myScope(); if (p.role === 'admin' || p.owner) return false; if (!sc) return true;
-  return Array.isArray(p.projects) && p.projects.length > 0 && p.projects.every(x => sc.includes(x));
+function canManage(p) { return !!p && cloud.isOwner(); } // v5.44 : bloquer, supprimer, mot de passe provisoire, 2FA → l'équipe Atlas seulement
+/** v5.44 : bandeau quand la double authentification manque (obligatoire pour gérer des personnes) */
+const mfaGate = () => cloud.enabled && !cloud.mfaStrict() ? `<a class="card notice warn" href="#/settings"><span class="notice-ic">${ic('shield', 20)}</span><span class="grow"><b>Double authentification obligatoire</b><span class="muted small">Pour ajouter, changer ou retirer des personnes, activez-la dans Réglages. Deux minutes, avec une app de codes.</span></span>${ic('chevron')}</a>` : '';
+/** v5.44 : places du projet — « 7 / 10 places · validé par l'équipe Atlas » */
+function seatCardHTML(u) {
+  if (!u) return '';
+  const pct = u.seats ? Math.min(100, Math.round(((u.used + u.pending) / u.seats) * 100)) : 0, full = u.seats && u.used + u.pending >= u.seats;
+  return `<div class="card seat-card ${full ? 'full' : ''}"><span class="grow"><b>${u.seats ? `${u.used} / ${u.seats} places` : `${u.used} place${u.used > 1 ? 's' : ''} · sans limite`}</b>
+    <small>${u.open === false ? 'Projet en lecture seule' : u.mode === 'free' ? 'Le projet ajoute ses personnes lui-même' : 'Chaque ajout est validé par l’équipe Atlas'}${u.pending ? ` · ${u.pending} en attente` : ''}${full ? ' · complet' : ''}</small></span>
+    ${u.seats ? `<span class="seat-bar" role="img" aria-label="${pct} % des places"><i style="width:${pct}%"></i></span>` : ''}</div>`;
 }
 /** v5.43 : régler une personne SUR un projet — créateur, ou admin de ce projet (un autre admin du projet : seulement par son propriétaire) */
 function canEditIn(p, sp, projects = []) {
@@ -9644,12 +9798,17 @@ async function vTeam(target, opts) {
   let t;
   try { t = await cloud.team(opts.projId || PROJECT?.id); } catch (e) { console.error('team', e); V.innerHTML = `<div class="card empty-state">${ic('users', 32)}<b>Connexion nécessaire</b><span class="small">La gestion de l’équipe se fait en ligne. Vérifiez la connexion puis rouvrez cet écran.</span></div>`; return; }
   const [insps, projects] = await Promise.all([db.all('inspections'), db.all('projects')]);
-  const pending = t.invites.filter(i => !t.profiles.some(p => p.email === i.email)); // v5.43 : l'équipe du projet (un rôle par projet)
+  const pending = t.invites.filter(i => i.state === 'invite' && !t.profiles.some(p => p.email === i.email)); // v5.43 : l'équipe du projet (un rôle par projet)
+  const asked = t.invites.filter(i => i.state === 'request'), toAccept = t.invites.filter(i => i.state === 'consent'); // v5.44
+  const use = await cloud.usage(opts.projId || PROJECT?.id).catch(() => null);
   const initials = n => esc((n || '?').split(/[\s.@]+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase());
   // v5.7 : équipe nombreuse — audits rangés par personne une seule fois, liste par 50 avec recherche
   const byOwner = new Map(); insps.forEach(i => { if (!byOwner.has(i.owner)) byOwner.set(i.owner, []); byOwner.get(i.owner).push(i); });
-  V.innerHTML = `
-    <a class="btn primary big" href="#/invite">${ic('plus')} Inviter une personne</a>
+  const waitCard = (i, why) => `<div class="card member-card"><span class="avatar pending">${ic('clock', 18)}</span>
+    <span class="grow"><b>${esc(i.name || cloud.shownId(i.email))}</b><span class="muted small ellip">${esc(cloud.shownId(i.email))}</span><span class="member-meta">${esc([i.role === 'admin' ? 'Admin du projet' : jobName(i.job) || i.job, why].filter(Boolean).join(' · '))}</span></span>
+    <span class="col-btns"><button class="btn small-btn danger" data-del="${esc(i.email)}" aria-label="Annuler">${ic('x', 18)}</button></span></div>`;
+  V.innerHTML = `${mfaGate()}${seatCardHTML(use)}
+    <a class="btn primary big" href="#/invite">${ic('plus')} ${use && use.mode !== 'free' && !cloud.isOwner() ? 'Demander l’ajout d’une personne' : 'Inviter une personne'}</a>
     ${target ? '' : `<a class="card link levels-link" href="${PROJECT ? `#/project/${esc(PROJECT.id)}/org` : "#/levels"}"><span class="help-ic" style="--mc:#4C2FA8">${ic('shield', 22)}</span><span class="grow"><b>Hiérarchie d’approbation</b><small class="muted">Qui est au-dessus de qui pour vérifier et approuver</small></span>${ic('chevron', 18)}</a>`}
     <div class="section-head"><span>Membres</span><span class="muted small">${t.profiles.length}</span></div>
     ${t.profiles.length > 12 ? `<div class="a-search tm-search">${ic('search', 18)}<input class="in" id="tm-q" type="search" placeholder="Rechercher un nom, une fonction, une entreprise…" aria-label="Rechercher un membre" autocomplete="off" enterkeyhint="search"></div>` : ''}
@@ -9665,6 +9824,8 @@ async function vTeam(target, opts) {
         ${ic('chevron')}</a>`;
     }).join('')}</div>
     <button type="button" class="btn block lt-more" id="tm-more" hidden>Afficher 50 de plus</button>
+    ${asked.length ? `<div class="section-head"><span>En attente de l’équipe Atlas</span><span class="muted small">${asked.length}</span></div>${asked.map(i => waitCard(i, 'demande envoyée le ' + dateFR(String(i.created_at || '').slice(0, 10)))).join('')}` : ''}
+    ${toAccept.length ? `<div class="section-head"><span>À accepter par la personne</span><span class="muted small">${toAccept.length}</span></div>${toAccept.map(i => waitCard(i, 'a déjà un compte : accepte dans son app')).join('')}` : ''}
     ${pending.length ? `<div class="section-head"><span>Invitations en attente</span><span class="muted small">${pending.length}</span></div>
       ${pending.map(i => `<div class="card member-card"><span class="avatar pending">${ic('clock', 18)}</span>
         <span class="grow"><b>${esc(i.name || i.email)}</b><span class="muted small ellip">${esc(cloud.shownId(i.email))}</span><span class="member-meta">${esc(permSummary(i))} · ${esc(projSummary(i.projects, projects))}</span></span>
@@ -9679,7 +9840,7 @@ async function vTeam(target, opts) {
   V.addEventListener('click', async e => {
     const r = e.target.closest('[data-resend]'); if (r) return shareInvite(r.dataset.resend, r.dataset.name, r.dataset.code);
     const d = e.target.closest('[data-del]');
-    if (d && await confirmBox('Annuler cette invitation ?', esc(d.dataset.del), 'Annuler l’invitation')) {
+    if (d && await confirmBox('Annuler ?', esc(cloud.shownId(d.dataset.del)), 'Annuler', 'danger')) {
       try { await cloud.removeInvite(d.dataset.del); render(); } catch (err) { toast(err.message, 4000); }
     }
   });
@@ -9715,10 +9876,12 @@ async function vLevels() {
 }
 async function vInvite() {
   if (!cloud.isAdmin()) return vNotFound();
-  setTop({ title: 'Inviter une personne', back: '#/team' });
+  const use = await cloud.usage(PROJECT?.id).catch(() => null), asks = cloud.enabled && !cloud.isOwner() && use?.mode !== 'free'; // v5.44
+  setTop({ title: asks ? 'Demander un ajout' : 'Inviter une personne', back: '#/team' });
   const projects = await db.all('projects');
   const state = { role: 'inspector', perms: { audit: true, details: false, export: true, actions: true }, projects: PROJECT ? [PROJECT.id] : null, job: '', company: '', manager: null };
-  view.innerHTML = `
+  view.innerHTML = `${mfaGate()}${seatCardHTML(use)}
+    ${asks ? `<p class="muted small" style="margin:0 4px 10px">${ic('shield', 14)} L’équipe Atlas valide chaque ajout. La personne reçoit son accès dès que c’est accepté : vous le verrez dans l’équipe.</p>` : ''}
     <div class="card">
       <label class="f" style="margin-top:0">Nom et prénom</label><input class="in" id="t-name" autocomplete="off" placeholder="ex. Jan Peeters">
       <label class="f">Email <span class="muted small">(facultatif)</span></label><input class="in" id="t-mail" type="email" inputmode="email" autocomplete="off" placeholder="prenom.nom@…">
@@ -9728,7 +9891,7 @@ async function vInvite() {
       <label class="f">Supérieur direct (N+1)</label>
       <div class="who-box" style="margin-top:0" id="i-mgr-box"></div></div>
     <div class="card">${(state._tpl = (await db.getMeta('roleTemplates')) || [], accessForm(state, projects))}</div>
-    <button class="btn primary big" id="t-go">${ic('share')} Créer l’invitation et envoyer le lien</button>`;
+    <button class="btn primary big" id="t-go">${ic(asks ? 'send' : 'share')} ${asks ? 'Envoyer la demande' : 'Créer l’invitation et envoyer le lien'}</button>`;
   bindAccessForm(state, () => {}); bindJobForm(state, () => {});
   const drawMgr = () => { $('#i-mgr-box').innerHTML = `<button type="button" class="who-row" id="i-mgr"><span class="p-av ${state.manager ? '' : 'none'}">${state.manager ? initialsOf(personFull(state.manager)) : ic('user', 18)}</span>
     <span class="grow"><b>${state.manager ? esc(personFull(state.manager)) : '<span class="muted">Aucun</span>'}</b><small>${state.manager ? esc(jobLabel(DIR[state.manager])) : 'Pourra vérifier ce que fait cette personne'}</small></span><span class="who-edit">${state.manager ? 'Changer' : 'Choisir'}</span></button>`;
@@ -9740,11 +9903,15 @@ async function vInvite() {
       if (name.length < 3) return toast('Indiquez le nom et prénom');
       mail = newLogin(name);
     } else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return toast('Adresse email invalide');
+    if (state.role !== 'admin' && !state.job) return toast('Choisissez une fonction'); // v5.44 : pas de droits « par défaut »
     try {
       const r = await cloud.invite(mail, name, state.role, state.role === 'admin' ? null : state.perms, state.projects, state.job, state.company, state.manager);
       history.replaceState(null, '', '#/team'); render();
       // v5.43 : la personne a déjà un compte Atlas → le projet apparaît dans son app, pas de lien à envoyer
-      if (r?.account) toast('Déjà un compte Atlas : le projet apparaît dans son app', 4500); else shareInvite(mail.toLowerCase(), name);
+      if (r?.request) toast('Demande envoyée à l’équipe Atlas', 4500);
+      else if (r?.consent) toast('Cette personne a déjà un compte : elle accepte le projet dans son app', 5000);
+      else if (r?.member) toast('Mis à jour');
+      else shareInvite(mail.toLowerCase(), name);
     } catch (e) { toast(e.message, 4000); }
   };
 }
@@ -9878,7 +10045,9 @@ async function vMember(id) {
     ${p.id === cloud.uid() ? '<div class="card small">C’est votre compte : vos droits d’administrateur ne peuvent pas être modifiés ici.</div>' : !canEditIn(p, SP, projects) ? `<div class="card small">${p.role === 'admin' ? 'Ce compte est administrateur : seul un créateur de l’app peut le modifier.' : 'Vous ne gérez pas ce projet : seul son admin ou un créateur peut modifier l’accès de cette personne ici.'}</div>` : `
     <div class="card">${(state._tpl = (await db.getMeta('roleTemplates')) || [], state._subs = (await db.all('subs')).filter(x => !x.deleted && !x.archived && x.name).sort((a, b) => a.name.localeCompare(b.name)), accessForm(state, projects))}</div>
     <p class="muted small" style="text-align:center;margin:8px 0 4px">${ic('check', 14)} Enregistré automatiquement · effet à la prochaine ouverture de l’app</p>
-    <div class="section-head"><span>Accès au compte</span></div>
+    ${SP && id !== cloud.uid() ? `<div class="section-head"><span>Sur ce projet</span></div>
+    <div class="menu-list set-list"><button type="button" id="m-rm" class="is-danger">${ic('x')}<span class="grow"><b>Retirer de ${esc(pName(SP))}</b><small>Son compte et ses fiches restent. Sa place se libère.</small></span></button></div>` : ''}
+    ${canManage(p) ? `    <div class="section-head"><span>Accès au compte</span></div>
     <div class="menu-list set-list">
       ${!canManage(p) || id === cloud.uid() ? '' : `<button type="button" id="m-pw">${ic('lock')}<span class="grow"><b>Mot de passe provisoire</b><small>Si la personne a oublié le sien</small></span>${ic('chevron')}</button>`}
       ${!canManage(p) || id === cloud.uid() ? '' : `<button type="button" id="m-mfa">${ic('shield')}<span class="grow"><b>Retirer la double authentification</b><small>Si la personne a perdu ou changé de téléphone</small></span>${ic('chevron')}</button>`}
@@ -9887,7 +10056,7 @@ async function vMember(id) {
     <div class="section-head"><span>Zone sensible</span></div>
     <div class="menu-list set-list">
       <button type="button" id="m-del" class="is-danger">${ic('trash')}<span class="grow"><b>Supprimer définitivement le compte</b><small>Droit à l’effacement (RGPD) · ses fiches HSE sont conservées</small></span></button>
-    </div>`}`;
+    </div>` : `<p class="muted small" style="margin:8px 4px">Bloquer le compte, mot de passe provisoire ou suppression : demandez à l’équipe Atlas.</p>`}`}`;
   const saveJob = debounce(async () => {
     try { await cloud.setAccess(id, { project: SP, job: state.job, company: state.company, ...(p.role !== 'admin' && p.id !== cloud.uid() ? { perms: state.perms } : {}) }); await cloud.refreshDirectory().catch(() => {}); toast('Fonction et droits mis à jour'); } catch (e) { toast(e.message, 4000); }
   }, 700);
@@ -9931,6 +10100,10 @@ async function vMember(id) {
   onCleanup(() => save.flush && pendingSaves.has(save) && save.flush());
   if ($('#a-role')) bindAccessForm(state, save);
   if (!canManage(p) && id !== cloud.uid()) view.querySelectorAll('#m-act, #m-del').forEach(e => { e.hidden = true; });
+  $('#m-rm')?.addEventListener('click', async () => {
+    if (!await confirmBox(`Retirer ${esc(p.name || p.email)} de ${esc(pName(SP))} ?`, 'La personne ne verra plus ce projet. Son compte, ses autres projets et ses fiches restent.', 'Retirer')) return;
+    try { await cloud.removeMember(id, SP); toast('Retiré du projet'); location.hash = '#/team'; } catch (e) { toast(e.message, 5000); }
+  });
   $('#m-pw')?.addEventListener('click', async () => {
     const pw = 'HSE-' + Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
     if (!await confirmBox('Créer un mot de passe provisoire ?', `${esc(p.name || p.email)} ne pourra plus utiliser son ancien mot de passe.`, 'Créer', 'primary')) return;
@@ -10556,6 +10729,7 @@ const routes = [
   [/^\/plan\/([^/]+)\/zones$/, vZones, 'home'],
   [/^\/companies$/, vCompanies, 'more'],
   [/^\/team$/, vTeam, 'more'],
+  [/^\/people$/, vPeople, 'more'],
   [/^\/invite$/, vInvite, 'home'],
   [/^\/company$/, vMyCompany, 'home'],
   [/^\/member\/([^/]+)$/, vMember, 'home'],
