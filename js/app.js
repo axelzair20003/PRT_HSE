@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.54.0';
+export const APP_VERSION = '5.55.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1133,6 +1133,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.55.0', 'Décembre 2026', ['Audit complet : page Aide protégée contre des contacts d’urgence mal enregistrés', 'Une trentaine de textes encore en français traduits en anglais et en néerlandais', 'Zones de toucher agrandies à 44 px (langue, synchronisation, choix à boutons)']],
   ['5.54.0', 'Décembre 2026', ['Confier un projet : l’adresse e-mail est vérifiée avant tout enregistrement', 'Confidentialité et conditions d’utilisation mises à jour : assistant IA en test, projets payants, lecture seule sans paiement']],
   ['5.53.0', 'Décembre 2026', ['Contrat de chaque projet, vu par l’équipe Atlas seulement : qui paie, prix convenu, formation et configuration comprises, « payé jusqu’au », historique', 'Sans paiement, le projet passe en lecture seule le lendemain de la période payée, sans délai ; rien n’est supprimé et il se rouvre dès que le paiement est noté', 'Les admins du projet sont prévenus 7 jours avant, sans aucun montant']],
   ['5.52.0', 'Décembre 2026', ['Assistant IA réservé à l’équipe Atlas pendant la phase de test, contrôlé aussi par le serveur']],
@@ -1390,7 +1391,7 @@ async function musterView(i) {
 async function vHelp() {
   view.className = 'v-help';
   setTop({ title: 'Aide', sub: PROJECT?.name || '', back: '#/' });
-  const em = (PROJECT?.emergency || []).filter(x => x && x.n), mine = (await db.all('feedback')).filter(f => !f.deleted && (!cloud.enabled || f.owner === cloud.uid())).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+  const em = (Array.isArray(PROJECT?.emergency) ? PROJECT.emergency : []).filter(x => x && x.n), mine = (await db.all('feedback')).filter(f => !f.deleted && (!cloud.enabled || f.owner === cloud.uid())).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
   const to = await helpTo(), guides = helpGuides(), mus = musterOf(PROJECT).map((m, i) => ({ ...m, i })).filter(m => m.name);
   view.innerHTML = `
     <section class="card sos"><div class="sos-h">${ic('siren', 22)}<b>En cas d’urgence</b></div>
@@ -8912,7 +8913,7 @@ async function vProject(id, step) {
     </div>
     <div class="section-head" id="sec-sos"><span>Urgence</span></div>
     <p class="muted small" style="margin:-4px 2px 8px">Affiché en haut de l’onglet Aide de toute l’équipe, avec le 112. Un toucher lance l’appel.</p>
-    <div class="card">${[0, 1, 2].map(k => { const x = (p.emergency || [])[k] || {}; return `<div class="btns" style="margin:${k ? 10 : 0}px 0 0"><div><label class="f" style="margin-top:0">${k ? 'Autre contact' : 'Contact du chantier'}</label><input class="in" data-em="${k}:l" value="${esc(x.l || '')}" placeholder="${['Poste de garde', 'Secouriste', 'HSE de garde'][k]}" maxlength="30" autocomplete="off"></div>
+    <div class="card">${[0, 1, 2].map(k => { const x = (Array.isArray(p.emergency) ? p.emergency : [])[k] || {}; return `<div class="btns" style="margin:${k ? 10 : 0}px 0 0"><div><label class="f" style="margin-top:0">${k ? 'Autre contact' : 'Contact du chantier'}</label><input class="in" data-em="${k}:l" value="${esc(x.l || '')}" placeholder="${['Poste de garde', 'Secouriste', 'HSE de garde'][k]}" maxlength="30" autocomplete="off"></div>
         <div><label class="f" style="margin-top:0">Numéro</label><input class="in" data-em="${k}:n" value="${esc(x.n || '')}" type="tel" inputmode="tel" placeholder="Numéro de téléphone" maxlength="20" autocomplete="off"></div></div>`; }).join('')}
       <label class="f">Points de rassemblement</label><div id="mu-list">${musterEditHTML(p, plans)}</div>
       <div class="btns" style="margin:0"><div><label class="f">Astreinte cette semaine</label><input class="in" data-k="onCallName" value="${esc(p.onCallName || '')}" placeholder="ex. Marc, HSE" maxlength="60" autocomplete="off"></div>
@@ -8977,7 +8978,7 @@ async function vProject(id, step) {
     const mu = e.target.dataset.mu;
     if (mu != null) { const list = musterOf(p).map(m => ({ ...m })); list[+mu].name = e.target.value.trim().slice(0, 60); setMuster(p, list); save(); }
     const em = e.target.dataset.em;
-    if (em) { const [k, f] = em.split(':'); const list = [0, 1, 2].map(n => ({ ...((p.emergency || [])[n] || {}) })); list[+k][f] = e.target.value.trim(); p.emergency = list; if (PROJECT?.id === p.id) PROJECT.emergency = list; save(); }
+    if (em) { const [k, f] = em.split(':'); const list = [0, 1, 2].map(n => ({ ...((Array.isArray(p.emergency) ? p.emergency : [])[n] || {}) })); list[+k][f] = e.target.value.trim(); p.emergency = list; if (PROJECT?.id === p.id) PROJECT.emergency = list; save(); }
     const lb = e.target.dataset.lbl;
     if (lb) { p.labels = { ...(p.labels || {}), [lb]: e.target.value.trim() }; if (PROJECT?.id === p.id) PROJECT.labels = p.labels; save(); applyNavAccess(); }
     const pn = e.target.dataset.pn;
@@ -9869,11 +9870,11 @@ const accVal = v => v === 'false' ? false : v === 'true' ? true : v;
 function accessPreview(perms) {
   const lines = ACC_MODS.map(m => { const v = accLv(perms, m.k);
     const t = v === 'false' ? null : m.vis ? 'consulte' : m.shared ? (v === 'view' ? 'consulte' : 'consulte et met à jour') : { view: 'voit tout, sans rien créer', true: 'crée et suit les siens', all: 'crée et voit tout le chantier' }[v];
-    return t ? `<li><b>${esc(m.l)}</b> : ${t}</li>` : ''; }).join('');
+    return t ? `<li><b>${esc(m.l)}</b> : <span>${t}</span></li>` : ''; }).join('');
   const no = ACC_MODS.filter(m => accLv(perms, m.k) === 'false').map(m => m.l);
-  const opt = ACC_OPTS.filter(([k]) => cloud.OPT_IN.includes(k) ? perms?.[k] === true : perms?.[k] !== false).map(([, l]) => l.toLowerCase());
+  const opt = ACC_OPTS.filter(([k]) => cloud.OPT_IN.includes(k) ? perms?.[k] === true : perms?.[k] !== false).map(([, l]) => l);
   return `<div class="acc-prev"><b>${ic('eye', 16)} Ce que la personne aura</b><ul>${lines || '<li>Aucun module : elle ne verra que l’accueil et ses réglages.</li>'}</ul>
-    ${no.length ? `<p class="small muted">N’apparaît pas : ${no.map(esc).join(', ')}.</p>` : ''}${opt.length ? `<p class="small muted">Options : ${opt.map(esc).join(' · ')}.</p>` : ''}</div>`;
+    ${no.length ? `<p class="small muted">N’apparaît pas : ${no.map(esc).join(', ')}.</p>` : ''}${opt.length ? `<p class="small muted">Options : ${opt.map(x => `<span>${esc(x)}</span>`).join(' · ')}.</p>` : ''}</div>`;
 }
 function accessMatrix(state) {
   const tpl = state._tpl || [];

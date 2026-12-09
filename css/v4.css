@@ -3848,3 +3848,9 @@ button.card.notice { width: 100%; text-align: left; font: inherit; color: inheri
 .bill-tot .warn b { color: var(--c-amber); }
 :root[data-theme="dark"] .bill-banner.ok { background: #12301A; color: #A5D6A7; } :root[data-theme="dark"] .bill-banner.warn { background: #3A2410; color: #FFCC80; } :root[data-theme="dark"] .bill-banner.bad { background: #3A1414; color: #EF9A9A; }
 :root[data-theme="dark"] .bill-st.ok { color: #81C784; } :root[data-theme="dark"] .bill-st.warn { color: #FFB74D; } :root[data-theme="dark"] .bill-st.bad { color: #EF9A9A; }
+
+/* v5.55 : zones de toucher d'au moins 44 px (sans changer le dessin) */
+#top-lang, #sync-now, #net-bar, #thumb-new { position: relative; }
+#net-bar, #thumb-new { position: fixed; }
+#top-lang::after, #sync-now::after, #net-bar::after, #thumb-new::after { content: ''; position: absolute; left: -4px; right: -4px; top: 50%; height: 44px; transform: translateY(-50%); }
+.seg > button { min-height: 44px; }
