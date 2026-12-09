@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.57.0';
+export const APP_VERSION = '5.58.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -137,7 +137,21 @@ function langPick() {
     const b = e.target.closest('[data-lg]'); if (!b) return; close(); if (b.dataset.lg !== cur) { setLangPref(b.dataset.lg); location.reload(); }
   }));
 }
+// v5.58 : retours en arrière — un écran ouvert depuis l'espace créateur y revient ; et si la cible est la page précédente, on recule dans l'historique (pas de boucle)
+let NAV_PREV = '', NAV_CUR = location.hash || '#/';
+const NAV_FROM = {}, NAV_SCROLL = {}, NAV_ROOTS = /^#\/(people|studio)$/, navPath = h => (h || '#/').split('?')[0];
+window.addEventListener('hashchange', () => {
+  if (NAV_ROOTS.test(navPath(NAV_CUR))) NAV_SCROLL[navPath(NAV_CUR)] = document.scrollingElement.scrollTop;
+  NAV_PREV = NAV_CUR; NAV_CUR = location.hash || '#/';
+  const prev = navPath(NAV_PREV), cur = navPath(NAV_CUR);
+  if (/^#\/?(todo|menu|suivi|settings|map)?$/.test(cur)) for (const k in NAV_FROM) delete NAV_FROM[k]; // de retour sur un écran principal : on oublie le parcours
+  if (NAV_ROOTS.test(prev) && !NAV_ROOTS.test(cur)) NAV_FROM[cur] = prev;
+  // projet tout juste créé : l'écran « Nouveau projet » est remplacé, le retour mène là d'où l'on venait
+  if (prev === '#/project/new' && /^#\/project\/[^/]+$/.test(cur)) { const o = NAV_FROM[prev] || '#/studio'; NAV_FROM[cur] = o; NAV_PREV = o; delete NAV_FROM[prev]; }
+});
+const navRestore = () => { const cur = navPath(location.hash); if (NAV_ROOTS.test(cur) && NAV_SCROLL[cur] != null) { const y = NAV_SCROLL[cur]; delete NAV_SCROLL[cur]; requestAnimationFrame(() => { document.scrollingElement.scrollTop = y; }); } };
 function setTop({ title, sub = '', back = null, actions = [], onTitle = null }) {
+  const from = NAV_FROM[navPath(location.hash)]; if (from && back && back !== true) back = from;
   if (NAV_TITLES[title]) title = modName(NAV_TITLES[title], title);
   const t = $('#title');
   t.innerHTML = `<span>${esc(title)}${onTitle ? ic('chevron', 16).replace('class="ic"', 'class="ic title-chev"') : ''}</span>` + (sub ? `<small>${esc(sub)}</small>` : '');
@@ -147,7 +161,7 @@ function setTop({ title, sub = '', back = null, actions = [], onTitle = null }) 
   b.hidden = !back;
   // logo de l'app à gauche du titre sur les écrans principaux (sans bouton retour)
   const tl = $('#top-logo'), th = $('#top-home'); if (th) th.hidden = !!back; if (tl && !back && tl.getAttribute('src') !== BRAND.logo) tl.src = BRAND.logo;
-  b.onclick = () => { if (back === true) history.back(); else location.hash = back; };
+  b.onclick = () => { if (back === true || (NAV_PREV && navPath(back) === navPath(NAV_PREV) && history.length > 1)) history.back(); else location.hash = back; };
   const ta = $('#top-actions');
   ta.innerHTML = '';
   for (const a of actions) {
@@ -712,6 +726,8 @@ const canWork = a => { const r = roleOn(a); return r.admin || r.assignee || (r.o
 const canVerify = a => { const r = roleOn(a); return teamOn() && (r.verifier || r.admin); };
 /** Mode équipe : clôture seulement après vérification (règle Oasis) — sauf si c'est le vérificateur lui-même qui termine */
 const needsCheck = a => teamOn() && a.verifier !== cloud.uid();
+// v5.58 : période lisible même incomplète (jamais « — → — »)
+const dRange = (a, b) => a && b ? `${dateFR(a)} → ${dateFR(b)}` : a ? `dès le ${dateFR(a)}` : b ? `jusqu’au ${dateFR(b)}` : 'dates à préciser';
 const STEP_FR = { start: 'Mise en cours', submit: 'Envoyée pour vérification', approve: 'Approuvée et clôturée', refuse: 'Refusée', close: 'Clôturée', reopen: 'Rouverte' };
 function logStep(a, what, extra = {}) { a.history = [...(a.history || []), { at: new Date().toISOString(), by: cloud.uid() || '', what, ...extra }]; }
 /** Photos prises par quelqu'un d'autre que le créateur : rangées dans le dossier de cette personne */
@@ -1134,6 +1150,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.58.0', 'Décembre 2026', ['Retours en arrière logiques dans l’espace créateur : un projet, un compte ou une équipe ouverts depuis « Projets et comptes » y ramènent, sans aller-retour dans l’historique', 'Dates incomplètes affichées clairement (plus de « — → — »)', 'Un plan de levage ou une RAMS déjà envoyés ne s’appellent plus « Nouveau »']],
   ['5.57.0', 'Décembre 2026', ['Rapport mensuel entièrement personnalisable (Rapport mensuel → Personnaliser le rapport) : aperçu de la page de garde, trois styles, toutes les couleurs, police, photo de couverture, jusqu’à trois logos, sous-titre, informations affichées, chiffres clés au choix, sections activées, renommées et rangées, commentaire sous chaque section, pages libres avec photos, français ou anglais, signataires', 'Objectif mensuel d’observations suivi dans le rapport (jauge et ligne sur la tendance)', 'Nouvelle section : activité de chaque membre de l’équipe HSE', 'Correction : score moyen des audits du rapport mensuel']],
   ['5.56.0', 'Décembre 2026', ["Rapport HSE mensuel pour le client (Pilotage → Rapport mensuel) : synthèse, faits marquants, taux de fréquence et de gravité, tendance sur six mois, incidents, observations, audits, actions, permis, équipements, formations ; un PDF prêt à envoyer", "Le 1er de chaque mois, les admins du projet reçoivent une notification : le rapport du mois écoulé est prêt", "Bouton Urgence en un geste sur l’accueil (et en haut sur PC) : 112, astreinte, numéros du chantier, point de rassemblement, même hors ligne", "Un projet sans numéros d’urgence ni point de rassemblement est signalé dans sa configuration", "Équipe Atlas : résumé du matin (demandes à valider, projets bientôt non payés, comptes sans double authentification le lundi)", "Mises à jour 2 à 3 fois plus légères : les bibliothèques ne sont plus retéléchargées à chaque version ; styles réunis et compressés"]],
   ['5.55.0', 'Décembre 2026', ['Audit complet : page Aide protégée contre des contacts d’urgence mal enregistrés', 'Une trentaine de textes encore en français traduits en anglais et en néerlandais', 'Zones de toucher agrandies à 44 px (langue, synchronisation, choix à boutons)']],
@@ -4081,7 +4098,7 @@ async function vPermit(id) {
   if (liftSel && edit && !p.x.planNo) Object.assign(p.x, { planNo: [liftSel.ref, liftSel.rev].filter(Boolean).join(' '), planApproved: true, whatLifted: p.x.whatLifted || liftSel.title || '', supName: p.x.supName || liftSel.supName || '' });
   const liftBox = p.type !== 'lifting' ? '' : `<div class="section-head"><span>Plan de levage</span></div><div class="card" id="p-lift">
     ${edit ? `<label class="f">Plan de levage validé <span class="req">*</span></label><select class="in" id="p-liftsel"><option value="">— Choisir —</option>${liftsOK.filter(l => l.id === p.liftId || !l.endDate || l.endDate >= (p.startDate || todayISO())).map(l => `<option value="${l.id}" ${l.id === p.liftId ? 'selected' : ''}>${esc([l.ref, l.rev].filter(Boolean).join(' '))} · ${esc(l.title || '')}</option>`).join('')}</select>` : ''}
-    ${liftSel ? `<a class="set-row" href="#/lift/${liftSel.id}" style="display:flex;gap:10px;align-items:center;margin-top:8px">${ic('crane', 20)}<span class="grow"><b>${esc([liftSel.ref, liftSel.rev].filter(Boolean).join(' '))} · ${esc(liftSel.title || '')}</b><small class="muted" style="display:block">${esc([liftSel.crane?.model, liftSel.maxLoad ? liftSel.maxLoad + ' t' : '', liftSel.radius ? liftSel.radius + ' m' : ''].filter(Boolean).join(' · '))} · ${dateFR(liftSel.startDate)} → ${dateFR(liftSel.endDate)}</small></span>${ic('chevron', 18)}</a>
+    ${liftSel ? `<a class="set-row" href="#/lift/${liftSel.id}" style="display:flex;gap:10px;align-items:center;margin-top:8px">${ic('crane', 20)}<span class="grow"><b>${esc([liftSel.ref, liftSel.rev].filter(Boolean).join(' '))} · ${esc(liftSel.title || '')}</b><small class="muted" style="display:block">${esc([liftSel.crane?.model, liftSel.maxLoad ? liftSel.maxLoad + ' t' : '', liftSel.radius ? liftSel.radius + ' m' : ''].filter(Boolean).join(' · '))} · ${dRange(liftSel.startDate, liftSel.endDate)}</small></span>${ic('chevron', 18)}</a>
       ${(() => { const is = liftIssues(liftSel, p.startDate || todayISO()); return is.length ? `<div class="flow-refused" style="margin-top:8px">${ic('alert', 18)}<span><b>Levage non autorisé</b><small>${is.map(esc).join(' · ')}</small></span></div>` : ''; })()}`
       : !liftsOK.length ? '<p class="muted small" style="margin:8px 0 0">Aucun plan de levage validé : le conducteur le crée dans Levages, puis il est validé.</p>' : ''}
   </div>`;
@@ -4450,7 +4467,7 @@ async function vRams(id) {
   const myTurn = r.status === 'pending' && (r.approver === cloud.uid() || admin);
   const canSign = st === 'approved' && (owner || admin || (teamOn() && r.supervisor === cloud.uid()));
   if (ramsTab.id !== id) { ramsTab.id = id; ramsTab.tab = edit ? 'sheet' : 'sum'; }
-  setTop({ title: r.ref ? `RAMS ${r.ref}` : 'Nouvelle RAMS', sub: r.name || '', back: '#/rams' });
+  setTop({ title: r.ref ? `RAMS ${r.ref}` : (!r.status || r.status === 'draft') ? 'Nouvelle RAMS' : 'RAMS', sub: r.name || '', back: '#/rams' });
   const save = debounce(() => db.put('rams', r), 300);
   onCleanup(() => save.flush());
   const top = [...(r.risks || [])].map(x => ({ ...x, R0: kinneyR(x.p0, x.e0, x.s0), R1: kinneyR(x.p1, x.e1, x.s1) })).sort((a, b) => b.R1 - a.R1);
@@ -4472,7 +4489,7 @@ async function vRams(id) {
     <div class="card">
       <p style="margin-top:0">${esc(r.description || '—')}</p>
       <div class="kv"><span>Entreprise</span><b>${esc(comp)}</b></div>
-      <div class="kv"><span>Validité</span><b>${dateFR(r.startDate)} → ${dateFR(r.validUntil)}</b></div>
+      <div class="kv"><span>Validité</span><b>${dRange(r.startDate, r.validUntil)}</b></div>
       <div class="kv"><span>Permis requis</span><b>${esc((r.permits || []).map(k => PERMIT_TYPES[k]?.fr || k).join(', ') || '—')}</b></div>
       <div class="kv"><span>Activités à haut risque</span><b>${esc((r.hra || []).join(', ') || '—')}</b></div>
       <div class="kv"><span>EPI</span><b>${esc((r.ppe || []).join(', ') || '—')}</b></div>
@@ -9789,7 +9806,7 @@ async function vSettings() {
   setTimeout(pushCard, 0);
   const st = await getSettings();
   let est = '';
-  try { const e = await navigator.storage?.estimate?.(); if (e) est = `${(e.usage / 1048576).toFixed(1)} Mo utilisés`; } catch { /* ignore */ }
+  try { const e = await navigator.storage?.estimate?.(); if (e) est = t('# Mo utilisés').replace('#', (e.usage / 1048576).toFixed(1)); } catch { /* ignore */ }
   const persisted = await navigator.storage?.persisted?.().catch(() => false);
   view.innerHTML = `
     ${cloud.enabled ? `<div class="card row member">
@@ -11306,7 +11323,7 @@ async function vLiftList() {
   const F = { today: ['Aujourd’hui', l => liftActive(l)], todo: ['En validation', l => l.status === 'pending'], draft: ['Brouillons / refusés', l => ['draft', 'refused'].includes(l.status)], all: ['Tous', () => true] };
   if (!liftF.st) liftF.st = all.some(l => liftActive(l)) ? 'today' : 'all';
   const card = l => `<a class="card link inc-card" href="#/lift/${l.id}">
-    <div class="row" style="gap:8px">${liftChip(l)}<span class="grow"></span><span class="muted small">${dateFR(l.startDate)} → ${dateFR(l.endDate)}</span></div>
+    <div class="row" style="gap:8px">${liftChip(l)}<span class="grow"></span><span class="muted small">${dRange(l.startDate, l.endDate)}</span></div>
     <div class="act-title">${esc(l.title || 'Plan de levage à compléter')}</div>
     <div class="muted small act-meta"><span class="ellip">${esc([l.ref ? l.ref + (l.rev ? ' ' + l.rev : '') : '', l.crane?.model || LIFT_CRANES[l.crane?.type] || '', subs[l.subId]?.name || l.company, l.maxLoad ? l.maxLoad + ' t' + (l.radius ? ' à ' + l.radius + ' m' : '') : ''].filter(Boolean).join(' · '))}</span>${liftUse(l) !== null ? ' · ' + liftUseHTML(l) : ''}</div></a>`;
   const draw = () => {
@@ -11337,13 +11354,13 @@ async function vLift(id) {
   const lperm = (await pAll('permits')).filter(p => !p.deleted && p.liftId === l.id && !['cancelled', 'refused'].includes(p.status)).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))[0] || null;
   const lpRams = lperm?.ramsId ? await db.get('rams', lperm.ramsId) : null;
   const permOK = lperm && ['approved', 'closed'].includes(lperm.status);
-  setTop({ title: l.ref ? `Plan de levage ${l.ref}` : 'Nouveau plan de levage', sub: l.title || '', back: '#/lifts' });
+  setTop({ title: l.ref ? `Plan de levage ${l.ref}` : (!l.status || l.status === 'draft') ? 'Nouveau plan de levage' : 'Plan de levage', sub: l.title || '', back: '#/lifts' });
   const save = debounce(() => db.put('lifts', l), 300); onCleanup(() => save.flush());
   const plan = plans[l.planId] || planList[0];
   const issues = liftIssues(l);
   const comp = subs[l.subId]?.name || l.company || '—';
   const head = `<div class="card inc-head">
-    <div class="row wrap" style="gap:8px">${liftChip(l)}${l.rev ? `<span class="stage-chip draft">${esc(l.rev)}</span>` : ''}<span class="grow"></span><span class="muted small">${dateFR(l.startDate)} → ${dateFR(l.endDate)}</span></div>
+    <div class="row wrap" style="gap:8px">${liftChip(l)}${l.rev ? `<span class="stage-chip draft">${esc(l.rev)}</span>` : ''}<span class="grow"></span><span class="muted small">${dRange(l.startDate, l.endDate)}</span></div>
     <div class="act-head-title">${esc(l.title || 'Plan de levage à compléter')}</div>
     <div class="muted small">${esc([l.ref, comp].filter(x => x && x !== '—').join(' · '))}</div>
     ${l.status === 'refused' ? `<div class="flow-refused">${ic('x', 18)}<span><b>Refusé par ${esc(personFull(l.refusal?.by))}</b><small>${esc(l.refusal?.note || '')}</small></span></div>` : ''}
@@ -11641,7 +11658,7 @@ async function render() {
       const offMod = ROUTE_MOD.find(([re]) => re.test(path))?.[1];
       if (offMod && modOff(offMod)) { setTop({ title: 'Module non activé', back: '#/' }); fresh.innerHTML = `<div class="card empty-state">${ic('lock', 32)}<b>Ce module n’est pas utilisé sur le projet ${esc(PROJECT?.name || '')}</b><span class="muted">${cloud.isAdmin() ? `Vous pouvez l’activer dans <a href="#/project/${esc(PROJECT.id)}">les paramètres du projet</a>.` : 'Demandez à l’administrateur HSE de l’activer si besoin.'}</span></div>`; return; }
       if (lvl === 'false') { setTop({ title: 'Accès non autorisé', back: '#/' }); fresh.innerHTML = `<div class="card empty-state">${ic('lock', 32)}<b>Ce module n’est pas ouvert pour votre compte</b><span class="small">Demandez l’accès à un administrateur.</span></div>`; lastPath = path; window.scrollTo(0, 0); return; }
-      await (args.length ? fn(...args, q) : fn(q));
+      await (args.length ? fn(...args, q) : fn(q)); navRestore();
       // v4.93 : un écran lent qui se termine après un changement de page a pu écrire dans le nouvel écran → on redessine l'écran courant
       if (seq !== renderSeq) { if (!staleRedraw) { staleRedraw = true; setTimeout(() => { staleRedraw = false; render(); }, 0); } return; }
       if (seq === renderSeq) await spMount(path, fresh, lvl).catch(() => {}); // v5.35 : SharePoint (dossier, documents liés)
