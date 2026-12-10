@@ -87,6 +87,12 @@ export async function putRaw(store, obj) {
   await tx([store], 'readwrite', t => t.objectStore(store).put(obj));
   return obj;
 }
+/** v5.61 : plusieurs écritures venant du serveur en une seule transaction ([store, obj], …) */
+export async function putRawMany(pairs) {
+  if (!pairs.length) return;
+  const stores = [...new Set(pairs.map(p => p[0]))];
+  await tx(stores, 'readwrite', t => { for (const [s, o] of pairs) t.objectStore(s).put(o); });
+}
 /** Suppression physique locale (migration d'identifiants) */
 export async function purge(store, id) { return tx([store], 'readwrite', t => t.objectStore(store).delete(id)); }
 

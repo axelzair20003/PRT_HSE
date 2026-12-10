@@ -3977,3 +3977,4 @@ button.card.notice { width: 100%; text-align: left; font: inherit; color: inheri
 .imp-miss summary { cursor: pointer; font-weight: 600; }
 .imp-miss p { margin: 6px 0 0; }
 .imp-k:has(> div:nth-child(2):last-child) { grid-template-columns: 1fr 1fr; }
+.lt-hist { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin: 10px 0 4px; }

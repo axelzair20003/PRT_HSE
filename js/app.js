@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.60.0';
+export const APP_VERSION = '5.61.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1156,6 +1156,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.61.0', 'Décembre 2026', ['Prête pour de grands chantiers (testée à 3 chantiers et 180 000 fiches) : synchronisation projet par projet, premier chargement en quelques secondes même pour un ouvrier', 'Le téléphone garde les 3 derniers mois d’observations, d’audits et de communications ; « Fiches d’avant… : les charger » en bas des listes, et le rapport d’un mois plus ancien va chercher ce mois tout seul. Matériel, produits, entreprises, plans, actions et permis restent complets', 'Envoi par paquets de 100 fiches (une reprise Oasis de 2 664 observations part en 27 envois au lieu de 2 664)']],
   ['5.60.0', 'Décembre 2026', ['Observations comme dans Oasis : 4 types (nouveau : « Piste d’amélioration »), sujet, niveau de risque, « réglé sur place » et règles vitales (Life Saving Rules), tout facultatif', 'Règles d’envoi : la description est obligatoire ; un écart à risque significatif ou élevé non réglé sur place demande une action corrective avant l’envoi', 'Reprise des observations d’Oasis (export CSV, réservé aux administrateurs) : sans doublon, les entreprises sont reliées par leur nom', 'Rapport du mois et export Excel : sujets, niveaux de risque, écarts réglés sur place et règles vitales']],
   ['5.59.0', 'Décembre 2026', ['Postes clés des circuits : plusieurs personnes par poste. Touchez un poste pour voir ses titulaires, en ajouter ou en retirer ; au moment d’envoyer une demande, on choisit laquelle signe', 'Fiche d’un projet : « Confier à un client » devient un bouton discret, expliqué (seulement si un client reprend le projet)']],
   ['5.58.1', 'Décembre 2026', ['Fiche d’un projet (Équipe, Configuration) : le retour ramène à l’écran d’où on l’a ouverte, et chaque retour remonte d’un seul écran']],
@@ -2221,7 +2222,7 @@ async function vNew(q) {
 }
 
 async function vInspEdit(id) {
-  const insp = await db.get('inspections', id);
+  const insp = (await db.get('inspections', id)) || (await cloud.fetchOne('inspections', id).catch(() => null));
   setTop({ title: 'Détails', back: '#/insp/' + id });
   const save = debounce(async () => { await db.put('inspections', insp); }, 300);
   // les actions de l'audit encore sans emplacement reprennent la zone posée sur le plan
@@ -2243,7 +2244,7 @@ async function vInspEdit(id) {
 }
 
 async function deleteInspection(id) {
-  const insp = await db.get('inspections', id);
+  const insp = (await db.get('inspections', id)) || (await cloud.fetchOne('inspections', id).catch(() => null));
   const acts = await db.byIndex('actions', 'inspectionId', id);
   const photos = [...Object.values(insp?.scores || {}).flatMap(s => s?.photos || []), ...(insp?.goods || []).flatMap(g => g.photos || []), insp?.signature?.blobId, ...acts.flatMap(a => [...(a.photos || []), ...(a.photosAfter || [])])].filter(Boolean);
   for (const a of acts) await db.remove('actions', a.id);
@@ -2277,7 +2278,7 @@ function lockedView(insp, sub, acts) {
 }
 
 async function vInsp(id) {
-  const insp = await db.get('inspections', id);
+  const insp = (await db.get('inspections', id)) || (await cloud.fetchOne('inspections', id).catch(() => null));
   if (!insp || insp.deleted) return vNotFound();
   keepAwake();
   db.setMeta('lastInsp', { id, at: Date.now() }).catch(() => {});
@@ -2364,7 +2365,7 @@ async function vInsp(id) {
 }
 
 async function vTheme(id, ref) {
-  const insp = await db.get('inspections', id);
+  const insp = (await db.get('inspections', id)) || (await cloud.fetchOne('inspections', id).catch(() => null));
   if (!insp) return vNotFound();
   if (isLocked(insp)) { location.replace('#/insp/' + id); return; }
   keepAwake();
@@ -2522,7 +2523,7 @@ function keyPointsHTML(insp, o, ctx) {
   </div>`;
 }
 async function vSummary(id) {
-  const insp = await db.get('inspections', id);
+  const insp = (await db.get('inspections', id)) || (await cloud.fetchOne('inspections', id).catch(() => null));
   if (!insp) return vNotFound();
   if (isLocked(insp)) { location.replace('#/insp/' + id); return; }
   const { subs } = await maps();
@@ -2617,15 +2618,20 @@ document.addEventListener('click', e => {
   const tr = e.target.closest('.inc-table tr[data-href], .dash-rank tr[data-href]'); if (tr && !e.target.closest('a, button, select, input')) location.hash = tr.dataset.href;
 });
 // ---------- barre de liste commune : période (comme Oasis), recherche, export Excel de ce qui est affiché ----------
-const LT = { f: {}, last: {}, more: {} };
+const LT = { f: {}, last: {}, more: {}, hist: {} };
 // v5.2 : les longues listes s'affichent par paquets de 50 (rapide même avec des centaines de fiches) ; un bouton affiche la suite
 const LT_STEP = 50;
 function ltCut(key, list, host) {
   const n = LT.more[key] || LT_STEP;
   queueMicrotask(() => {
     const h = view.querySelector(host); if (!h) return; h.querySelector(':scope > .lt-more')?.remove();
-    const rest = list.length - n; if (rest <= 0) return;
+    h.querySelector(':scope > .lt-hist')?.remove();
+    const rest = list.length - n;
+    // v5.61 : le téléphone garde les 3 derniers mois ; les fiches plus anciennes se chargent à la demande
+    const hist = () => { if (LT.hist[key]) h.insertAdjacentHTML('beforeend', `<button type="button" class="link-btn lt-hist" data-lthist="${key}">${ic('download', 16)} Fiches d’avant le ${dateFR(LT.hist[key].slice(0, 10))} : les charger</button>`); };
+    if (rest <= 0) { hist(); return; }
     h.insertAdjacentHTML('beforeend', `<button type="button" class="btn block lt-more" data-ltmore="${key}">Afficher ${Math.min(LT_STEP, rest)} de plus<span class="muted small"> · ${n} sur ${list.length}</span></button>`);
+    hist();
   });
   return list.slice(0, n);
 }
@@ -2663,6 +2669,13 @@ function ltBind(key, draw, sheet) {
   const f = LT.f[key] ||= {}; let keep = null;
   LT.more[key] = LT_STEP;
   view.addEventListener('click', e => { const b = e.target.closest('[data-ltmore]'); if (b && b.dataset.ltmore === key) { LT.more[key] = (LT.more[key] || LT_STEP) + LT_STEP; draw(); } });
+  view.addEventListener('click', async e => {
+    const b = e.target.closest('[data-lthist]'); if (!b || b.dataset.lthist !== key || b.disabled) return;
+    if (!navigator.onLine) return toast('Hors ligne : les fiches plus anciennes se chargeront avec du réseau');
+    b.disabled = true; b.textContent = 'Chargement…';
+    try { const n = await cloud.loadOlder(PROJECT?.id); toast(n ? `${fmtN(n)} fiche${n > 1 ? 's' : ''} plus ancienne${n > 1 ? 's' : ''} chargée${n > 1 ? 's' : ''}` : 'Aucune fiche plus ancienne'); render(); }
+    catch (x) { b.disabled = false; toast('Chargement impossible : ' + (x?.message || x), 5000); }
+  });
   const bind = () => {
     const w = view.querySelector(`[data-lt="${key}"]`); if (!w) return;
     // v4.79 : les filtres propres au module (entreprise, type…) rejoignent la barre ; sur téléphone tout est replié derrière « Filtres »
@@ -3411,6 +3424,7 @@ async function vObservations() {
   setTop({ title: 'Observations', sub: PROJECT?.name || '' });
   const { subs, subList } = await maps();
   const all = (await pAll('observations')).sort((a, b) => (b.date + (b.createdAt || '')).localeCompare(a.date + (a.createdAt || '')));
+  LT.hist.obs = await cloud.historyFrom(PROJECT?.id);
   const draw = () => {
     const pool = all.filter(o => !obsF.sub || o.subId === obsF.sub);
     const list = lt('obs', pool.filter(o => !obsF.type || o.type === obsF.type), o => o.date, o => [o.description, o.zone, o.ref].join(' '));
@@ -3433,7 +3447,7 @@ async function vObservations() {
   view.addEventListener('click', e => { const b = e.target.closest('[data-ot]'); if (b) { obsF.type = b.dataset.ot; draw(); } });
 }
 async function vObs(id) {
-  const o = await db.get('observations', id);
+  const o = (await db.get('observations', id)) || (await cloud.fetchOne('observations', id).catch(() => null));
   if (!o || o.deleted) return vNotFound();
   ghost('observations', o);
   const { subs, subList, plans, planList } = await maps();
@@ -4960,6 +4974,7 @@ async function vEvents() {
   setTop({ title: 'Communication', sub: PROJECT?.name || '' });
   const { subs } = await maps();
   const all = (await pAll('events')).map(evNorm).sort((a, b) => ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || '')));
+  LT.hist.ev = await cloud.historyFrom(PROJECT?.id);
   const month = todayISO().slice(0, 7), thisMonth = all.filter(e => (e.date || '').startsWith(month));
   const people = list => list.reduce((s, e) => s + ((e.attendees || []).length || e.headcount || 0), 0);
   const draw = () => {
@@ -6114,6 +6129,8 @@ async function vMonthly(q) {
   let ym = q?.get('m') && /^\d{4}-\d{2}$/.test(q.get('m')) ? q.get('m') : ymPrev(cur);
   setTop({ title: 'Rapport mensuel', sub: PROJECT?.name || '', back: '#/stats' });
   const draw = async () => {
+    // v5.61 : mois plus ancien que ce que garde le téléphone → on va le chercher sur le serveur (une fois)
+    if (await cloud.historyFrom(PROJECT.id)) { view.innerHTML = '<div class="card empty">Chargement du mois…</div>'; for (const m of [ym, ymPrev(ym)]) await cloud.ensureMonth(PROJECT.id, m).catch(() => {}); }
     const S = await monthSrc(PROJECT), d = monthStats(S, ym), b = monthStats(S, ymPrev(ym)), c = rptCfg(PROJECT);
     const custom = [RPT_STYLES.find(([k]) => k === c.style)?.[1], c.lang === 'en' ? 'English' : 'Français', `${c.order.filter(k => c.sections[k]).length} sections`, (c.pages[ym] || []).length ? `${c.pages[ym].length} page${c.pages[ym].length > 1 ? 's' : ''} libre${c.pages[ym].length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
     view.innerHTML = `<div class="card"><label class="f" style="margin-top:0" for="mr-m">Mois</label><select class="in" id="mr-m">${months.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${ymLabel(m)}${m === cur ? ' (en cours)' : ''}</option>`).join('')}</select>
@@ -11313,7 +11330,7 @@ const SECTION_LABELS = {
   photos: ['Photos', 'avec légendes'], guide: ['Guide de lecture', 'barème et méthode de calcul'],
 };
 async function vReport(id) {
-  const insp = await db.get('inspections', id);
+  const insp = (await db.get('inspections', id)) || (await cloud.fetchOne('inspections', id).catch(() => null));
   if (!insp || isLocked(insp) || !cloud.can('export')) return vNotFound();
   const { subs } = await maps();
   setTop({ title: 'Rapport PDF', sub: auditLabel(insp, subs), back: '#/insp/' + id });

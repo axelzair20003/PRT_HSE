@@ -104,7 +104,7 @@ async function loadProfile() {
     applyProject();
     // un droit d'aperçu vient d'être accordé : on récupère aussi l'historique de l'équipe
     const key = OPT_IN.map(k => k + ':' + Object.values(MEMB).some(m => m.perms?.[k] === true)).join(',');
-    if (key !== await db.getMeta('optInSeen')) { await db.setMeta('optInSeen', key); await db.setMeta('lastPull', '1970-01-01T00:00:00Z'); }
+    if (key !== await db.getMeta('optInSeen')) { await db.setMeta('optInSeen', key); await db.setMeta('pullCursors', {}); }
   } catch { BASE = await db.getMeta('profile'); MEMB = await db.getMeta('memberships', null); LEGACY = !MEMB; MEMB ||= {}; applyProject(); }
 }
 
@@ -260,6 +260,25 @@ const blobPath = (store, owner, id, rec = null) => ADMIN_ONLY.includes(store) ? 
 /** Personnes qui ont accès à l'action : créateur, personne assignée, vérificateur (et ceux qui l'ont eue avant) */
 const participantsOf = (r, owner) => [...new Set([...(r.participants || []), owner, r.assignee, r.verifier].filter(Boolean))];
 
+// v5.61 : fiche → ligne du serveur (participants, éditeurs…) ; mode « update » pour la fiche d'un autre
+function rowOf(store, rec) {
+  const owner = rec.owner || uid(), recP = store === 'projects' ? rec?.id : rec?.projectId;
+  const data = { ...rec, owner }; delete data._base;
+  if (store === 'actions') data.participants = participantsOf(rec, owner);
+  if (store === 'metrics') data.participants = [...new Set([owner, rec.validator, rec.validation?.by, rec.returned?.by].filter(Boolean))];
+  if (store === 'incidents') {
+    data.editors = [...new Set([rec.leader, ...(rec.team || []), ...(rec.qhse || [])].filter(Boolean))];
+    data.participants = [...new Set([owner, rec.manager, rec.opsManager, ...(rec.info || []), ...(rec.involved || []), ...data.editors, ...(rec.participants || [])].filter(Boolean))];
+  }
+  if (store === 'permits') data.participants = [...new Set([owner, rec.approver, ...(rec.approvals || []).map(a => a.by), rec.refusal?.by, ...(rec.participants || [])].filter(Boolean))];
+  if (store === 'lifts') data.participants = [...new Set([owner, rec.approver, ...(rec.approvals || []).map(a => a.by), rec.approval?.by, rec.refusal?.by, ...(rec.participants || [])].filter(Boolean))];
+  if (store === 'rams') {
+    data.editors = [...new Set([rec.supervisor, rec.ehsLead].filter(Boolean))];
+    data.participants = [...new Set([owner, rec.approver, ...(rec.approvals || []).map(a => a.by), rec.approval?.by, rec.refusal?.by, ...data.editors, ...(rec.participants || [])].filter(Boolean))];
+  }
+  return { owner, recP, data, update: owner !== uid() && !adminIn(recP) };
+}
+const BATCH = 100;
 async function push() {
   const out = await db.outboxAll();
   const bases = await db.getMeta('bases', {}); // v5.49 : version du serveur vue en dernier, fiche par fiche
@@ -270,13 +289,33 @@ async function push() {
     const k = o.store + '|' + o.recordId;
     (groups.get(k) || groups.set(k, []).get(k)).push(o);
   }
-  for (const [, list] of groups) {
+  // v5.61 : fiches simples (les miennes, sans photo à envoyer) → envoi par paquets de 100 ; le reste fiche par fiche
+  const lists = [...groups.values()], single = [], batch = [];
+  for (const list of lists) {
+    const { store, recordId } = list[0];
+    const rec = await db.get(store, recordId);
+    const ok = rec && store !== 'inspections' && !ADMIN_ONLY.includes(store) && !photosOf(store, rec).some(Boolean) && !rowOf(store, rec).update;
+    (ok ? batch : single).push({ list, store, rec });
+  }
+  for (let i = 0; i < batch.length; i += BATCH) {
+    const part = batch.slice(i, i + BATCH);
+    const rows = part.map(({ store, rec }) => { const r = rowOf(store, rec), bk = store + '|' + rec.id; if (bases[bk]) r.data._base = bases[bk]; return { id: rec.id, kind: KIND[store], owner: r.owner, project: rec.projectId || null, data: r.data, deleted: !!rec.deleted }; });
+    const { data: saved, error } = await sb.from('docs').upsert(rows).select('id,kind,updated_at');
+    if (error) { if (!refused(error) && !isConflict(error) && !/23505|duplicate/i.test(`${error.code} ${error.message}`)) { await db.setMeta('bases', bases); await db.outboxClear(done); throw error; } single.push(...part); continue; }
+    for (const r of saved || []) bases[STORE[r.kind] + '|' + r.id] = r.updated_at;
+    for (const { list } of part) done.push(...list.map(o => o.seq));
+  }
+  for (const { list } of single) await pushGroup(list, bases, done);
+  await db.setMeta('bases', bases);
+  await db.outboxClear(done);
+}
+async function pushGroup(list, bases, done) {
     const { store, recordId } = list[0];
     const seqs = list.map(o => o.seq);
     const rec = await db.get(store, recordId);
     // une entreprise ajoutée par un utilisateur (conducteur) part au serveur ; le reste du paramétrage reste à l'admin
     const recP = store === 'projects' ? rec?.id : rec?.projectId;
-    if (!rec || (ADMIN_ONLY.includes(store) && !adminIn(recP) && !(store === 'subs' && rec.owner && rec.owner === uid()))) { done.push(...seqs); continue; }
+    if (!rec || (ADMIN_ONLY.includes(store) && !adminIn(recP) && !(store === 'subs' && rec.owner && rec.owner === uid()))) { done.push(...seqs); return; }
     const owner = rec.owner || uid();
     try {
       for (const id of photosOf(store, rec).filter(Boolean)) await uploadBlob(id, blobPath(store, owner, id, rec));
@@ -320,7 +359,7 @@ async function push() {
           await db.setMeta('conflicts', cf);
           if (cur) { await db.putRaw(store, { ...cur.data, id: cur.data?.id || cur.id, owner: cur.owner, deleted: cur.deleted, updatedAt: cur.updated_at }); bases[store + '|' + recordId] = cur.updated_at; }
         } catch (x) { console.warn('conflit', x); }
-        done.push(...seqs); continue;
+        done.push(...seqs); return;
       }
       if (!refused(e)) { await db.setMeta('bases', bases); await db.outboxClear(done); throw e; }        // réseau : on réessaiera plus tard
       await loadProfile();
@@ -331,9 +370,6 @@ async function push() {
       await db.setMeta('rejected', rej);
       done.push(...seqs);
     }
-  }
-  await db.setMeta('bases', bases);
-  await db.outboxClear(done);
 }
 const isConflict = e => e?.code === 'AT409' || /conflit/i.test(e?.message || '');
 /** v5.49 : modifications mises de côté (quelqu'un d'autre avait changé la fiche) */
@@ -380,38 +416,141 @@ async function uploadBlob(id, { bucket, path }) {
   await db.markBlobSynced(id);
 }
 
-async function pull() {
-  let since = await db.getMeta('lastPull', '1970-01-01T00:00:00Z');
-  const paths = await db.getMeta('blobPaths', {});
-  const team = await db.getMeta('teamAudits', {});
-  for (;;) {
-    const { data, error } = await sb.from('docs').select('*').gt('updated_at', since).order('updated_at').limit(500);
-    if (error) throw error;
-    const pendingSet = new Set((await db.outboxAll()).map(o => o.store + '|' + o.recordId)), bases = await db.getMeta('bases', {});
-    for (const row of data) {
-      if (row.kind === 'catalog' && row.id === 'catalog-absences') { await db.setMeta('absences', row.data?.list || []); since = row.updated_at; continue; }
-      if (row.kind === 'catalog' && row.id === 'catalog-roles') { await db.setMeta('roleTemplates', row.data?.list || []); since = row.updated_at; continue; }
-      if (row.kind === 'catalog') { await db.setMeta('catalog', row.data); await db.setMeta('catalogSynced', row.data?.importedAt || ''); since = row.updated_at; continue; }
-      if (row.kind === 'summary') {
-        if (!adminIn(row.project) && row.owner !== uid()) { team[row.data.id] = { ...row.data, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at }; }
-        since = row.updated_at; continue;
-      }
-      const store = STORE[row.kind];
-      if (!store) { since = row.updated_at; continue; }
-      if (!pendingSet.has(store + '|' + row.id)) {
-        // un document mal formé ne doit jamais bloquer toute la synchronisation : on le complète, et on passe s'il échoue encore
-        try { const d = { ...row.data }; delete d._base; await db.putRaw(store, { ...d, id: row.data?.id || row.id, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at }); bases[store + '|' + row.id] = row.updated_at; }
-        catch (e) { console.warn('doc ignoré', row.id, e); }
-      }
-      for (const id of photosOf(store, row.data).filter(Boolean)) paths[id] = blobPath(store, row.owner, id, row.data);
-      since = row.updated_at;
+// v5.61 : synchronisation projet par projet (index serveur projet + date) — tient 3 chantiers × 500 personnes
+// Les gros volumes (observations, audits, communication) : seulement les 3 derniers mois au premier chargement ;
+// le reste (matériel, produits, entreprises, plans, actions, permis, RAMS, incidents…) toujours en entier.
+const WIN_KINDS = ['observation', 'inspection', 'summary', 'event'];
+const WIN_DAYS = 92, OVERLAP_MS = 30_000, PAGE = 500;
+/** Projets à synchroniser : mes appartenances, ou tous les projets pour l'équipe Atlas */
+async function pullProjects() {
+  if (LEGACY) return null;
+  if (!globalAdmin()) return Object.keys(MEMB).filter(k => MEMB[k]?.active !== false);
+  const { data, error } = await sb.from('docs').select('id').eq('kind', 'project');
+  if (error) throw error;
+  return (data || []).map(r => r.id);
+}
+/** Écrit une page reçue du serveur (une seule transaction locale) */
+async function applyRows(rows, ctx) {
+  const pendingSet = new Set((await db.outboxAll()).map(o => o.store + '|' + o.recordId));
+  const batch = [];
+  for (const row of rows) {
+    if (row.kind === 'catalog' && row.id === 'catalog-absences') { await db.setMeta('absences', row.data?.list || []); continue; }
+    if (row.kind === 'catalog' && row.id === 'catalog-roles') { await db.setMeta('roleTemplates', row.data?.list || []); continue; }
+    if (row.kind === 'catalog') { await db.setMeta('catalog', row.data); await db.setMeta('catalogSynced', row.data?.importedAt || ''); continue; }
+    if (row.kind === 'summary') {
+      if (!adminIn(row.project) && row.owner !== uid()) ctx.team[row.data.id] = { ...row.data, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at };
+      continue;
     }
-    await db.setMeta('bases', bases);
-    if (data.length < 500) break;
+    const store = STORE[row.kind];
+    if (!store) continue;
+    if (!pendingSet.has(store + '|' + row.id)) {
+      const d = { ...row.data }; delete d._base;
+      batch.push([store, { ...d, id: row.data?.id || row.id, owner: row.owner, deleted: row.deleted, updatedAt: row.updated_at }]);
+      ctx.bases[store + '|' + row.id] = row.updated_at;
+    }
+    for (const id of photosOf(store, row.data || {}).filter(Boolean)) ctx.paths[id] = blobPath(store, row.owner, id, row.data);
   }
-  await db.setMeta('blobPaths', paths);
-  await db.setMeta('teamAudits', team);
-  await db.setMeta('lastPull', since);
+  // un document mal formé ne doit jamais bloquer toute la synchronisation : en cas d'échec, fiche par fiche
+  try { await db.putRawMany(batch); } catch { for (const [s, o] of batch) { try { await db.putRaw(s, o); } catch (e) { console.warn('doc ignoré', o.id, e); } } }
+}
+async function pullOne(pid, since, ctx, opts = {}) {
+  let from = since ? new Date(Date.parse(since) - OVERLAP_MS).toISOString() : '1970-01-01T00:00:00Z', max = since || null;
+  for (;;) {
+    let q = sb.from('docs').select('*').gt('updated_at', from).order('updated_at').limit(PAGE);
+    q = pid === '_none' ? q.is('project', null) : q.eq('project', pid);
+    if (opts.win) q = q.or(`kind.not.in.(${WIN_KINDS.join(',')}),updated_at.gt."${opts.win}"`);
+    const { data, error } = await q;
+    if (error) throw error;
+    await applyRows(data, ctx);
+    if (data.length) { from = data[data.length - 1].updated_at; if (!max || from > max) max = from; }
+    if (data.length < PAGE) break;
+  }
+  return max;
+}
+async function pull() {
+  const ctx = { paths: await db.getMeta('blobPaths', {}), team: await db.getMeta('teamAudits', {}), bases: await db.getMeta('bases', {}) };
+  const pids = await pullProjects();
+  let cur = await db.getMeta('pullCursors', null);
+  if (!cur) { // passage à la 5.61 : ce téléphone a déjà tout reçu jusqu'au dernier passage
+    const lp = await db.getMeta('lastPull', null); cur = {};
+    if (lp && lp > '1970-01-02') for (const k of ['_none', ...(pids || [])]) cur[k] = lp;
+  }
+  const hist = await db.getMeta('histFrom', {});
+  if (!pids) { // appartenances pas encore lues (hors ligne au 1er lancement) : ancienne méthode, tout d'un coup
+    cur._all = await pullOneAll(cur._all, ctx);
+  } else {
+    for (const pid of ['_none', ...pids]) {
+      const first = !cur[pid], win = first && pid !== '_none' ? new Date(Date.now() - WIN_DAYS * 864e5).toISOString() : null;
+      const max = await pullOne(pid, cur[pid], ctx, { win });
+      cur[pid] = max || win || cur[pid] || '1970-01-02T00:00:00Z';
+      if (win) hist[pid] = win;
+      await db.setMeta('pullCursors', cur);
+    }
+  }
+  await db.setMeta('histFrom', hist);
+  await db.setMeta('bases', ctx.bases);
+  await db.setMeta('blobPaths', ctx.paths);
+  await db.setMeta('teamAudits', ctx.team);
+  await db.setMeta('pullCursors', cur);
+}
+async function pullOneAll(since, ctx) {
+  let from = since || '1970-01-01T00:00:00Z';
+  for (;;) {
+    const { data, error } = await sb.from('docs').select('*').gt('updated_at', from).order('updated_at').limit(PAGE);
+    if (error) throw error;
+    await applyRows(data, ctx);
+    if (data.length) from = data[data.length - 1].updated_at;
+    if (data.length < PAGE) break;
+  }
+  return from;
+}
+/** v5.61 : depuis quand ce téléphone a les observations, audits et communications du projet (null = tout) */
+export async function historyFrom(pid) { return enabled ? (await db.getMeta('histFrom', {}))[pid] || null : null; }
+/** v5.61 : charge les fiches plus anciennes d'un projet (par paquets de 2 000), du plus récent au plus ancien */
+export async function loadOlder(pid, max = 2000) {
+  const hist = await db.getMeta('histFrom', {}); let to = hist[pid]; if (!to) return 0;
+  const ctx = { paths: await db.getMeta('blobPaths', {}), team: await db.getMeta('teamAudits', {}), bases: await db.getMeta('bases', {}) };
+  let got = 0, done = false, strict = false;
+  while (got < max) {
+    const q = sb.from('docs').select('*').eq('project', pid).in('kind', WIN_KINDS).order('updated_at', { ascending: false }).limit(PAGE);
+    const { data, error } = await (strict ? q.lt('updated_at', to) : q.lte('updated_at', to));
+    if (error) throw error;
+    await applyRows(data, ctx); got += data.length;
+    if (data.length < PAGE) { done = true; break; }
+    to = data[data.length - 1].updated_at; strict = true; // on repart juste avant la dernière fiche reçue
+  }
+  if (done) delete hist[pid]; else hist[pid] = to;
+  await db.setMeta('histFrom', hist); await db.setMeta('bases', ctx.bases); await db.setMeta('blobPaths', ctx.paths); await db.setMeta('teamAudits', ctx.team);
+  return got;
+}
+/** v5.61 : une fiche ancienne pas encore sur le téléphone (ex. observation liée à une action) : on la va chercher */
+export async function fetchOne(store, id) {
+  if (!enabled || !session || !navigator.onLine || !KIND[store] || !id) return null;
+  const { data, error } = await sb.from('docs').select('*').eq('id', id).limit(1);
+  if (error || !data?.length) return null;
+  const ctx = { paths: await db.getMeta('blobPaths', {}), team: await db.getMeta('teamAudits', {}), bases: await db.getMeta('bases', {}) };
+  await applyRows(data, ctx); await db.setMeta('bases', ctx.bases); await db.setMeta('blobPaths', ctx.paths);
+  return db.get(store, id);
+}
+/** v5.61 : le rapport d'un mois plus ancien que la fenêtre va chercher ce mois-là (une seule fois) */
+export async function ensureMonth(pid, ym) {
+  const from = await historyFrom(pid); if (!from || !navigator.onLine) return false;
+  const seen = await db.getMeta('monthsLoaded', {}), key = pid + '|' + ym;
+  if (seen[key] || `${ym}-01` >= from.slice(0, 10)) return false;
+  const ctx = { paths: await db.getMeta('blobPaths', {}), team: await db.getMeta('teamAudits', {}), bases: await db.getMeta('bases', {}) };
+  let last = '';
+  for (;;) {
+    let q = sb.from('docs').select('*').eq('project', pid).in('kind', WIN_KINDS).like('data->>date', ym + '%').lte('updated_at', from).order('id').limit(PAGE);
+    if (last) q = q.gt('id', last);
+    const { data, error } = await q;
+    if (error) throw error;
+    await applyRows(data, ctx);
+    if (data.length) last = data[data.length - 1].id;
+    if (data.length < PAGE) break;
+  }
+  seen[key] = true;
+  await db.setMeta('monthsLoaded', seen); await db.setMeta('bases', ctx.bases); await db.setMeta('blobPaths', ctx.paths); await db.setMeta('teamAudits', ctx.team);
+  return true;
 }
 
 async function fetchBlob(id) {
