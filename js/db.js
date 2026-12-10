@@ -72,6 +72,14 @@ export async function put(store, obj) {
 }
 const writeListeners = new Set();
 /** Appelé après chaque écriture locale (utilisé pour déclencher la synchro) */
+/** v5.60 : enregistrer beaucoup de fiches d'un coup (import Oasis) — une seule transaction, un seul signal de synchronisation */
+export async function putMany(store, list) {
+  const now = new Date().toISOString();
+  for (const obj of list) { if (!obj.id) obj.id = uid(); if (!obj.createdAt) obj.createdAt = now; obj.updatedAt = now; }
+  await tx([store, 'outbox'], 'readwrite', t => { for (const obj of list) { t.objectStore(store).put(obj); t.objectStore('outbox').add({ store, recordId: obj.id, op: 'put', at: now }); } });
+  if (list.length) writeListeners.forEach(f => f(store, list[list.length - 1]));
+  return list;
+}
 export const onWrite = f => writeListeners.add(f);
 
 /** Écriture venant du serveur : pas d'horodatage ni d'outbox */

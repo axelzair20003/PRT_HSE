@@ -72,6 +72,7 @@ export const LT_P = [['', 'Toutes les dates'], ['today', 'Aujourd’hui'], ['7',
 // Les notes d'une observation ne comptent pas dans le score PRT des audits.
 export const OBS_TYPES = {
   good: { l: 'Bonne pratique', c: '#2E7D32', ab: 'BP', icon: 'check' },
+  improve: { l: 'Piste d’amélioration', c: '#1565C0', ab: 'PA', icon: 'bulb' }, // v5.60 : « Opportunity for improvement » d'Oasis
   act: { l: 'Acte dangereux', c: '#C62828', ab: 'AD', icon: 'user' },
   condition: { l: 'Condition dangereuse', c: '#D9480F', ab: 'CD', icon: 'alert' },
 };
@@ -289,7 +290,22 @@ export const EQ_OWN = { jv: 'BESIX/JV', rented: 'Loué', sub: 'Sous-traitant' };
 // secteurs du plan : une couleur douce chacun, dans un ordre fixe
 export const SECTORS = ['Nord', 'Ouest', 'Bâtiment', 'Est', 'Sud'];
 
-export const OBS_ST = { good: PST.ok, condition: PST.watch, act: PST.bad };
+export const OBS_ST = { good: PST.ok, improve: '#1565C0', condition: PST.watch, act: PST.bad };
+// v5.60 : qualification d'une observation, comme dans Oasis (sujet, niveau de risque, règles vitales, réglé sur place)
+export const OBS_RISK = { low: { l: 'Faible', c: '#2E7D32', o: 'Low' }, medium: { l: 'Moyen', c: '#C98A00', o: 'Medium' }, significant: { l: 'Significatif', c: '#D9480F', o: 'Significant' }, high: { l: 'Élevé', c: '#C62828', o: 'High' } };
+export const OBS_SPOT = { yes: { l: 'Oui', o: 'Yes' }, no: { l: 'Non', o: 'No' }, na: { l: 'N.A.', o: 'N/A' } };
+// règles vitales (Life Saving Rules) telles qu'elles figurent dans l'export Oasis de SAM2 ; libellés anglais d'Oasis conservés
+export const OBS_LSR = [
+  ['1', 'LSR 1: Working at Height - I protect myself against a fall when working  at height'], ['2', 'LSR 2: Working at Height - I prevent objects from falling'],
+  ['3', 'LSR 3: Line of fire - I keep myself out of the line of fire'], ['4', 'LSR 4: Safe mechanical lifting - I plan lifting activities and I control the area'],
+  ['5', 'LSR 5: Energy isolation - I verify energy isolation and zero energy before works begin'], ['6', 'LSR 6: Excavation works - I obtain authorization before starting excavation activities'],
+  ['7', 'LSR 7: Confined space - I obtain authorisation before entering a confined space'], ['10', 'LSR 10: Driving - I follow the safe driving rules & I drive defensively'],
+];
+// sujets (« Topic ») d'Oasis, par fréquence sur SAM2
+export const OBS_TOPICS = ['Excavation / Soil protection', 'Access & egress', 'Housekeeping', 'Lifting / Rigging', 'PPE', 'Exclusion zone/barricading', 'Traffic management', 'Environmental',
+  'Electricity / Energy', 'Site security / access control', 'Light/illumination', 'Hazardous products', 'Working at height', 'Social', 'Welfare', 'Collective Protective Equipment (CPE)',
+  'Permit to work', 'Fire protection / Hot works', 'Form work', 'Occupational health', 'Tools/equipment', 'Heavy plant/ Mobile machinery', 'Storage', 'Logistics', 'Signalization/Information'];
+export const OBS_ENV = ['Soil and groundwater', 'Air', 'Hazardous waste', 'Non-Hazardous waste', 'Freshwater environment', 'Biodiversity', 'Surroundings', 'Energy'];
 
 export const INC_STAGE_FR = { validate: 'À valider', investigation: 'Enquête', closed: 'Clôturé' };
 

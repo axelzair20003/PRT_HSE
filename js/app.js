@@ -13,9 +13,9 @@ import { CRIT_FR, THEME_FR, TXT as RTXT, RATING_FR, RANGE_FR } from './report-fr
 import { lib, preloadLibs } from './libs.js';
 import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, download, canShareFile, actionRef, readSheet } from './export.js';
 import { CLP, clpCodes } from './clp.js';
-import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
+import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.59.0';
+export const APP_VERSION = '5.60.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1156,6 +1156,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.60.0', 'Décembre 2026', ['Observations comme dans Oasis : 4 types (nouveau : « Piste d’amélioration »), sujet, niveau de risque, « réglé sur place » et règles vitales (Life Saving Rules), tout facultatif', 'Règles d’envoi : la description est obligatoire ; un écart à risque significatif ou élevé non réglé sur place demande une action corrective avant l’envoi', 'Reprise des observations d’Oasis (export CSV, réservé aux administrateurs) : sans doublon, les entreprises sont reliées par leur nom', 'Rapport du mois et export Excel : sujets, niveaux de risque, écarts réglés sur place et règles vitales']],
   ['5.59.0', 'Décembre 2026', ['Postes clés des circuits : plusieurs personnes par poste. Touchez un poste pour voir ses titulaires, en ajouter ou en retirer ; au moment d’envoyer une demande, on choisit laquelle signe', 'Fiche d’un projet : « Confier à un client » devient un bouton discret, expliqué (seulement si un client reprend le projet)']],
   ['5.58.1', 'Décembre 2026', ['Fiche d’un projet (Équipe, Configuration) : le retour ramène à l’écran d’où on l’a ouverte, et chaque retour remonte d’un seul écran']],
   ['5.58.0', 'Décembre 2026', ['Retours en arrière logiques dans l’espace créateur : un projet, un compte ou une équipe ouverts depuis « Projets et comptes » y ramènent, sans aller-retour dans l’historique', 'Dates incomplètes affichées clairement (plus de « — → — »)', 'Un plan de levage ou une RAMS déjà envoyés ne s’appellent plus « Nouveau »']],
@@ -2751,9 +2752,9 @@ async function exportPowerBI(opts = {}) {
   // 4) Observations : une ligne par observation (séparées des audits)
   const obsRows = (admin ? await db.all('observations') : await pAll('observations')).filter(o => !o.deleted && sel(o)).map(o => {
     const th = o.themeRef && THEMES.find(t => t.ref === o.themeRef), sc = th && o.rate ? themeScore(th, o.scores || {}) : null;
-    return { observation_id: o.id, date: D(o.date), projet: projects.find(p => p.id === o.projectId)?.name || '', type: OBS_TYPES[o.type]?.l || '', entreprise: subs[o.subId]?.name || '',
+    return { observation_id: o.id, date: D(o.date), projet: projects.find(p => p.id === o.projectId)?.name || '', type: OBS_TYPES[o.type]?.l || '', entreprise: subs[o.subId]?.name || o.oasis?.subName || '',
       zone: o.zone || '', theme: o.themeRef ? themeLabel(o.themeRef) : 'Observation générale', score_theme: sc && sc.pct !== null ? r3(sc.pct) : null,
-      description: o.description || '', mesure_immediate: o.immediate || '', par: personFull(o.owner, o.inspectors || ''), photos: (o.photos || []).length,
+      description: o.description || '', mesure_immediate: o.immediate || '', sujet: o.topic || '', risque: OBS_RISK[o.risk]?.l || '', regle_sur_place: OBS_SPOT[o.spot]?.l || '', regles_vitales: (o.lsr || []).map(k => 'LSR ' + k).join(', '), ref_oasis: o.oasis?.id || '', statut_oasis: o.oasis?.stage || '', par: obsWho(o), photos: (o.photos || []).length,
       actions_liees: acts.filter(a => a.obsId === o.id).length };
   });
   const wb = XLSX.utils.book_new();
@@ -3349,6 +3350,8 @@ async function createObservation({ planId = null, pin = null, zone = '', themeRe
   });
   markFresh(o); location.hash = '#/obs/' + o.id;
 }
+/** v5.60 : auteur d'une observation — pour une fiche reprise d'Oasis, la personne qui l'a signalée dans Oasis */
+const obsWho = o => o.oasis && o.inspectors ? o.inspectors : personFull(o.owner, o.inspectors || '');
 function obsCard(o, subs) {
   const T = OBS_TYPES[o.type], th = o.themeRef && THEMES.find(t => t.ref === o.themeRef);
   const sc = th && o.rate ? themeScore(th, o.scores).pct : null;
@@ -3356,6 +3359,52 @@ function obsCard(o, subs) {
     <div class="row"><span class="obs-tag">${T ? ic(T.icon, 14) + ' ' + T.l : 'Type à choisir'}</span><span class="grow"></span><span class="muted small">${dateFR(o.date)}</span></div>
     <div class="act-title">${esc(o.description || 'Description à compléter')}</div>
     <div class="muted small act-meta"><span class="ellip">${esc([o.themeRef ? themeLabel(o.themeRef) : 'Observation générale', o.zone ? 'Zone ' + o.zone : ''].filter(Boolean).join(' · '))}</span>${o.subId && subs[o.subId] ? subChip(subs[o.subId]) : ''}${sc !== null ? badge(sc) : ''}</div></a>`;
+}
+/** v5.60 : reprendre les observations d'Oasis (export CSV « HSE Observations ») — sans doublon grâce au n° OBS, les entreprises reconnues par leur nom */
+const OASIS_OBS_TYPE = { 'positive observation': 'good', 'opportunity for improvement': 'improve', 'at risk behaviour': 'act', 'at risk behavior': 'act', 'at risk condition': 'condition' };
+const normCo = s => String(s || '').split('|')[0].toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\b(nv|sa|bv|bvba|srl|sprl|gmbh|s\.a\.|n\.v\.)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+async function oasisObsImport(file, subList) {
+  const rows = parseCSV(await file.text()); const h = (rows.shift() || []).map(x => String(x).trim());
+  const col = n => h.findIndex(x => x.toLowerCase() === n.toLowerCase());
+  const C = Object.fromEntries([['id', 'Observation ID'], ['stage', 'Stage'], ['date', 'Date'], ['type', 'Type'], ['topic', 'Topic'], ['desc', 'Description'], ['pics', 'Associated pictures'], ['env', 'Type of environmental observation'],
+    ['sub', 'Subcontractor involved'], ['risk', 'Risk'], ['lsr', 'Related LSR'], ['spot', 'Closed on the spot ?'], ['todo', 'What needs to be done?'], ['target', 'Target date'], ['closed', 'Closed Date'],
+    ['loc', 'Specific location'], ['by', 'Reported by'], ['rco', 'Reporting company'], ['assigned', 'Assigned to'], ['verifier', 'Verifier'], ['zone', 'Area / Zone']].map(([k, n]) => [k, col(n)]));
+  if (C.id < 0 || C.type < 0 || C.date < 0) return toast('Fichier non reconnu : il faut l’export des observations d’Oasis (colonnes « Observation ID », « Type », « Date »)', 6000);
+  const v = (r, k) => C[k] < 0 ? '' : String(r[C[k]] ?? '').trim().replace(/\s+/g, ' ');
+  const iso = s => { const m = String(s).match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
+  const subsN = subList.filter(s => !s.archived).map(s => [normCo(s.name), s]).filter(([n]) => n.length >= 3);
+  const findSub = name => { const n = normCo(name); if (!n) return null; return (subsN.find(([k]) => k === n) || subsN.find(([k]) => n.startsWith(k + ' ') || n.includes(' ' + k + ' ') || n.endsWith(' ' + k)) || subsN.find(([k]) => k.startsWith(n)))?.[1] || null; };
+  const RISK = Object.fromEntries(Object.entries(OBS_RISK).map(([k, r]) => [r.o.toLowerCase(), k])), SPOT = Object.fromEntries(Object.entries(OBS_SPOT).map(([k, r]) => [r.o.toLowerCase(), k]));
+  const mine = (await db.all('observations', { includeDeleted: true })).filter(o => (o.projectId || DEFAULT_PROJECT) === (PROJECT?.id || DEFAULT_PROJECT));
+  const byRef = new Map(mine.filter(o => o.oasis?.id).map(o => [o.oasis.id, o]));
+  const me = cloud.uid(), pid = PROJECT?.id || DEFAULT_PROJECT, at = new Date().toISOString(), miss = new Map();
+  const items = [], upd = []; let skipped = 0;
+  for (const r of rows) {
+    const id = v(r, 'id'), type = OASIS_OBS_TYPE[v(r, 'type').toLowerCase()], date = iso(v(r, 'date'));
+    if (!/^OBS\d+$/i.test(id) || !type || !date) { skipped++; continue; }
+    const subName = v(r, 'sub'), sub = findSub(subName); if (subName && !sub) miss.set(subName.split('|')[0].trim(), (miss.get(subName.split('|')[0].trim()) || 0) + 1);
+    const prev = byRef.get(id);
+    if (prev) { if (!prev.subId && sub) upd.push({ ...prev, subId: sub.id }); continue; }
+    const lsr = [...v(r, 'lsr').matchAll(/LSR (\d+)\s*:/g)].map(m => m[1]).filter(k => OBS_LSR.some(([x]) => x === k));
+    items.push({ owner: me, projectId: pid, date, type, ref: id, description: v(r, 'desc'), immediate: '', photos: [], scores: {}, rate: false, themeRef: null, planId: null, pin: null,
+      zone: v(r, 'zone') && v(r, 'zone') !== 'Other' ? v(r, 'zone') : '', subId: sub?.id || null, topic: v(r, 'topic') || null, envType: v(r, 'env') || null,
+      risk: RISK[v(r, 'risk').toLowerCase()] || null, spot: SPOT[v(r, 'spot').toLowerCase()] || null, lsr, inspectors: v(r, 'by'),
+      oasis: { id, stage: v(r, 'stage'), location: v(r, 'loc'), company: v(r, 'rco'), subName: sub ? '' : subName.split('|')[0].trim(), todo: v(r, 'todo'), assigned: v(r, 'assigned'), verifier: v(r, 'verifier'),
+        target: iso(v(r, 'target')), closed: iso(v(r, 'closed')), pictures: v(r, 'pics'), importedAt: at } });
+  }
+  const span = items.length ? [items.reduce((a, o) => o.date < a ? o.date : a, '9999'), items.reduce((a, o) => o.date > a ? o.date : a, '')] : null;
+  const byMonth = Object.entries(items.reduce((m, o) => { (m[o.date.slice(0, 7)] ||= []).push(o); return m; }, {})).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 4);
+  openSheet(`<h3>Reprendre les observations d’Oasis</h3>
+    <div class="imp-k"><div><b>${fmtN(items.length)}</b><span>nouvelles</span></div><div><b>${fmtN(byRef.size)}</b><span>déjà reprises</span></div>${upd.length ? `<div><b>${fmtN(upd.length)}</b><span>reliées à une entreprise</span></div>` : ''}</div>
+    ${span ? `<p class="small">De ${ymLabel(span[0].slice(0, 7))} à ${ymLabel(span[1].slice(0, 7))}</p>` : ''}
+    ${miss.size ? `<details class="imp-miss small"><summary>${miss.size} entreprise${miss.size > 1 ? 's' : ''} pas encore dans le projet</summary><p class="muted">${[...miss].sort((a, b) => b[1] - a[1]).map(([n, k]) => `${esc(n)} (${k})`).join(' · ')}</p><p class="muted">Le nom est gardé sur chaque fiche. Ajoutez-les au projet puis relancez l’import pour les relier.</p></details>` : ''}
+    <p class="small muted">Photos restées dans Oasis${skipped ? ` · ${skipped} ligne${skipped > 1 ? 's' : ''} incomplète${skipped > 1 ? 's' : ''} ignorée${skipped > 1 ? 's' : ''}` : ''}. Gardez l’app ouverte quelques minutes après l’import.</p>
+    <div class="btns"><button class="btn" data-close>Annuler</button><button class="btn primary" id="imp-go" ${items.length || upd.length ? '' : 'disabled'}>Importer</button></div>`, (el, close) => {
+    el.querySelector('#imp-go').onclick = async () => { const b = el.querySelector('#imp-go'); b.disabled = true; b.textContent = 'Import…';
+      try { for (let i = 0; i < items.length; i += 500) await db.putMany('observations', items.slice(i, i + 500)); if (upd.length) await db.putMany('observations', upd);
+        close(); toast(`${fmtN(items.length)} observation${items.length > 1 ? 's' : ''} reprise${items.length > 1 ? 's' : ''} d’Oasis`, 4000); renderKeep(); }
+      catch (err) { b.disabled = false; b.textContent = 'Importer'; toast('Import impossible : ' + (err?.message || err), 6000); } };
+  });
 }
 const obsF = { type: '', sub: '' };
 async function vObservations() {
@@ -3374,6 +3423,10 @@ async function vObservations() {
   view.innerHTML = `<button class="btn primary big mod-new" id="o-new">${ic('plus')} Nouvelle observation</button>${ltBar('obs')}
     <select class="in" id="o-sub" style="margin:12px 0 10px"><option value="">Toutes les entreprises</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${obsF.sub === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
     <div id="obody"></div>`;
+  if (cloud.isAdmin() || cloud.isOwner() || !cloud.enabled) {
+    view.insertAdjacentHTML('beforeend', `<label class="link-btn imp-oasis">${ic('upload', 16)} Reprendre les observations d’Oasis (export CSV)<input type="file" accept=".csv,text/csv" class="hidden-input" id="o-oasis"></label>`);
+    $('#o-oasis').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) oasisObsImport(f, subList).catch(err => toast('Fichier illisible : ' + (err?.message || err), 6000)); };
+  }
   draw(); ltBind('obs', draw, 'Observations');
   $('#o-new').onclick = () => newObservationSheet();
   $('#o-sub').onchange = e => { obsF.sub = e.target.value; draw(); };
@@ -3393,7 +3446,7 @@ async function vObs(id) {
   const planId = o.planId && plans[o.planId] ? o.planId : planList[0]?.id || null;
   const tScore = () => theme ? themeScore(theme, o.scores || {}) : null;
   view.innerHTML = `
-    <p class="muted small obs-by">${dateFR(o.date)}${o.owner || o.inspectors ? ' · ' + esc(personFull(o.owner, o.inspectors || '')) : ''}</p>
+    <p class="muted small obs-by">${dateFR(o.date)}${o.owner || o.inspectors ? ' · ' + esc(obsWho(o)) : ''}</p>
     <!-- v5.18 : observation en trois gestes : photo, type, lieu ; le reste est facultatif -->
     <div class="section-head"><span>${edit ? '1 · ' : ''}Photo</span></div>
     <div class="card obs-photo">
@@ -3410,14 +3463,29 @@ async function vObs(id) {
     <div class="card">
       ${placeHTML('o', o, plans[planId], { edit })}
     </div>
-    <div class="section-head"><span>Un mot de plus <span class="muted small">(facultatif)</span></span></div>
+    <div class="section-head"><span>Détails</span></div>
     <div class="card">
-      <label class="f" style="margin-top:0">Description</label><textarea class="in" data-k="description" placeholder="ex. garde-corps manquant au niveau +2">${esc(o.description)}</textarea>
+      <label class="f" style="margin-top:0">Description <span class="req" aria-hidden="true">*</span></label><textarea class="in" data-k="description" placeholder="${o.type === 'act' ? 'Décrivez le comportement observé, sans nommer la personne' : 'ex. garde-corps manquant au niveau +2'}">${esc(o.description)}</textarea>
       <label class="f">Entreprise concernée <span class="muted small">(si vous la connaissez)</span></label>
       <select class="in" data-k="subId"><option value="">Aucune · observation générale</option>${subList.filter(s => !s.archived || s.id === o.subId).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === o.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       <details class="more" ${o.immediate ? 'open' : ''}><summary>Plus de détails <span class="muted small">(facultatif)</span></summary>
         <label class="f">Mesure immédiate prise</label><textarea class="in" data-k="immediate" placeholder="ex. travaux arrêtés, zone balisée, rappel fait au chef d’équipe">${esc(o.immediate)}</textarea>
       </details>
+    </div>
+    ${o.oasis ? `<div class="card oasis-box"><b>${ic('upload', 16)} Reprise d’Oasis · ${esc(o.oasis.id)}</b>${[['Statut dans Oasis', o.oasis.stage], ['Lieu précis', o.oasis.location], ['Signalé par', [o.inspectors, o.oasis.company].filter(Boolean).join(' · ')], ['Entreprise (Oasis)', o.oasis.subName],
+      ['Action prévue', o.oasis.todo], ['Assignée à', o.oasis.assigned], ['Vérificateur', o.oasis.verifier], ['Échéance', o.oasis.target ? dateFR(o.oasis.target) : ''], ['Clôturée le', o.oasis.closed ? dateFR(o.oasis.closed) : ''], ['Pièces jointes (dans Oasis)', o.oasis.pictures]].filter(([, x]) => x).map(([k, x]) => `<div class="ob-row"><span>${k}</span><span>${esc(x)}</span></div>`).join('')}</div>` : ''}
+    <div class="section-head"><span>Qualification <span class="muted small">(comme dans Oasis · facultatif)</span></span></div>
+    <div class="card o-qual">
+      <label class="f" style="margin-top:0" for="o-topic">Sujet</label>
+      <select class="in" id="o-topic" data-k="topic"><option value="">Choisir…</option>${[...OBS_TOPICS, ...(o.topic && !OBS_TOPICS.includes(o.topic) ? [o.topic] : [])].map(x => `<option ${x === o.topic ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+      <div id="o-env" ${o.topic === 'Environmental' ? '' : 'hidden'}><label class="f" for="o-envt">Type d’observation environnementale</label>
+        <select class="in" id="o-envt" data-k="envType"><option value="">Choisir…</option>${OBS_ENV.map(x => `<option ${x === o.envType ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+      <div id="o-riskz" ${o.type === 'good' ? 'hidden' : ''}>
+        <label class="f">Niveau de risque</label><div class="seg o-risk">${Object.entries(OBS_RISK).map(([k, r]) => `<button type="button" data-risk="${k}" class="${o.risk === k ? 'on' : ''}" style="--rc:${r.c}">${r.l}</button>`).join('')}</div>
+        <label class="f">Réglé sur place ?</label><div class="seg o-spot">${Object.entries(OBS_SPOT).map(([k, r]) => `<button type="button" data-spot="${k}" class="${o.spot === k ? 'on' : ''}">${r.l}</button>`).join('')}</div>
+      </div>
+      <label class="f">Règles vitales concernées <span class="muted small">(Life Saving Rules)</span></label>
+      <div class="o-lsr">${OBS_LSR.map(([k, l]) => `<button type="button" data-lsr="${k}" class="${(o.lsr || []).includes(k) ? 'on' : ''}" title="${esc(l)}"><b>${k}</b><span>${esc(l.replace(/^LSR \d+: /, ''))}</span></button>`).join('')}</div>
     </div>
     ${theme ? `<div class="section-head"><span>${esc(themeLabel(o.themeRef))}</span><span id="o-tscore">${o.rate ? badge(tScore().pct) : ''}</span></div>
     <div class="card">
@@ -3434,7 +3502,7 @@ async function vObs(id) {
     ${edit ? `<div class="done-bar"><button class="btn primary block" id="o-done">${ic('send', 20)} ${cloud.enabled ? 'Envoyer' : 'Enregistrer'}</button></div>` : ''}`;
   if (!edit) {
     view.insertAdjacentHTML('afterbegin', `<div class="card muted small ro-note">${ic('eye', 16)} Observation d’une autre personne — consultation seule.</div>`);
-    view.querySelectorAll('input, textarea, select, .obs-types button, .scores button').forEach(el => { el.disabled = true; });
+    view.querySelectorAll('input, textarea, select, .obs-types button, .scores button, .o-qual button').forEach(el => { el.disabled = true; });
     view.querySelectorAll('label.btn, #o-mv').forEach(el => el.remove());
   }
   const drawThumbs = async () => { $('#o-thumbs').innerHTML = await thumbsHTML(o.photos); const b = $('#o-ai'); if (b) b.hidden = !(o.photos || []).length; };
@@ -3463,9 +3531,10 @@ async function vObs(id) {
     });
   };
   drawThumbs();
-  view.addEventListener('input', e => { const k = e.target.dataset.k; if (!k || k === 'subId') return; o[k] = e.target.value; save(); });
+  view.addEventListener('input', e => { const k = e.target.dataset.k; if (!k || k === 'subId' || k === 'topic') return; o[k] = e.target.value; save(); });
   view.addEventListener('change', async e => {
     if (e.target.dataset.k === 'subId') { o.subId = e.target.value || null; save.flush(); return; }
+    if (e.target.id === 'o-topic') { o.topic = e.target.value || null; $('#o-env').hidden = o.topic !== 'Environmental'; save.flush(); return; }
     if (e.target.id === 'o-rate') { o.rate = e.target.checked; $('#o-crits').hidden = !o.rate; $('#o-tscore').innerHTML = o.rate ? badge(tScore().pct) : ''; save.flush(); return; }
     if (e.target.id !== 'o-photo') return;
     toast('Compression…'); o.photos = [...(o.photos || []), ...await addPhotos(e.target.files)]; save.flush(); drawThumbs(); e.target.value = '';
@@ -3477,7 +3546,15 @@ async function vObs(id) {
       o.type = t.dataset.type; save.flush(); navigator.vibrate?.(10);
       view.querySelectorAll('[data-type]').forEach(b => b.classList.toggle('on', b === t));
       const head = view.querySelector('.obs-head'); head.style.setProperty('--oc', OBS_TYPES[o.type].c); head.classList.add('typed'); head.querySelector('.obs-need')?.remove();
+      const rz = $('#o-riskz'); if (rz) rz.hidden = o.type === 'good';
+      const dd = view.querySelector('[data-k="description"]'); if (dd) dd.placeholder = o.type === 'act' ? 'Décrivez le comportement observé, sans nommer la personne' : 'ex. garde-corps manquant au niveau +2';
       return;
+    }
+    const qb = e.target.closest('[data-risk],[data-spot],[data-lsr]');
+    if (qb && !qb.disabled) {
+      if (qb.dataset.lsr) { const l = new Set(o.lsr || []); l.has(qb.dataset.lsr) ? l.delete(qb.dataset.lsr) : l.add(qb.dataset.lsr); o.lsr = OBS_LSR.map(([k]) => k).filter(k => l.has(k)); qb.classList.toggle('on', l.has(qb.dataset.lsr)); }
+      else { const k = qb.dataset.risk ? 'risk' : 'spot', v = qb.dataset[k]; o[k] = o[k] === v ? null : v; qb.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === qb && o[k] === v)); }
+      save.flush(); navigator.vibrate?.(8); return;
     }
     const sb = e.target.closest('.o-crit [data-v]');
     if (sb && !sb.disabled) {
@@ -3494,13 +3571,27 @@ async function vObs(id) {
   });
   $('#o-act')?.addEventListener('click', async () => {
     save.flush();
-    const a = await createAction(null, { subId: o.subId || null, planId: o.pin ? planId : null, pin: o.pin || null, observation: o.description || '', priority: o.ai?.priority || (o.type === 'act' ? 'High' : 'Medium') });
+    const a = await createAction(null, { subId: o.subId || null, planId: o.pin ? planId : null, pin: o.pin || null, observation: o.description || '', priority: ['significant', 'high'].includes(o.risk) ? 'High' : o.ai?.priority || (o.type === 'act' ? 'High' : 'Medium') });
     a.obsId = o.id; a.zone = o.zone || ''; if (o.ai?.action && !a.corrective) a.corrective = o.ai.action; await db.put('actions', a);
     location.hash = '#/action/' + a.id;
   });
   // v4.97 : bouton « Terminé » à portée de pouce (l'enregistrement reste automatique)
   $('#o-done')?.addEventListener('click', async () => {
     if (!o.type) { toast('Choisissez d’abord le type d’observation'); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    // v5.60 : règles d'envoi (comme Oasis, ISO 45001 10.2) — constat décrit ; écart à risque significatif ou élevé non réglé sur place → action corrective obligatoire
+    const dEl = view.querySelector('[data-k="description"]');
+    if (!String(o.description || '').trim()) { toast('Décrivez ce que vous avez observé'); dEl?.scrollIntoView({ block: 'center', behavior: 'smooth' }); dEl?.focus({ preventScroll: true }); return; }
+    if (o.type !== 'good' && ['significant', 'high'].includes(o.risk) && o.spot !== 'yes' && !acts.length) {
+      const high = o.risk === 'high';
+      const pick = await new Promise(res => openSheet(`<h3>${ic('alert', 20)} Action corrective obligatoire</h3>
+        <p>Risque ${high ? '<b>élevé</b>' : '<b>significatif</b>'} non réglé sur place : l’écart doit être suivi par une action corrective, avec un responsable et une échéance.</p>
+        ${high ? '<p class="small o-stop">Danger grave et immédiat : faites arrêter le travail concerné et prévenez tout de suite votre responsable et le HSE.</p>' : ''}
+        <div class="btns" style="flex-direction:column"><button class="btn primary block" data-pk="act">${ic('plus', 18)} Créer l’action corrective</button><button class="btn block" data-pk="spot">L’écart a été réglé sur place</button><button class="btn block" data-close>Revenir à l’observation</button></div>`,
+        (el, close) => { el.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { close(); res(b.dataset.pk); }); el.parentElement.addEventListener('click', e => { if (e.target === el.parentElement || e.target.closest('[data-close]')) res(null); }); }));
+      if (pick === 'act') { $('#o-act')?.click(); return; }
+      if (pick !== 'spot') return;
+      o.spot = 'yes'; view.querySelectorAll('[data-spot]').forEach(b => b.classList.toggle('on', b.dataset.spot === 'yes'));
+    }
     await save.flush(); toast(cloud.enabled ? 'Observation envoyée au HSE' : 'Observation enregistrée'); location.hash = '#/observations';
   });
   $('#o-del')?.addEventListener('click', async () => {
@@ -5962,8 +6053,12 @@ function monthStats(S, from, to = from) {
     inc: I.length, grave: I.filter(i => ['Major', 'Serious'].includes(i.severity)).length, incList: I, fat: inj('FAT'), lti: inj('LTI'), rwc: inj('RWC'), mti: inj('MTI'), fai: inj('FAI'),
     noInjury: I.filter(i => !injOf(i) && !(i.types || []).some(x => x === 'Injury' || x === 'Illness')).length, lost, ltifr: rate(inj('FAT') + inj('LTI'), 1e6), trif: rate(inj('FAT') + inj('LTI') + inj('RWC') + inj('MTI'), 1e6), tg: rate(lost, 1e3),
     obs: O.length, obsBy: Object.fromEntries(Object.keys(OBS_TYPES).map(k => [k, O.filter(o => o.type === k).length])),
-    obsSub: grp(O, o => sub(o.subId)).map(([n, l]) => [n, l.length, l.filter(o => o.type !== 'good').length]).sort((a, b) => b[1] - a[1]),
+    obsSub: grp(O, o => o.subId || !o.oasis?.subName ? sub(o.subId) : o.oasis.subName).map(([n, l]) => [n, l.length, l.filter(o => o.type !== 'good').length]).sort((a, b) => b[1] - a[1]),
     obsTheme: grp(O.filter(o => o.themeRef), o => o.themeRef).map(([r, l]) => [r, l.length]).sort((a, b) => b[1] - a[1]),
+    obsTopic: grp(O.filter(o => o.topic), o => o.topic).map(([r, l]) => [r, l.length]).sort((a, b) => b[1] - a[1]),
+    obsRisk: Object.fromEntries(Object.keys(OBS_RISK).map(k => [k, O.filter(o => o.risk === k).length])),
+    obsLsr: OBS_LSR.map(([k, l]) => [k, l, O.filter(o => (o.lsr || []).includes(k)).length]).filter(r => r[2]),
+    obsSpot: O.filter(o => o.spot === 'yes').length, obsSpotN: O.filter(o => o.spot).length,
     audits: Q.length, avg: avg(Q.map(pctQ).filter(x => x !== null)),
     auditSub: grp(Q, i => sub(i.subId || (i.subIds || [])[0])).map(([n, l]) => { const v = l.map(pctQ).filter(x => x !== null); return [n, l.length, avg(v), v.length ? Math.min(...v) : null, v.length ? Math.max(...v) : null]; }).sort((a, b) => b[1] - a[1]),
     actNew: Ain.length, actClosed: Aclosed.length, actOpen: openEnd.length, actLate: lateEnd.length, actDays: avg(closeDays),
@@ -6024,7 +6119,7 @@ async function vMonthly(q) {
     view.innerHTML = `<div class="card"><label class="f" style="margin-top:0" for="mr-m">Mois</label><select class="in" id="mr-m">${months.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${ymLabel(m)}${m === cur ? ' (en cours)' : ''}</option>`).join('')}</select>
       <p class="muted small" style="margin:8px 2px 0">Chiffres du projet ${esc(PROJECT?.name || '')}, comparés au mois précédent. Le PDF est prêt à envoyer au client.</p></div>
       <div class="mr-kpis">${monthKpis(d, b, c.obsTarget).map(([l, v, dv]) => `<div class="card mr-k"><b>${esc(String(v))}</b><span>${esc(l)}</span>${dv}</div>`).join('')}</div>
-      <div class="card"><p class="small mr-sum" style="margin:0">${[[d.obsBy.act, 'acte dangereux', 'actes dangereux'], [d.obsBy.condition, 'condition dangereuse', 'conditions dangereuses'], [d.obsBy.good, 'bonne pratique', 'bonnes pratiques'],
+      <div class="card"><p class="small mr-sum" style="margin:0">${[[d.obsBy.act, 'acte dangereux', 'actes dangereux'], [d.obsBy.condition, 'condition dangereuse', 'conditions dangereuses'], [d.obsBy.good, 'bonne pratique', 'bonnes pratiques'], [d.obsBy.improve, 'piste d’amélioration', 'pistes d’amélioration'],
         [d.actNew, 'action créée', 'actions créées'], [d.actClosed, 'action clôturée', 'actions clôturées'], [d.rams, 'RAMS approuvée', 'RAMS approuvées'], [d.lifts, 'levage', 'levages'],
         [d.events, 'formation ou réunion', 'formations ou réunions'], [d.checks, 'contrôle d’équipement', 'contrôles d’équipement']].map(([n, a, b2]) => `<span>${n} ${n > 1 ? b2 : a}</span>`).join(' · ')}</p></div>
       <a class="card link row mr-link" href="#/monthly/edit?m=${ym}"><span class="set-ic">${ic('edit', 18)}</span><span class="grow"><b>Personnaliser le rapport</b><small>${esc(custom)}</small></span>${ic('chevron', 18)}</a>
@@ -6384,16 +6479,21 @@ async function monthlyPDF(S, ym, cfg = rptCfg(S.p)) {
       d.incList.map(i => [dt(i.date), i.ref || '', (i.title || '').slice(0, 110), injOf(i) || (i.types || []).map(x => EN ? x : (INC_TYPE_FR[x] || x)).join(', ') || '—',
         { content: (EN ? SEV_EN[i.severity] : SEV[i.severity]?.fr) || '—', styles: ['Major', 'Serious'].includes(i.severity) ? { textColor: RED, fontStyle: 'bold' } : {} }, subN(S.subs[i.subId]?.name || '—'), ST_L(i.stage)]),
       { columnStyles: { 0: { cellWidth: 19 }, 1: { cellWidth: 17 }, 3: { cellWidth: 24 }, 4: { cellWidth: 17 }, 5: { cellWidth: 28 }, 6: { cellWidth: 25 } } }); }
-  SEC.obs = () => { H(X('Observations terrain', 'Field observations'), X(`${nf(d.obs)} observation${s(d.obs)}. Une part élevée de bonnes pratiques traduit une culture sécurité positive.`, `${nf(d.obs)} observation${s(d.obs)}. A high share of good practices reflects a positive safety culture.`));
+  SEC.obs = () => { need(80); H(X('Observations terrain', 'Field observations'), X(`${nf(d.obs)} observation${s(d.obs)}. Une part élevée de bonnes pratiques traduit une culture sécurité positive.`, `${nf(d.obs)} observation${s(d.obs)}. A high share of good practices reflects a positive safety culture.`));
     if (tgt) { need(18); const gw = W - 2 * M, f = Math.min(1, d.obs / tgt), ok = d.obs >= tgt;
       doc.setFontSize(8.6); doc.setTextColor(...INK); doc.setFont(F, 'bold'); doc.text(sp(X(`Objectif mensuel : ${nf(d.obs)} sur ${nf(tgt)}`, `Monthly target: ${nf(d.obs)} of ${nf(tgt)}`)), M, y);
       doc.setTextColor(...(ok ? GREEN : tgP >= 90 ? A : RED)); doc.text(sp(`${tgP} %`), W - M, y, { align: 'right' }); doc.setFont(F, 'normal');
       doc.setFillColor(...mix(C, .88)); doc.roundedRect(M, y + 2.5, gw, 4, 2, 2, 'F'); doc.setFillColor(...(ok ? GREEN : C)); if (f > 0) doc.roundedRect(M, y + 2.5, Math.max(4, gw * f), 4, 2, 2, 'F'); y += 14; }
-    need(46); const parts = [[X('Bonnes pratiques', 'Good practices'), d.obsBy.good, GREEN], [X('Actes dangereux', 'Unsafe acts'), d.obsBy.act, RED], [X('Conditions dangereuses', 'Unsafe conditions'), d.obsBy.condition, A]];
+    need(46); const parts = [[X('Bonnes pratiques', 'Good practices'), d.obsBy.good, GREEN], [X('Pistes d’amélioration', 'Opportunities for improvement'), d.obsBy.improve || 0, [21, 101, 192]], [X('Actes dangereux', 'At-risk behaviours'), d.obsBy.act, RED], [X('Conditions dangereuses', 'At-risk conditions'), d.obsBy.condition, A]];
     donut(M + 20, y + 18, 17, parts, X('au total', 'in total'));
     parts.forEach(([l, v, col], i) => { const ly = y + 9 + i * 9; doc.setFillColor(...col); doc.rect(M + 47, ly - 3, 3.5, 3.5, 'F'); doc.setFontSize(9); doc.setTextColor(...INK); doc.text(sp(l), M + 53, ly); doc.setTextColor(...MU); doc.text(sp(`${nf(v)}  ·  ${pct(v, d.obs)}`), M + 120, ly, { align: 'right' }); });
     y += 42;
-    if (d.obsSub.length) { sub2(X('Observations par entreprise', 'Observations per company'), Math.min(13, d.obsSub.length) * 6.6 + 4); const rest = d.obsSub.slice(12), nr = rest.length; bars([...d.obsSub.slice(0, 12).map(([n, k]) => [subN(n), k]), ...(nr ? [[X(`${nr} autre${s(nr)} entreprise${s(nr)}`, `${nr} other compan${nr > 1 ? 'ies' : 'y'}`), rest.reduce((a, [, k]) => a + k, 0), true]] : [])]); }
+    if (d.obsSub.length && !(d.obsSub.length === 1 && d.obsSub[0][0] === 'Sans entreprise')) { sub2(X('Observations par entreprise', 'Observations per company'), Math.min(13, d.obsSub.length) * 6.6 + 4); const rest = d.obsSub.slice(12), nr = rest.length; bars([...d.obsSub.slice(0, 12).map(([n, k]) => [subN(n), k]), ...(nr ? [[X(`${nr} autre${s(nr)} entreprise${s(nr)}`, `${nr} other compan${nr > 1 ? 'ies' : 'y'}`), rest.reduce((a, [, k]) => a + k, 0), true]] : [])]); }
+    if (d.obsTopic.length) T([X('Sujet', 'Topic'), X('Observations', 'Observations'), X('Part', 'Share')], d.obsTopic.slice(0, 12).map(([n, k]) => [n, nf(k), pct(k, d.obs)]), { columnStyles: { 1: num, 2: num } });
+    const rk = Object.values(d.obsRisk).reduce((a, v) => a + v, 0);
+    if (rk) T([X('Niveau de risque', 'Risk level'), X('Observations', 'Observations'), X('Part', 'Share')], Object.entries(OBS_RISK).map(([k, r]) => [EN ? r.o : r.l, nf(d.obsRisk[k]), pct(d.obsRisk[k], rk)]), { columnStyles: { 1: num, 2: num } });
+    if (d.obsSpotN) para(X(`Écarts réglés sur place : ${pct(d.obsSpot, d.obsSpotN)} (${nf(d.obsSpot)} sur ${nf(d.obsSpotN)} renseignés).`, `Issues closed on the spot: ${pct(d.obsSpot, d.obsSpotN)} (${nf(d.obsSpot)} of ${nf(d.obsSpotN)} recorded).`), { size: 8.6 }), y += 5;
+    if (d.obsLsr.length) T([X('Règle vitale (Life Saving Rule)', 'Life Saving Rule'), X('Observations', 'Observations')], d.obsLsr.map(([, l, k]) => [l, nf(k)]), { columnStyles: { 1: num } });
     if (d.obsTheme.length) T([X('Thème PRT', 'PRT theme'), X('Observations', 'Observations')], d.obsTheme.slice(0, 10).map(([r, k]) => [EN ? (t2 => t2 ? `${parseInt(r, 10)}. ${t2.name}` : r)(THEMES.find(x => x.ref === r)) : (themeLabel(r) || r), String(k)]), { columnStyles: { 1: { ...num, cellWidth: 32 } } }); }
   SEC.audit = () => { H(X('Audits PRT', 'PRT audits'), d.audits ? X(`${d.audits} audit${s(d.audits)}${d.avg != null ? `, score moyen ${Math.round(d.avg)} %` : ''}.`, `${d.audits} audit${s(d.audits)}${d.avg != null ? `, average score ${Math.round(d.avg)} %` : ''}.`) : X('Aucun audit sur la période.', 'No audit during the period.'));
     if (d.auditSub.some(r => r[2] != null)) { sub2(X('Score moyen par entreprise', 'Average score per company'), Math.min(12, d.auditSub.length) * 6.6 + 4); bars(d.auditSub.slice(0, 12).map(([n, , a]) => [subN(n), a != null ? Math.round(a) : 0]), { max: 100, fmt: v => v + ' %' }); }
@@ -7408,7 +7508,7 @@ async function vMap(q) {
     if (GEN[mapF.view]) { const g = GEN[mapF.view]; return genRows(mapF.view).map(r => ({ id: `g:${mapF.view}:${r.id}`, pin: r.pin, date: g.date(r), due: g.due, late: g.due && g.date(r) && g.date(r) < todayISO(), color: g.c(r), tag: '',
       what: g.what(r), who: g.text(r) || subs[r.subId]?.name || '', text: g.text(r) && subs[r.subId] ? subs[r.subId].name : '', zone: r.zone || '', icon: g.icon(r) })); }
     if (mapF.view === 'obs') return visObs().map(o => ({ id: 'o:' + o.id, pin: o.pin, date: o.date, color: OBS_ST[o.type] || PST.none, tag: '', icon: 'eye',
-      what: OBS_TYPES[o.type]?.l || 'Observation', who: [subs[o.subId]?.name, personFull(o.owner, o.inspectors || '')].filter(Boolean).join(' · '), text: o.description, zone: o.zone }));
+      what: OBS_TYPES[o.type]?.l || 'Observation', who: [subs[o.subId]?.name, obsWho(o)].filter(Boolean).join(' · '), text: o.description, zone: o.zone }));
     if (mapF.view === 'actions') return visActs().map(a => ({ id: 'a:' + a.id, pin: a.pin, date: a.dueDate || '', due: true, color: isLate(a) ? PST.bad : PST.watch, tag: '', icon: 'action', late: isLate(a),
       what: `Action · ${(PRIO_FR[a.priority] || '').toLowerCase()}`, who: [subs[a.subId]?.name, teamOn() && a.assignee ? personFull(a.assignee) : ''].filter(Boolean).join(' · '), text: a.corrective || a.observation, zone: a.zone || '' }));
     return visible().filter(i => i.pin || areaKey(i)).map(i => { const pc = pctOf(i); return { id: 'i:' + i.id, pin: i.pin || (i.area?.pts ? centroid(i.area.pts) : null), area: i.area?.pts, date: i.date, color: pctState(pc), tag: auditAbbr(i, subs),
@@ -7495,7 +7595,7 @@ async function vMap(q) {
   const obsPinSheet = id => {
     const o = obs.find(x => x.id === id); if (!o) return;
     openSheet(`<h3>${esc(OBS_TYPES[o.type]?.l || 'Observation')}</h3>
-      <p class="muted">${esc([subs[o.subId]?.name, dateFR(o.date), personFull(o.owner, o.inspectors || ''), o.zone ? 'Zone ' + o.zone : ''].filter(Boolean).join(' · '))}</p>
+      <p class="muted">${esc([subs[o.subId]?.name, dateFR(o.date), obsWho(o), o.zone ? 'Zone ' + o.zone : ''].filter(Boolean).join(' · '))}</p>
       ${o.description ? `<p>${esc(o.description)}</p>` : ''}
       <div class="btns"><a class="btn primary" href="#/obs/${o.id}" data-close>Ouvrir l’observation</a><button class="btn" data-close>Fermer</button></div>`);
   };
