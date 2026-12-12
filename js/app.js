@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.62.0';
+export const APP_VERSION = '5.63.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -804,7 +804,7 @@ function refuseSheet(a, onDone) {
 }
 /** Choisir une personne parmi les comptes de l'app qui ont accès au projet */
 async function personSheet({ title, hint = '', current = null, noneLabel = '', above = undefined, exclude = null, only = null, onPick }) {
-  if (navigator.onLine) await cloud.refreshDirectory().catch(() => {});
+  if (navigator.onLine) await cloud.refreshDirectory('check').catch(() => {});
   await loadDir();
   const everyone = Object.entries(DIR).map(([id, p]) => ({ id, ...p }))
     .filter(p => p.id !== exclude && (p.role === 'admin' || !Array.isArray(p.projects) || !p.projects.length || p.projects.includes(PROJECT?.id)))
@@ -1161,6 +1161,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.63.0', 'Décembre 2026', ['Prêt pour 1 000 personnes : la liste des personnes n’est retéléchargée que si elle a changé (avant : 240 Ko chaque minute par téléphone), et la synchronisation se met en pause quand l’app n’est pas à l’écran']],
   ['5.62.0', 'Décembre 2026', ['Dossiers du projet : les liens Google Drive et Google Docs sont reconnus partout (dossier du projet, documents liés, lifting plans) ; sans lien SharePoint, les boutons « Dossier » ouvrent tout seuls le dossier du module dans le Drive relié ; un PDF d’Atlas se range dans le Drive d’un bouton et son lien s’ajoute à la fiche', 'Google Drive (test) : un responsable relie le projet à un dossier Google Drive en un clic ; les photos des fiches y sont copiées automatiquement (par module et par mois) et le rapport du mois s’y envoie d’un bouton. Atlas ne voit que les fichiers qu’il crée']],
   ['5.61.0', 'Décembre 2026', ['Prête pour de grands chantiers (testée à 3 chantiers et 180 000 fiches) : synchronisation projet par projet, premier chargement en quelques secondes même pour un ouvrier', 'Le téléphone garde les 3 derniers mois d’observations, d’audits et de communications ; « Fiches d’avant… : les charger » en bas des listes, et le rapport d’un mois plus ancien va chercher ce mois tout seul. Matériel, produits, entreprises, plans, actions et permis restent complets', 'Envoi par paquets de 100 fiches (une reprise Oasis de 2 664 observations part en 27 envois au lieu de 2 664)']],
   ['5.60.0', 'Décembre 2026', ['Observations comme dans Oasis : 4 types (nouveau : « Piste d’amélioration »), sujet, niveau de risque, « réglé sur place » et règles vitales (Life Saving Rules), tout facultatif', 'Règles d’envoi : la description est obligatoire ; un écart à risque significatif ou élevé non réglé sur place demande une action corrective avant l’envoi', 'Reprise des observations d’Oasis (export CSV, réservé aux administrateurs) : sans doublon, les entreprises sont reliées par leur nom', 'Rapport du mois et export Excel : sujets, niveaux de risque, écarts réglés sur place et règles vitales']],
@@ -3694,7 +3695,7 @@ async function newIncident(at = {}) {
 }
 /** Choisir plusieurs personnes (QHSE responsables, équipe d'enquête, pour info…) */
 async function peopleSheet({ title, hint = '', current = [], onDone }) {
-  if (navigator.onLine) await cloud.refreshDirectory().catch(() => {});
+  if (navigator.onLine) await cloud.refreshDirectory('check').catch(() => {});
   await loadDir();
   const sel = new Set(current || []);
   const list = Object.entries(DIR).map(([id, p]) => ({ id, ...p }))
@@ -8690,7 +8691,7 @@ async function vStudio() {
     box.onclick = async e => {
       const b = e.target.closest('[data-lv]'); if (!b) return;
       const op = b.dataset.lv, id = b.dataset.id, who = profs.find(x => x.id === id), nm = who ? (who.name || who.email) : '';
-      const run = async patch => { try { await cloud.setAccess(patch.id, patch.v); await cloud.refreshDirectory().catch(() => {}); toast('Enregistré'); drawLevels(); } catch (err) { toast(/not allowed|créateur/i.test(err.message) ? 'Réservé aux créateurs de l’app' : 'Impossible : ' + err.message, 4500); } };
+      const run = async patch => { try { await cloud.setAccess(patch.id, patch.v); await cloud.refreshDirectory('force').catch(() => {}); toast('Enregistré'); drawLevels(); } catch (err) { toast(/not allowed|créateur/i.test(err.message) ? 'Réservé aux créateurs de l’app' : 'Impossible : ' + err.message, 4500); } };
       if (op === 'add') return personSheet({ title: 'Ajouter à l’équipe Atlas', hint: 'Cette personne pourra tout faire, comme vous : projets, propriétaires, places, comptes, et retirer les autres membres de l’équipe Atlas.', only: x => x.owner !== true,
         onPick: async pid => { if (pid && await confirmBox(`Ajouter ${personFull(pid)} à l’équipe Atlas ?`, 'Elle verra tous les projets et pourra tout gérer. Elle devra activer la double authentification pour gérer les personnes.', 'Ajouter', 'primary')) run({ id: pid, v: { owner: true } }); } });
       if (op === 'unown' && await confirmBox(`Retirer ${nm} de l’équipe Atlas ?`, 'Elle ne gardera que les projets dont elle est membre, avec le rôle qu’elle y a.', 'Retirer')) return run({ id, v: { owner: false } });
@@ -11124,7 +11125,7 @@ async function vMember(id) {
       <button type="button" id="m-del" class="is-danger">${ic('trash')}<span class="grow"><b>Supprimer définitivement le compte</b><small>Droit à l’effacement (RGPD) · ses fiches HSE sont conservées</small></span></button>
     </div>` : `<p class="muted small" style="margin:8px 4px">Bloquer le compte, mot de passe provisoire ou suppression : demandez à l’équipe Atlas.</p>`}`}`;
   const saveJob = debounce(async () => {
-    try { await cloud.setAccess(id, { project: SP, job: state.job, company: state.company, ...(p.role !== 'admin' && p.id !== cloud.uid() ? { perms: state.perms } : {}) }); await cloud.refreshDirectory().catch(() => {}); toast('Fonction et droits mis à jour'); } catch (e) { toast(e.message, 4000); }
+    try { await cloud.setAccess(id, { project: SP, job: state.job, company: state.company, ...(p.role !== 'admin' && p.id !== cloud.uid() ? { perms: state.perms } : {}) }); await cloud.refreshDirectory('force').catch(() => {}); toast('Fonction et droits mis à jour'); } catch (e) { toast(e.message, 4000); }
   }, 700);
   onCleanup(() => pendingSaves.has(saveJob) && saveJob.flush());
   bindJobForm(state, saveJob);
@@ -11157,7 +11158,7 @@ async function vMember(id) {
   $('#m-mgr').onclick = () => personSheet({ title: `Supérieur direct de ${p.name || p.email}`, current: p.manager, exclude: id, noneLabel: 'Aucun supérieur direct',
     onPick: async mid => {
       if (mid && managersOf(mid).includes(id)) { toast('Impossible : cette personne est déjà sous ' + (p.name || p.email), 3500); return; }
-      try { await cloud.setAccess(id, { project: SP, manager: mid }); await cloud.refreshDirectory().catch(() => {}); toast(mid ? `N+1 : ${personFull(mid)}` : 'Supérieur retiré'); render(); } catch (e) { toast(e.message, 4000); }
+      try { await cloud.setAccess(id, { project: SP, manager: mid }); await cloud.refreshDirectory('force').catch(() => {}); toast(mid ? `N+1 : ${personFull(mid)}` : 'Supérieur retiré'); render(); } catch (e) { toast(e.message, 4000); }
     } });
   if (p.id === cloud.uid()) return;
   const save = debounce(async () => {

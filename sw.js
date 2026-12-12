@@ -1,6 +1,6 @@
 // Service worker : tout le code de l'app est mis en cache → fonctionnement 100 % hors ligne.
 // Pour publier une mise à jour : modifier CACHE (ex. v1.0.1), puis rouvrir l'app 2 fois.
-const CACHE = 'prt-hse-v5.62.0';
+const CACHE = 'prt-hse-v5.63.0';
 // v5.56 : deux réserves. Le code de l'app (petit, change à chaque version) est retéléchargé à chaque mise à jour ;
 // les bibliothèques, icônes et modèles (lourds, ne changent presque jamais) sont gardés d'une version à l'autre.
 // Si un fichier de vendor/, icons/ ou assets/ change, augmenter LIBS (ex. atlas-libs-2).

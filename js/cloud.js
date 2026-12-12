@@ -79,7 +79,9 @@ export async function init() {
   db.onWrite(store => { if (KIND[store]) syncSoon(); });
   window.addEventListener('online', () => syncSoon(300));
   window.addEventListener('prt:blob-deleted', async e => { const l = await db.getMeta('blobDeletes', []); if (!l.includes(e.detail)) { l.push(e.detail); await db.setMeta('blobDeletes', l); } });
-  setInterval(() => syncSoon(0), 60_000);
+  // v5.63 : synchro toutes les 60 s seulement quand l'app est à l'écran ; au retour, synchro tout de suite
+  setInterval(() => { if (document.visibilityState !== 'hidden') syncSoon(0); }, 60_000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncSoon(300); });
   await refreshPending();
 }
 
@@ -420,7 +422,7 @@ async function uploadBlob(id, { bucket, path }) {
 // Les gros volumes (observations, audits, communication) : seulement les 3 derniers mois au premier chargement ;
 // le reste (matériel, produits, entreprises, plans, actions, permis, RAMS, incidents…) toujours en entier.
 const WIN_KINDS = ['observation', 'inspection', 'summary', 'event'];
-const WIN_DAYS = 92, OVERLAP_MS = 30_000, PAGE = 500;
+const WIN_DAYS = 92, OVERLAP_MS = 5_000, PAGE = 500; // v5.63 : 5 s suffisent (heure exacte de chaque fiche depuis la 5.61)
 /** Projets à synchroniser : mes appartenances, ou tous les projets pour l'équipe Atlas */
 async function pullProjects() {
   if (LEGACY) return null;
@@ -673,8 +675,19 @@ export async function setActive(id, active) {
   if (error) throw friendly(error);
 }
 // ---------- annuaire (toutes les personnes actives : à qui assigner, qui vérifie) ----------
-export async function refreshDirectory() {
+// v5.63 : l'annuaire (240 Ko pour 1 000 personnes) n'est retéléchargé que s'il a changé (empreinte de 32 caractères)
+// mode 'sync' : au plus une vérification toutes les 5 min ; 'check' : vérifie maintenant ; 'force' : retélécharge
+let DIR_CHECK = 0;
+export async function refreshDirectory(mode = 'sync') {
   if (!enabled || !session || !navigator.onLine) return;
+  const have = await db.getMeta('directory2', null);
+  if (mode === 'sync' && have && Date.now() - DIR_CHECK < 300_000) return;
+  DIR_CHECK = Date.now();
+  let ver = null;
+  if (mode !== 'force') {
+    const v = await sb.rpc('directory_version');
+    if (!v.error) { ver = v.data; if (have && ver && ver === await db.getMeta('directoryVer', null)) return; }
+  }
   const { data, error } = await sb.rpc('directory');
   if (error) throw error;
   // v5.43 : une ligne par personne et par projet → { id: { name, atlas, byP: { projet: { job, company, role, manager } } } }
@@ -685,6 +698,7 @@ export async function refreshDirectory() {
     o.byP[x.project] = { job: x.job || '', company: x.company || '', role: x.role, manager: x.manager || null };
   }
   await db.setMeta('directory2', d);
+  await db.setMeta('directoryVer', ver); // en mode « force », pas d'empreinte : la prochaine vérification la reprend
 }
 /** Annuaire en cache (marche hors ligne), vu depuis le projet ouvert ; mon propre profil y est toujours */
 export async function directory() {
