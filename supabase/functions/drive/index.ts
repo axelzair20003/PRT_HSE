@@ -10,7 +10,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const URL = Deno.env.get('SUPABASE_URL')!;
 const sb = createClient(URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-const CID = Deno.env.get('GOOGLE_CLIENT_ID') || '', CSEC = Deno.env.get('GOOGLE_CLIENT_SECRET') || '';
+// espaces et retours à la ligne collés par erreur dans les réglages : retirés
+const CID = (Deno.env.get('GOOGLE_CLIENT_ID') || '').replace(/\s+/g, ''), CSEC = (Deno.env.get('GOOGLE_CLIENT_SECRET') || '').replace(/\s+/g, '');
 const APP = Deno.env.get('ATLAS_APP_URL') || 'https://axelzair20003.github.io/PRT_HSE/';
 const REDIRECT = `${URL}/functions/v1/drive/callback`;
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
@@ -104,11 +105,12 @@ async function syncDoc(id: string) {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   const path = new globalThis.URL(req.url).pathname.split('/').pop();
+  let st: any = null; // projet de la connexion en cours (pour revenir au bon endroit même en cas d'erreur)
   try {
     // ---- retour de Google (navigateur) ----
     if (path === 'callback') {
       const q = new globalThis.URL(req.url).searchParams;
-      const st = await rpc('drive_state_take', { s: q.get('state') || '' });
+      st = await rpc('drive_state_take', { s: q.get('state') || '' });
       if (!st) return back('expired');
       if (q.get('error') || !q.get('code')) return back('refused', st.project);
       const tok = await googleToken({ grant_type: 'authorization_code', code: q.get('code')!, redirect_uri: REDIRECT });
@@ -162,7 +164,7 @@ Deno.serve(async (req) => {
     return json({ error: 'route' }, 404);
   } catch (e) {
     console.error('drive', e);
-    if (path === 'callback') return back('error');
+    if (path === 'callback') return back('error', st?.project || '');
     return json({ error: 'server', detail: String((e as Error)?.message || e).slice(0, 200) }, 500);
   }
 });
