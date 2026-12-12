@@ -3978,3 +3978,20 @@ button.card.notice { width: 100%; text-align: left; font: inherit; color: inheri
 .imp-miss p { margin: 6px 0 0; }
 .imp-k:has(> div:nth-child(2):last-child) { grid-template-columns: 1fr 1fr; }
 .lt-hist { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin: 10px 0 4px; }
+/* v5.64 : équipe nombreuse */
+.tm-filters { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 8px 0; }
+@media (min-width: 760px) { .tm-filters { grid-template-columns: repeat(3, 1fr); } }
+.tm-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 2px 10px; }
+.tm-bar #tm-count { flex: 1; }
+.tm-grp { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.tm-gh { margin: 14px 4px 6px; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted, #5b6472); }
+.tm-pick { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.tm-pick input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(--brand, #0B2C5B); }
+.tm-selbar { position: sticky; bottom: calc(env(safe-area-inset-bottom, 0px) + 72px); z-index: 20; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px 12px; margin: 10px 0; border-radius: 14px; background: #fff; box-shadow: 0 8px 28px rgba(11, 44, 91, .18); }
+.tm-selbar.busy { opacity: .6; pointer-events: none; }
+.tm-bulk-inv { margin-top: 8px; }
+.a-search.tm-search .in, .a-search .in[type=search] { padding-left: 42px; }
+.tm-selbar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.tm-selbar::-webkit-scrollbar { display: none; }
+.tm-selbar .btn { flex: none; white-space: nowrap; }
+.tm-selbar .grow { flex: none; margin-right: 4px; }

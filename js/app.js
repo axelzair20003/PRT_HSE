@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.63.0';
+export const APP_VERSION = '5.64.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1161,6 +1161,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.64.0', 'Décembre 2026', ['Équipe de 1 000 personnes et plus : filtres par entreprise, fonction et statut, regroupement par entreprise, liste par 50', 'Actions groupées : sélectionner (ou tout le filtre) puis désactiver, réactiver, changer la fonction ou l’entreprise — par exemple la fin de chantier d’une entreprise en trois gestes', 'Inviter plusieurs personnes : liste collée depuis Excel ou fichier CSV, vérifiée avant l’envoi (e-mail, doublons, fonction, places) ; identifiant créé pour les ouvriers sans e-mail ; fiches d’accès avec QR code à imprimer (8 par page) et liste des liens']],
   ['5.63.0', 'Décembre 2026', ['Prêt pour 1 000 personnes : la liste des personnes n’est retéléchargée que si elle a changé (avant : 240 Ko chaque minute par téléphone), et la synchronisation se met en pause quand l’app n’est pas à l’écran']],
   ['5.62.0', 'Décembre 2026', ['Dossiers du projet : les liens Google Drive et Google Docs sont reconnus partout (dossier du projet, documents liés, lifting plans) ; sans lien SharePoint, les boutons « Dossier » ouvrent tout seuls le dossier du module dans le Drive relié ; un PDF d’Atlas se range dans le Drive d’un bouton et son lien s’ajoute à la fiche', 'Google Drive (test) : un responsable relie le projet à un dossier Google Drive en un clic ; les photos des fiches y sont copiées automatiquement (par module et par mois) et le rapport du mois s’y envoie d’un bouton. Atlas ne voit que les fichiers qu’il crée']],
   ['5.61.0', 'Décembre 2026', ['Prête pour de grands chantiers (testée à 3 chantiers et 180 000 fiches) : synchronisation projet par projet, premier chargement en quelques secondes même pour un ouvrier', 'Le téléphone garde les 3 derniers mois d’observations, d’audits et de communications ; « Fiches d’avant… : les charger » en bas des listes, et le rapport d’un mois plus ancien va chercher ce mois tout seul. Matériel, produits, entreprises, plans, actions et permis restent complets', 'Envoi par paquets de 100 fiches (une reprise Oasis de 2 664 observations part en 27 envois au lieu de 2 664)']],
@@ -10863,22 +10864,10 @@ async function vTeam(target, opts) {
     ${toSend.length ? `<div class="section-head"><span>Liens à envoyer</span><span class="muted small">${toSend.length}</span></div>
       ${toSend.map(i => `<div class="card send-card"><span class="grow"><b>${esc(i.name || cloud.shownId(i.email))}</b><small>${esc(cloud.shownId(i.email))} · ${esc(i.role === 'admin' ? 'Admin du projet' : jobName(i.job) || i.job || '')}</small></span>
         <button class="btn primary small-btn" data-resend="${esc(i.email)}" data-name="${esc(i.name || '')}" data-code="${esc(i.code || '')}">${ic('share', 16)} Envoyer le lien</button></div>`).join('')}` : ''}
-    ${use?.mode === 'atlas' && !cloud.isOwner() ? `<p class="muted small" style="margin:0 4px 12px">${ic('lock', 14)} Sur ce projet, seule l’équipe Atlas ajoute, change ou retire des personnes.</p>` : `<a class="btn primary big" href="#/invite">${ic('plus')} ${use && use.mode === 'validate' && !cloud.isOwner() ? 'Demander l’ajout d’une personne' : 'Inviter une personne'}</a>`}
+    ${use?.mode === 'atlas' && !cloud.isOwner() ? `<p class="muted small" style="margin:0 4px 12px">${ic('lock', 14)} Sur ce projet, seule l’équipe Atlas ajoute, change ou retire des personnes.</p>` : `<a class="btn primary big" href="#/invite">${ic('plus')} ${use && use.mode === 'validate' && !cloud.isOwner() ? 'Demander l’ajout d’une personne' : 'Inviter une personne'}</a>
+      <button type="button" class="btn block tm-bulk-inv" id="tm-bulk-inv">${ic('users', 18)} ${use && use.mode === 'validate' && !cloud.isOwner() ? 'Demander l’ajout de plusieurs personnes' : 'Inviter plusieurs personnes (liste Excel)'}</button>`}
     ${target ? '' : `<a class="card link levels-link" href="${PROJECT ? `#/project/${esc(PROJECT.id)}/org` : "#/levels"}"><span class="help-ic" style="--mc:#4C2FA8">${ic('shield', 22)}</span><span class="grow"><b>Hiérarchie d’approbation</b><small class="muted">Qui est au-dessus de qui pour vérifier et approuver</small></span>${ic('chevron', 18)}</a>`}
-    <div class="section-head"><span>Membres</span><span class="muted small">${t.profiles.length}</span></div>
-    ${t.profiles.length > 12 ? `<div class="a-search tm-search">${ic('search', 18)}<input class="in" id="tm-q" type="search" placeholder="Rechercher un nom, une fonction, une entreprise…" aria-label="Rechercher un membre" autocomplete="off" enterkeyhint="search"></div>` : ''}
-    <div id="tm-list">${t.profiles.map(p => {
-      const mine = byOwner.get(p.id) || [];
-      const last = mine.sort((a, b) => b.date.localeCompare(a.date))[0];
-      return `<a class="card link member-card ${p.active ? '' : 'off'}" href="#/member/${p.id}">
-        <span class="avatar ${p.role === 'admin' ? 'admin' : ''}">${initials(p.name || p.email)}</span>
-        <span class="grow"><b>${esc(p.name || cloud.shownId(p.email))}</b>${p.role === 'admin' ? ` <span class="chip role">${roleChip(p)}</span>` : p.perms?.compAdmin === true ? ' <span class="chip role">Admin d’entreprise</span>' : ''}${p.active ? '' : ' <span class="chip role danger-chip">Bloqué</span>'}
-          ${p.job || p.company ? `<span class="small ellip member-job">${esc(jobLabel(p))}</span>` : ''}
-          <span class="muted small ellip">${esc(permSummary(p))}</span>
-          <span class="member-meta">${mine.length} audit${mine.length > 1 ? 's' : ''}${last ? ' · dernier ' + dateFR(last.date) : ''} · ${esc(projSummary(p.projects, projects))}</span></span>
-        ${ic('chevron')}</a>`;
-    }).join('')}</div>
-    <button type="button" class="btn block lt-more" id="tm-more" hidden>Afficher 50 de plus</button>
+    <div id="tm-zone"></div>
     ${asked.length ? `<div class="section-head"><span>${cloud.isOwner() ? 'Demandes à valider' : 'En attente de l’équipe Atlas'}</span><span class="muted small">${asked.length}</span></div>${asked.map(i => waitCard(i, 'demande envoyée le ' + dateFR(String(i.created_at || '').slice(0, 10)))).join('')}` : ''}
     ${toAccept.length ? `<div class="section-head"><span>À accepter par la personne</span><span class="muted small">${toAccept.length}</span></div>${toAccept.map(i => waitCard(i, 'a déjà un compte : accepte dans son app')).join('')}` : ''}
     ${pending.length - toSend.length ? `<div class="section-head"><span>Invitations envoyées</span><span class="muted small">${pending.length - toSend.length}</span></div>
@@ -10886,12 +10875,9 @@ async function vTeam(target, opts) {
         <span class="grow"><b>${esc(i.name || i.email)}</b><span class="muted small ellip">${esc(cloud.shownId(i.email))}</span><span class="member-meta">${esc(permSummary(i))} · ${esc(projSummary(i.projects, projects))}</span></span>
         <span class="col-btns"><button class="btn small-btn" data-resend="${esc(i.email)}" data-name="${esc(i.name || '')}" data-code="${esc(i.code || '')}">${ic('share', 18)}</button>
         <button class="btn small-btn danger" data-del="${esc(i.email)}" aria-label="Annuler">${ic('x', 18)}</button></span></div>`).join('')}` : ''}`;
-  { const norm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const cards = [...V.querySelectorAll('#tm-list .member-card')], keys = cards.map(c => norm(c.textContent)); let max = 50;
-    const drawM = () => { const q = norm(V.querySelector('#tm-q')?.value).split(/\s+/).filter(Boolean); let n = 0, rest = 0; cards.forEach((c, k) => { const ok = q.every(w => keys[k].includes(w)); c.hidden = !(ok && n < max); if (ok) { n++; if (n > max) rest++; } }); const b = V.querySelector('#tm-more'); if (b) b.hidden = !rest; };
-    let qt; V.querySelector('#tm-q')?.addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(() => { max = 50; drawM(); }, 150); });
-    const mb = V.querySelector('#tm-more'); if (mb) mb.onclick = () => { max += 50; drawM(); };
-    drawM(); }
+  // v5.64 : équipe de 1 000 personnes et plus — filtres, liste par 50, sélection et actions groupées
+  teamList(V.querySelector('#tm-zone'), t.profiles, { byOwner, projects, initials, pid: opts.projId || PROJECT?.id, canEdit: !(use?.mode === 'atlas' && !cloud.isOwner()) && cloud.mfaStrict?.() !== false });
+  V.querySelector('#tm-bulk-inv')?.addEventListener('click', () => bulkInviteSheet(opts.projId || PROJECT?.id, use));
   V.addEventListener('click', async e => {
     const r = e.target.closest('[data-resend]'); if (r) return shareInvite(r.dataset.resend, r.dataset.name, r.dataset.code, opts.projId || PROJECT?.id);
     const tq = e.target.closest('[data-tq]'); // v5.46 : accepter ou refuser une demande sans quitter l'équipe
@@ -10906,6 +10892,183 @@ async function vTeam(target, opts) {
     if (d && await confirmBox('Annuler ?', esc(cloud.shownId(d.dataset.del)), 'Annuler', 'danger')) {
       try { await cloud.removeInvite(d.dataset.del); render(); } catch (err) { toast(err.message, 4000); }
     }
+  });
+}
+
+// ---------- v5.64 : équipe nombreuse (1 000 personnes et plus) ----------
+const TEAM_F = { q: '', co: '', fam: '', st: '', group: false };
+function teamList(zone, people, ctx) {
+  if (!zone) return;
+  const norm = x => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const P = PROJECT, me = cloud.uid();
+  const coOf = p => (p.company || '').trim(), famK = p => p.job ? famOf(P, p.job) : '';
+  const keys = new Map(people.map(p => [p.id, norm([p.name, p.email, jobName(p.job), coOf(p), permSummary(p)].join(' '))]));
+  const count = (f) => { const m = new Map(); people.forEach(p => { const k = f(p); m.set(k, (m.get(k) || 0) + 1); }); return m; };
+  const cos = [...count(coOf)].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const fams = count(famK), jobsC = count(p => p.job || ''), T = teamFamOf(P);
+  const nOn = people.filter(p => p.active !== false).length, nAdm = people.filter(p => p.role === 'admin').length, nNoJob = people.filter(p => !p.job).length;
+  let max = 50; const sel = new Set(); let selMode = false;
+  const opt = (v, l, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`;
+  zone.innerHTML = `<div class="section-head"><span>Membres</span><span class="muted small">${fmtN(people.length)} · ${fmtN(cos.filter(c => c[0]).length)} entreprise${cos.filter(c => c[0]).length > 1 ? 's' : ''}</span></div>
+    ${people.length > 12 ? `<div class="a-search tm-search">${ic('search', 18)}<input class="in" id="tm-q" type="search" value="${esc(TEAM_F.q)}" placeholder="Rechercher un nom, une fonction, une entreprise…" aria-label="Rechercher un membre" autocomplete="off"></div>
+    <div class="tm-filters">
+      <select class="in" id="tm-co" aria-label="Entreprise">${opt('', `Toutes les entreprises (${fmtN(people.length)})`, TEAM_F.co)}${cos.map(([c, n]) => opt(c || '-', `${c || 'Sans entreprise'} (${n})`, TEAM_F.co)).join('')}</select>
+      <select class="in" id="tm-fam" aria-label="Fonction">${opt('', 'Toutes les fonctions', TEAM_F.fam)}${T.order.filter(f => fams.get(f)).map(f => `<optgroup label="${esc(T.names[f] || f)} (${fams.get(f)})">${opt('f:' + f, `Toute la famille ${T.names[f] || f}`, TEAM_F.fam)}${[...jobsC].filter(([j]) => j && famOf(P, j) === f).sort((a, b) => b[1] - a[1]).map(([j, n]) => opt('j:' + j, `${jobName(j) || j} (${n})`, TEAM_F.fam)).join('')}</optgroup>`).join('')}${nNoJob ? opt('j:', `Sans fonction (${nNoJob})`, TEAM_F.fam) : ''}</select>
+      <select class="in" id="tm-st" aria-label="Statut">${opt('', 'Tous les statuts', TEAM_F.st)}${opt('on', `Actifs (${nOn})`, TEAM_F.st)}${people.length - nOn ? opt('off', `Désactivés (${people.length - nOn})`, TEAM_F.st) : ''}${nAdm ? opt('admin', `Responsables du projet (${nAdm})`, TEAM_F.st) : ''}</select>
+    </div>
+    <div class="tm-bar"><span class="muted small" id="tm-count"></span><label class="tm-grp"><input type="checkbox" id="tm-group"${TEAM_F.group ? ' checked' : ''}> Grouper par entreprise</label>${ctx.canEdit ? `<button type="button" class="link-btn" id="tm-sel">Sélectionner</button>` : ''}</div>` : ''}
+    <div id="tm-list"></div>
+    <button type="button" class="btn block lt-more" id="tm-more" hidden>Afficher 50 de plus</button>
+    <div class="tm-selbar" id="tm-selbar" hidden><b id="tm-seln">0</b><span class="grow muted small">sélect.</span>
+      <button type="button" class="btn small-btn" data-ba="all">Tout</button><button type="button" class="btn small-btn" data-ba="job">Fonction</button><button type="button" class="btn small-btn" data-ba="co">Entreprise</button>
+      <button type="button" class="btn small-btn danger" data-ba="off">Désactiver</button><button type="button" class="btn small-btn" data-ba="on">Réactiver</button><button type="button" class="btn small-btn" data-ba="x" aria-label="Fermer">${ic('x', 16)}</button></div>`;
+  const list = zone.querySelector('#tm-list');
+  const card = p => {
+    const mine = ctx.byOwner.get(p.id) || [], last = mine.reduce((a, b) => (!a || b.date > a.date ? b : a), null);
+    const inner = `<span class="avatar ${p.role === 'admin' ? 'admin' : ''}">${ctx.initials(p.name || p.email)}</span>
+        <span class="grow"><b>${esc(p.name || cloud.shownId(p.email))}</b>${p.role === 'admin' ? ` <span class="chip role">${roleChip(p)}</span>` : p.perms?.compAdmin === true ? ' <span class="chip role">Admin d’entreprise</span>' : ''}${p.active === false ? ' <span class="chip">Désactivé</span>' : ''}
+          ${p.job || p.company ? `<span class="small ellip member-job">${esc(jobLabel(p))}</span>` : ''}
+          <span class="muted small ellip">${esc(permSummary(p))}</span>
+          <span class="member-meta">${mine.length} audit${mine.length > 1 ? 's' : ''}${last ? ' · dernier ' + dateFR(last.date) : ''} · ${esc(projSummary(p.projects, ctx.projects))}</span></span>`;
+    return selMode ? `<label class="card member-card tm-pick ${p.active === false ? 'off' : ''}"><input type="checkbox" data-pk="${esc(p.id)}"${sel.has(p.id) ? ' checked' : ''}${p.id === me || p.owner ? ' disabled' : ''}>${inner}</label>`
+      : `<a class="card link member-card ${p.active === false ? 'off' : ''}" href="#/member/${p.id}">${inner}${ic('chevron')}</a>`;
+  };
+  const filtered = () => {
+    const q = norm(TEAM_F.q).split(/\s+/).filter(Boolean);
+    return people.filter(p => (!q.length || q.every(w => keys.get(p.id).includes(w)))
+      && (!TEAM_F.co || (TEAM_F.co === '-' ? !coOf(p) : coOf(p) === TEAM_F.co))
+      && (!TEAM_F.fam || (TEAM_F.fam.startsWith('f:') ? famK(p) === TEAM_F.fam.slice(2) : (p.job || '') === TEAM_F.fam.slice(2)))
+      && (!TEAM_F.st || (TEAM_F.st === 'on' ? p.active !== false : TEAM_F.st === 'off' ? p.active === false : p.role === 'admin')))
+      .sort((a, b) => (TEAM_F.group ? (!coOf(a) - !coOf(b)) || coOf(a).localeCompare(coOf(b)) : 0) || (a.name || a.email || '').localeCompare(b.name || b.email || '')); // « Sans entreprise » en dernier
+  };
+  const draw = () => {
+    const f = filtered(), show = f.slice(0, max); let html = '', grp = null;
+    for (const p of show) { if (TEAM_F.group && coOf(p) !== grp) { grp = coOf(p); html += `<div class="tm-gh">${esc(grp || 'Sans entreprise')} <span class="muted small">${f.filter(x => coOf(x) === grp).length}</span></div>`; } html += card(p); }
+    list.innerHTML = html || '<div class="card empty">Personne ne correspond à ces filtres.</div>';
+    const c = zone.querySelector('#tm-count'); if (c) c.textContent = f.length === people.length ? `${fmtN(f.length)} personnes` : `${fmtN(f.length)} sur ${fmtN(people.length)}`;
+    const mb = zone.querySelector('#tm-more'); mb.hidden = f.length <= max; mb.textContent = `Afficher 50 de plus · ${fmtN(Math.min(max, f.length))} sur ${fmtN(f.length)}`;
+    const sb = zone.querySelector('#tm-selbar'); sb.hidden = !selMode; zone.querySelector('#tm-seln').textContent = fmtN(sel.size);
+  };
+  let qt; zone.querySelector('#tm-q')?.addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { TEAM_F.q = e.target.value; max = 50; draw(); }, 150); });
+  zone.querySelectorAll('#tm-co, #tm-fam, #tm-st').forEach(s => s.addEventListener('change', () => { TEAM_F[s.id.slice(3)] = s.value; max = 50; draw(); }));
+  zone.querySelector('#tm-group')?.addEventListener('change', e => { TEAM_F.group = e.target.checked; draw(); });
+  zone.querySelector('#tm-more').onclick = () => { max += 50; draw(); };
+  zone.querySelector('#tm-sel')?.addEventListener('click', e => { selMode = !selMode; sel.clear(); e.currentTarget.textContent = selMode ? 'Terminer la sélection' : 'Sélectionner'; draw(); });
+  list.addEventListener('change', e => { const b = e.target.closest('[data-pk]'); if (!b) return; b.checked ? sel.add(b.dataset.pk) : sel.delete(b.dataset.pk); zone.querySelector('#tm-seln').textContent = fmtN(sel.size); });
+  // actions groupées : une personne après l'autre, avec un compteur ; le serveur revérifie chaque droit
+  const run = async (label, fn) => {
+    const ids = [...sel].filter(id => id !== me && !people.find(p => p.id === id)?.owner); if (!ids.length) return toast('Sélectionnez au moins une personne');
+    let ok = 0, ko = 0; const tb = zone.querySelector('#tm-selbar'); tb.classList.add('busy');
+    for (const [k, id] of ids.entries()) { toast(`${label} : ${k + 1} / ${ids.length}`, 900); try { await fn(id); ok++; } catch (x) { ko++; console.warn('bulk', id, x); } }
+    tb.classList.remove('busy');
+    await cloud.refreshDirectory('force').catch(() => {});
+    toast(`${label} : ${fmtN(ok)} fait${ok > 1 ? 's' : ''}${ko ? ` · ${ko} refusé${ko > 1 ? 's' : ''} par le serveur` : ''}`, 5000); render();
+  };
+  zone.querySelector('#tm-selbar').addEventListener('click', async e => {
+    const b = e.target.closest('[data-ba]'); if (!b) return; const a = b.dataset.ba;
+    if (a === 'x') { selMode = false; sel.clear(); const t2 = zone.querySelector('#tm-sel'); if (t2) t2.textContent = 'Sélectionner'; return draw(); }
+    if (a === 'all') { filtered().forEach(p => { if (p.id !== me && !p.owner) sel.add(p.id); }); return draw(); }
+    if (!sel.size) return toast('Sélectionnez au moins une personne');
+    if (a === 'off' || a === 'on') {
+      if (!(await confirmBox(a === 'off' ? `Désactiver ${sel.size} personne${sel.size > 1 ? 's' : ''} sur ce projet ?` : `Réactiver ${sel.size} personne${sel.size > 1 ? 's' : ''} ?`, a === 'off' ? 'Elles ne pourront plus utiliser le projet. Leurs fiches restent. Vous pourrez les réactiver.' : 'Elles retrouvent leur accès au projet.', a === 'off' ? 'Désactiver' : 'Réactiver', a === 'off' ? 'danger' : ''))) return;
+      return run(a === 'off' ? 'Désactivation' : 'Réactivation', id => cloud.setMemberActive(ctx.pid, id, a === 'on'));
+    }
+    if (a === 'job') {
+      const roles = rolesOf(P).length ? rolesOf(P).map(r => [r.id, r.name]) : Object.entries(cloud.JOBS);
+      openSheet(`<h3>Nouvelle fonction pour ${sel.size} personne${sel.size > 1 ? 's' : ''}</h3><select class="in" id="bj">${roles.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('')}</select>
+        <p class="muted small">Les droits suivent la nouvelle fonction (réglages du projet).</p><div class="btns"><button class="btn" data-close>Annuler</button><button class="btn primary" id="bj-go">Changer</button></div>`,
+        (el, close) => { el.querySelector('#bj-go').onclick = () => { const j = el.querySelector('#bj').value; close(); run('Changement de fonction', id => cloud.setAccess(id, { project: ctx.pid, job: j })); }; });
+      return;
+    }
+    if (a === 'co') {
+      const subs = (await pAll('subs')).map(s => s.name).filter(Boolean).sort((x, y) => x.localeCompare(y));
+      openSheet(`<h3>Entreprise pour ${sel.size} personne${sel.size > 1 ? 's' : ''}</h3><input class="in" id="bc" list="bc-l" placeholder="Nom de l’entreprise" autocomplete="off"><datalist id="bc-l">${subs.map(s => `<option value="${esc(s)}">`).join('')}</datalist>
+        <div class="btns"><button class="btn" data-close>Annuler</button><button class="btn primary" id="bc-go">Changer</button></div>`,
+        (el, close) => { el.querySelector('#bc-go').onclick = () => { const c = el.querySelector('#bc').value.trim(); close(); run('Changement d’entreprise', id => cloud.setAccess(id, { project: ctx.pid, company: c })); }; });
+    }
+  });
+  draw();
+}
+// ---------- v5.64 : inviter plusieurs personnes (liste collée depuis Excel ou fichier CSV) ----------
+function bulkInviteSheet(pid, use) {
+  if (!pid) return;
+  const roles = rolesOf(PROJECT).length ? rolesOf(PROJECT).map(r => [r.id, r.name]) : Object.entries(cloud.JOBS);
+  const normJ = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  const jobOf = s => { const n = normJ(s); if (!n) return ''; const r = roles.find(([id, name]) => normJ(id) === n || normJ(name) === n) || roles.find(([, name]) => normJ(name).startsWith(n)); return r ? r[0] : null; };
+  openSheet(`<h3>${ic('users', 20)} Inviter plusieurs personnes</h3>
+    <p class="muted small" style="margin-top:0">Une personne par ligne : <b>Nom ; e-mail ; fonction ; entreprise</b>. Copiez les colonnes depuis Excel et collez-les ici, ou choisissez un fichier CSV. Sans e-mail, Atlas crée un identifiant (pour les ouvriers) et une fiche d’accès avec QR code.</p>
+    <textarea class="in" id="bi-t" rows="7" placeholder="Jean Dupont ; jean.dupont@entreprise.be ; Chef d’équipe ; Alphascaff&#10;Ali Ben ; ; Ouvrier ; Alphascaff"></textarea>
+    <label class="link-btn" style="display:inline-flex;margin:6px 0">${ic('download', 16)} Choisir un fichier CSV<input type="file" id="bi-f" accept=".csv,.txt,text/csv" hidden></label>
+    <div id="bi-prev"></div>
+    <div class="btns"><button class="btn" data-close>Annuler</button><button class="btn primary" id="bi-go" disabled>Vérifier la liste</button></div>`, (el, close) => {
+    let rows = [];
+    const parse = () => {
+      const txt = el.querySelector('#bi-t').value; const seen = new Set();
+      rows = txt.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map((l, k) => {
+        const c = l.split(/\t|;/).map(x => x.trim()); if (c.length < 2 && l.includes(',')) c.splice(0, c.length, ...l.split(',').map(x => x.trim()));
+        const [name = '', mail = '', job = '', co = ''] = c, m = mail.toLowerCase(), err = [];
+        if (k === 0 && /^nom$|^name$/i.test(name)) return null; // ligne d'en-tête
+        if (!name) err.push('nom manquant');
+        if (m && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m)) err.push('e-mail invalide');
+        if (m && seen.has(m)) err.push('en double'); if (m) seen.add(m);
+        const j = jobOf(job); if (job && j === null) err.push(`fonction « ${job} » inconnue`);
+        return { name, mail: m, job: j || '', jobTxt: job, co, err };
+      }).filter(Boolean);
+      const bad = rows.filter(r => r.err.length), good = rows.length - bad.length;
+      const free = use?.seats ? Math.max(0, use.seats - use.used - use.pending) : Infinity;
+      el.querySelector('#bi-prev').innerHTML = rows.length ? `<div class="card" style="margin:8px 0"><b>${fmtN(good)} personne${good > 1 ? 's' : ''} prête${good > 1 ? 's' : ''}</b>${bad.length ? ` · <span class="t-warn">${bad.length} ligne${bad.length > 1 ? 's' : ''} à corriger</span>` : ''}${good > free ? `<p class="t-warn small">Il reste ${free} place${free > 1 ? 's' : ''} sur ce projet : seules les ${free} premières seront invitées.</p>` : ''}
+        ${bad.slice(0, 8).map(r => `<p class="small" style="margin:4px 0">${ic('alert', 13)} ${esc(r.name || '(sans nom)')} : ${esc(r.err.join(', '))}</p>`).join('')}${bad.length > 8 ? `<p class="muted small">… et ${bad.length - 8} autres</p>` : ''}</div>` : '';
+      const go = el.querySelector('#bi-go'); go.disabled = !good; go.textContent = good ? `Inviter ${fmtN(Math.min(good, free))} personne${Math.min(good, free) > 1 ? 's' : ''}` : 'Vérifier la liste';
+    };
+    let pt; el.querySelector('#bi-t').addEventListener('input', () => { clearTimeout(pt); pt = setTimeout(parse, 250); });
+    el.querySelector('#bi-f').addEventListener('change', async e => { const f = e.target.files?.[0]; if (!f) return; el.querySelector('#bi-t').value = (await f.text()).replace(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/g, ';').replace(/"/g, ''); parse(); });
+    el.querySelector('#bi-go').addEventListener('click', async e => {
+      const free = use?.seats ? Math.max(0, use.seats - use.used - use.pending) : Infinity;
+      const todo = rows.filter(r => !r.err.length).slice(0, free); if (!todo.length) return;
+      const b = e.currentTarget; b.disabled = true; const done = [];
+      for (const [k, r] of todo.entries()) {
+        b.textContent = `Invitation ${k + 1} / ${todo.length}…`;
+        const mail = r.mail || newLogin(r.name);
+        try { await cloud.invite(mail, r.name, 'inspector', null, [pid], r.job, r.co); done.push({ ...r, mail }); }
+        catch (x) { r.err.push(x?.message || 'refusé'); }
+      }
+      const ko = todo.filter(r => r.err.length);
+      close(); toast(`${fmtN(done.length)} invitation${done.length > 1 ? 's' : ''} créée${done.length > 1 ? 's' : ''}${ko.length ? ` · ${ko.length} refusée${ko.length > 1 ? 's' : ''}` : ''}`, 5000);
+      await render(); // l'écran se redessine d'abord (il ferme les fiches ouvertes), puis on propose les accès à remettre
+      if (done.length) accessPackSheet(pid, done);
+    });
+  });
+}
+/** Après une invitation groupée : fiches d'accès à imprimer (QR) et liste des liens (tableur) */
+function accessPackSheet(pid, list) {
+  openSheet(`<h3>${fmtN(list.length)} accès à remettre</h3>
+    <p class="muted small" style="margin-top:0">Chaque personne crée son compte avec son lien (ou son QR code) : elle choisit seulement son mot de passe.</p>
+    <div class="btns" style="flex-direction:column"><button class="btn primary block" id="ap-pdf">${ic('file', 18)} Fiches d’accès à imprimer (QR codes, PDF)</button>
+    <button class="btn block" id="ap-csv">${ic('download', 18)} Liste des liens (tableur, pour un envoi groupé)</button><button class="btn block" data-close>Plus tard (liens dans l’Équipe)</button></div>`, (el, close) => {
+    const withCodes = async () => { const out = []; for (const [k, r] of list.entries()) { toast(`Préparation ${k + 1} / ${list.length}`, 800); const code = (await cloud.inviteCode(r.mail).catch(() => null)) || ''; out.push({ ...r, code, link: inviteLink(r.mail, r.name, code) }); } return out; };
+    el.querySelector('#ap-csv').onclick = async () => {
+      const L = await withCodes(), q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
+      const csv = '﻿' + ['Nom;Identifiant;Fonction;Entreprise;Code;Lien', ...L.map(r => [r.name, cloud.shownId(r.mail), jobName(r.job), r.co, r.code, r.link].map(q).join(';'))].join('\r\n');
+      close(); readySheet(new File([csv], `Acces_${(PROJECT?.name || 'projet').replace(/[^\w-]+/g, '_')}_${todayISO()}.csv`, { type: 'text/csv' }));
+    };
+    el.querySelector('#ap-pdf').onclick = async () => {
+      const L = await withCodes(); const { jsPDF } = await lib('pdf'); const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+      const W = 105, H = 74.25; // 8 fiches par page (2 × 4), à découper
+      for (const [k, r] of L.entries()) {
+        if (k && k % 8 === 0) doc.addPage();
+        const x = (k % 2) * W, y = Math.floor((k % 8) / 2) * H;
+        doc.setDrawColor(200); doc.setLineDashPattern([1, 1], 0); doc.rect(x + 2, y + 2, W - 4, H - 4); doc.setLineDashPattern([], 0);
+        const qr = await qrCanvas(r.link, 240).catch(() => null); if (qr) doc.addImage(qr.toDataURL('image/png'), 'PNG', x + 6, y + 8, 40, 40, undefined, 'FAST');
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(String(r.name).slice(0, 34), x + 50, y + 14);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+        doc.text([jobName(r.job), r.co].filter(Boolean).join(' · ').slice(0, 44), x + 50, y + 20);
+        doc.text('Identifiant :', x + 50, y + 29); doc.setFont('helvetica', 'bold'); doc.text(cloud.shownId(r.mail).slice(0, 30), x + 50, y + 34);
+        if (r.code) { doc.setFont('helvetica', 'normal'); doc.text('Code d’invitation :', x + 50, y + 41); doc.setFont('helvetica', 'bold'); doc.text(r.code, x + 50, y + 46); }
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(90);
+        doc.text(doc.splitTextToSize(`Scannez le QR code avec l’appareil photo, puis choisissez votre mot de passe. Projet : ${PROJECT?.name || ''}`, W - 12), x + 6, y + 56); doc.setTextColor(0);
+      }
+      close(); readySheet(new File([doc.output('blob')], `Fiches_acces_${(PROJECT?.name || 'projet').replace(/[^\w-]+/g, '_')}.pdf`, { type: 'application/pdf' }));
+    };
   });
 }
 

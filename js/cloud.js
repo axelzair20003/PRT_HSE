@@ -633,6 +633,11 @@ export async function setAccess(id, { role, perms, projects, job, company, manag
     cur.projects = [...want];
   }
 }
+/** v5.64 : activer / désactiver une personne sur un projet (actions groupées de l'Équipe) */
+export async function setMemberActive(p, id, active) {
+  const { error } = await sb.rpc('member_set', { p, target: id, nactive: !!active });
+  if (error) throw friendly(error);
+}
 /** Retirer une invitation (du projet ouvert, ou toute l'invitation pour un admin général en attente) */
 export async function removeInvite(email, p = CUR) {
   const r = p ? await sb.rpc('member_remove', { p, mail: email }) : { error: null };
