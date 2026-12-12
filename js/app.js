@@ -1161,7 +1161,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
-  ['5.62.0', 'Décembre 2026', ['Google Drive (test) : un responsable relie le projet à un dossier Google Drive en un clic ; les photos des fiches y sont copiées automatiquement (par module et par mois) et le rapport du mois s’y envoie d’un bouton. Atlas ne voit que les fichiers qu’il crée']],
+  ['5.62.0', 'Décembre 2026', ['Dossiers du projet : les liens Google Drive et Google Docs sont reconnus partout (dossier du projet, documents liés, lifting plans) ; sans lien SharePoint, les boutons « Dossier » ouvrent tout seuls le dossier du module dans le Drive relié ; un PDF d’Atlas se range dans le Drive d’un bouton et son lien s’ajoute à la fiche', 'Google Drive (test) : un responsable relie le projet à un dossier Google Drive en un clic ; les photos des fiches y sont copiées automatiquement (par module et par mois) et le rapport du mois s’y envoie d’un bouton. Atlas ne voit que les fichiers qu’il crée']],
   ['5.61.0', 'Décembre 2026', ['Prête pour de grands chantiers (testée à 3 chantiers et 180 000 fiches) : synchronisation projet par projet, premier chargement en quelques secondes même pour un ouvrier', 'Le téléphone garde les 3 derniers mois d’observations, d’audits et de communications ; « Fiches d’avant… : les charger » en bas des listes, et le rapport d’un mois plus ancien va chercher ce mois tout seul. Matériel, produits, entreprises, plans, actions et permis restent complets', 'Envoi par paquets de 100 fiches (une reprise Oasis de 2 664 observations part en 27 envois au lieu de 2 664)']],
   ['5.60.0', 'Décembre 2026', ['Observations comme dans Oasis : 4 types (nouveau : « Piste d’amélioration »), sujet, niveau de risque, « réglé sur place » et règles vitales (Life Saving Rules), tout facultatif', 'Règles d’envoi : la description est obligatoire ; un écart à risque significatif ou élevé non réglé sur place demande une action corrective avant l’envoi', 'Reprise des observations d’Oasis (export CSV, réservé aux administrateurs) : sans doublon, les entreprises sont reliées par leur nom', 'Rapport du mois et export Excel : sujets, niveaux de risque, écarts réglés sur place et règles vitales']],
   ['5.59.0', 'Décembre 2026', ['Postes clés des circuits : plusieurs personnes par poste. Touchez un poste pour voir ses titulaires, en ajouter ou en retirer ; au moment d’envoyer une demande, on choisit laquelle signe', 'Fiche d’un projet : « Confier à un client » devient un bouton discret, expliqué (seulement si un client reprend le projet)']],
@@ -1307,7 +1307,8 @@ const SP_ROUTE = { permit: ['permits', 'permit', 'Permis'], rams: ['rams', 'rams
 const SP_LIST = { permits: 'permit', rams: 'rams', lifts: 'lift', incidents: 'incident', equipment: 'equip', chemicals: 'chem', audits: 'insp' };
 function spInfo(u) {
   try { const x = new URL(u); if (x.protocol !== 'https:') return null;
-    const h = x.hostname.toLowerCase(), ms = /(^|\.)sharepoint\.(com|us|de|cn)$/.test(h) || h === 'onedrive.live.com' || h === '1drv.ms' || /(^|\.)sharepoint-df\.com$/.test(h);
+    const h = x.hostname.toLowerCase(), gd = h === 'drive.google.com' || h === 'docs.google.com', ms = gd || /(^|\.)sharepoint\.(com|us|de|cn)$/.test(h) || h === 'onedrive.live.com' || h === '1drv.ms' || /(^|\.)sharepoint-df\.com$/.test(h);
+    if (gd) { const pth = x.pathname; return { ms, gd, host: h, name: '', kind: /\/folders\//.test(pth) ? 'Dossier' : /^\/document\//.test(pth) ? 'Word' : /^\/spreadsheets\//.test(pth) ? 'Excel' : /^\/presentation\//.test(pth) ? 'PowerPoint' : 'Fichier' }; } // v5.62
     const code = (x.pathname.match(/^\/:([a-z]):\//i) || [])[1]?.toLowerCase();
     const seg = decodeURIComponent(x.pathname.split('/').filter(Boolean).pop() || ''), ext = (seg.match(/\.([a-z0-9]{2,5})$/i) || [])[1]?.toLowerCase();
     const folderView = !code && !ext && ((h === 'onedrive.live.com' && (x.searchParams.has('id') || /^\/my\/?$/.test(x.pathname) || x.pathname === '/')) || /\/forms\/allitems\.aspx$/i.test(x.pathname)); // v5.36.5 : adresse d'un dossier
@@ -1318,10 +1319,23 @@ function spInfo(u) {
 function spCheckTxt(u) {
   if (!u) return '';
   const i = spInfo(u);
-  return !i ? `<span class="sp-bad">${ic('alert', 13)} Lien non valable : il doit commencer par https://</span>` : i.ms ? `<span class="sp-ok">${ic('check', 13)} Lien SharePoint / OneDrive reconnu</span>` : `<span class="sp-warn">${ic('alert', 13)} Ce n’est pas un lien SharePoint (${esc(i.host)}). Il sera quand même ouvert.</span>`;
+  return !i ? `<span class="sp-bad">${ic('alert', 13)} Lien non valable : il doit commencer par https://</span>` : i.ms ? `<span class="sp-ok">${ic('check', 13)} ${i.gd ? 'Lien Google Drive reconnu' : 'Lien SharePoint / OneDrive reconnu'}</span>` : `<span class="sp-warn">${ic('alert', 13)} Ce n’est pas un lien SharePoint, OneDrive ou Google Drive (${esc(i.host)}). Il sera quand même ouvert.</span>`;
 }
-const spUrl = mod => PROJECT?.sp?.[mod] || PROJECT?.sp?.root || '';
-const spOpenBtn = (mod, cls = 'btn small-btn') => spUrl(mod) ? `<a class="${cls} sp-open" href="${esc(spUrl(mod))}" target="_blank" rel="noopener noreferrer">${ic('share', 16)} Dossier SharePoint</a>` : '';
+// v5.62 : le Drive relié au projet (lu une fois par projet) donne les dossiers quand aucun lien SharePoint n'est réglé
+const DRIVE = {}, DRV_MOD = { permit: 'Permis', rams: 'RAMS', lift: 'Levages', incident: 'Incidents', equip: 'Matériel', chem: 'Produits dangereux', insp: 'Audits', obs: 'Observations', report: 'Rapports' };
+const DRV_KIND = { permit: 'permit', rams: 'rams', lift: 'lift', incident: 'incident', equip: 'equipment', chem: 'chemical', insp: 'inspection', obs: 'observation', report: 'report' };
+const DRIVE_AT = {};
+async function driveInfo(force) {
+  const id = PROJECT?.id; if (!id || !cloud.enabled) return null;
+  if (force || !(id in DRIVE) || Date.now() - (DRIVE_AT[id] || 0) > 600_000) { // relu au plus toutes les 10 min (connexion expirée…)
+    try { DRIVE[id] = await cloud.driveStatus(id, true); DRIVE_AT[id] = Date.now(); } catch { /* pas encore connecté au serveur : on réessaiera */ }
+  }
+  return DRIVE[id] ?? null;
+}
+const driveOn = () => { const s = DRIVE[PROJECT?.id]; return !!(s?.connected && !s.error); };
+const driveUrl = mod => { const s = DRIVE[PROJECT?.id]; if (!s?.connected) return ''; const f = s.folders?.[DRV_MOD[mod]]; return f ? `https://drive.google.com/drive/folders/${encodeURIComponent(f)}` : s.url || ''; };
+const spUrl = mod => PROJECT?.sp?.[mod] || PROJECT?.sp?.root || driveUrl(mod) || '';
+const spOpenBtn = (mod, cls = 'btn small-btn') => spUrl(mod) ? `<a class="${cls} sp-open" href="${esc(spUrl(mod))}" target="_blank" rel="noopener noreferrer">${ic('share', 16)} ${spInfo(spUrl(mod))?.gd ? 'Dossier Drive' : 'Dossier SharePoint'}</a>` : '';
 /** nom de fichier rangé : Projet_Module_Référence_Titre_Date.pdf (lettres, chiffres, - et _ seulement) */
 function spFileName(mod, ref, title, ext = 'pdf') {
   const c = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -1333,9 +1347,9 @@ function spLinksHTML(mod, d, edit) {
   const L = Array.isArray(d.links) ? d.links : [], folder = spUrl(mod);
   return `<section class="sp-links" data-spdoc="${esc(d.id)}" data-spmod="${mod}"><div class="section-head"><span>Documents liés</span>${folder ? spOpenBtn(mod, 'link-btn') : ''}</div>
     <div class="card">${L.length ? L.map((x, i) => { const inf = spInfo(x.u) || { kind: 'Fichier', ms: false };
-      return `<div class="sp-row"><a class="sp-a" href="${esc(x.u)}" target="_blank" rel="noopener noreferrer"><span class="sp-ic" aria-hidden="true">${ic(LINK_IC[inf.kind] || 'file', 18)}</span><span class="grow"><b>${esc(x.n || inf.name || 'Document')}</b><small>${esc([inf.kind, inf.ms ? (/onedrive|1drv/.test(inf.host || '') ? 'OneDrive' : 'SharePoint') : inf.host, x.at ? dateFR(String(x.at).slice(0, 10)) : ''].filter(Boolean).join(' · '))}</small></span>${ic('share', 16)}</a>${edit ? `<button type="button" class="icon-btn sp-del" data-spdel="${i}" aria-label="Retirer ce lien">${ic('x', 16)}</button>` : ''}</div>`; }).join('')
-      : `<p class="muted small sp-empty">${isDone(d) && folder ? `${ic('alert', 14)} Pas encore rangé dans SharePoint. Rangez le document dans le dossier, puis collez son lien ici.` : 'Lettre de méthode, plan, certificat, fiche technique… Le fichier reste dans SharePoint, Atlas garde le lien.'}</p>`}
-    ${edit ? `<button type="button" class="btn block sp-add" data-spadd>${ic('link', 18)} Lier un document SharePoint</button>` : ''}</div></section>`;
+      return `<div class="sp-row"><a class="sp-a" href="${esc(x.u)}" target="_blank" rel="noopener noreferrer"><span class="sp-ic" aria-hidden="true">${ic(LINK_IC[inf.kind] || 'file', 18)}</span><span class="grow"><b>${esc(x.n || inf.name || 'Document')}</b><small>${esc([inf.kind, inf.ms ? (inf.gd ? 'Google Drive' : /onedrive|1drv/.test(inf.host || '') ? 'OneDrive' : 'SharePoint') : inf.host, x.at ? dateFR(String(x.at).slice(0, 10)) : ''].filter(Boolean).join(' · '))}</small></span>${ic('share', 16)}</a>${edit ? `<button type="button" class="icon-btn sp-del" data-spdel="${i}" aria-label="Retirer ce lien">${ic('x', 16)}</button>` : ''}</div>`; }).join('')
+      : `<p class="muted small sp-empty">${isDone(d) && folder ? `${ic('alert', 14)} Pas encore rangé dans le dossier du projet. Rangez le document, puis collez son lien ici.` : 'Lettre de méthode, plan, certificat, fiche technique… Le fichier reste dans le dossier du projet (SharePoint, OneDrive ou Drive), Atlas garde le lien.'}</p>`}
+    ${edit ? `<button type="button" class="btn block sp-add" data-spadd>${ic('link', 18)} Lier un document</button>` : ''}</div></section>`;
 }
 async function spMount(path, view, lvl) {
   const m = path.match(/^\/(permit|rams|lift|incident|equip|chem)\/([^/]+)$/), ml = path.match(/^\/(permits|rams|lifts|incidents|equipment|chemicals|audits)$/);
@@ -1351,8 +1365,8 @@ async function spMount(path, view, lvl) {
 }
 const SP_LAST = {}; // dernier fichier préparé par fiche (nom proposé quand le lien n’en contient pas)
 async function spAddSheet(store, id, mod, after) {
-  openSheet(`<h3>Lier un document</h3><p class="muted small" style="margin-top:0">Dans SharePoint ou OneDrive, touchez « … » puis « Copier le lien », et collez-le ici.</p>
-    <label class="f">Lien</label><input class="in" id="sp-u" type="url" inputmode="url" autocomplete="off" placeholder="https://…sharepoint.com/…"><p class="sp-check small" id="sp-ck"></p>
+  openSheet(`<h3>Lier un document</h3><p class="muted small" style="margin-top:0">Dans SharePoint, OneDrive ou Google Drive, touchez « … » ou « Partager », puis « Copier le lien », et collez-le ici.</p>
+    <label class="f">Lien</label><input class="in" id="sp-u" type="url" inputmode="url" autocomplete="off" placeholder="https://…"><p class="sp-check small" id="sp-ck"></p>
     <label class="f">Nom affiché</label><input class="in" id="sp-n" maxlength="80" autocomplete="off" placeholder="ex. Lifting plan grue 2 — R1">
     <p class="login-err" id="sp-err"></p>
     <div style="display:grid;gap:10px;margin-top:8px"><button class="btn primary block" id="sp-go">Enregistrer le lien</button>${spUrl(mod) ? spOpenBtn(mod, 'btn block') : ''}<button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
@@ -1360,7 +1374,7 @@ async function spAddSheet(store, id, mod, after) {
     const last = SP_LAST[id] ? SP_LAST[id].replace(/\.[^.]+$/, '') : ''; // v5.36.5 : nom du PDF qu'Atlas vient de créer pour cette fiche
     if (last) n.value = last.slice(0, 80);
     u.addEventListener('input', () => { const i = spInfo(u.value.trim());
-      el.querySelector('#sp-ck').innerHTML = spCheckTxt(u.value.trim()) + (i?.kind === 'Dossier' ? `<br><span class="sp-warn">${ic('alert', 13)} C’est l’adresse d’un dossier, pas d’un fichier. Dans OneDrive ou SharePoint, sélectionnez le fichier, puis « Copier le lien ».</span>` : '');
+      el.querySelector('#sp-ck').innerHTML = spCheckTxt(u.value.trim()) + (i?.kind === 'Dossier' ? `<br><span class="sp-warn">${ic('alert', 13)} C’est l’adresse d’un dossier, pas d’un fichier. Sélectionnez le fichier lui-même, puis « Copier le lien ».</span>` : '');
       if (i?.name && !n.dataset.touched) n.value = i.name.slice(0, 80); });
     n.addEventListener('input', () => { n.dataset.touched = '1'; });
     el.querySelector('#sp-go').onclick = async () => {
@@ -2831,16 +2845,25 @@ function readySheet(file, sp = null) {
   const folder = sp ? spUrl(sp.mod) : '';
   if (sp?.id) SP_LAST[sp.id] = file.name;
   openSheet(`<h3>Fichier prêt</h3><p><b>${esc(file.name)}</b> · ${(file.size / 1024).toFixed(0)} Ko</p>
-    ${folder ? `<p class="muted small sp-steps">Pour le ranger dans SharePoint : ${canShareFile(file) ? 'touchez « Partager », choisissez l’app SharePoint ou OneDrive et le dossier du projet' : 'téléchargez-le, ouvrez le dossier SharePoint et déposez-le'}. Ensuite, collez son lien dans la fiche.</p>` : ''}
+    ${sp && driveOn() ? `<p class="muted small sp-steps">« Ranger dans le Drive du projet » : le fichier part dans le dossier ${esc(DRV_MOD[sp.mod] || 'Rapports')} du Drive${sp.store ? ' et son lien s’ajoute tout seul à la fiche' : ''}.</p>` : folder ? `<p class="muted small sp-steps">Pour le ranger dans le dossier du projet : ${canShareFile(file) ? 'touchez « Partager », choisissez l’app SharePoint, OneDrive ou Drive et le dossier du projet' : 'téléchargez-le, ouvrez le dossier du projet et déposez-le'}. Ensuite, collez son lien dans la fiche.</p>` : ''}
     <div style="display:grid;gap:10px">
-      ${canShareFile(file) ? '<button class="btn block primary" data-s>Partager (Mail, WhatsApp, Teams, SharePoint…)</button>' : ''}
-      <button class="btn block${canShareFile(file) ? '' : ' primary'}" data-d>Télécharger / Enregistrer</button>
+      ${sp && driveOn() ? `<button class="btn block primary" data-drv>${ic('share', 18)} Ranger dans le Drive du projet</button>` : ''}
+      ${canShareFile(file) ? `<button class="btn block${sp && driveOn() ? '' : ' primary'}" data-s>Partager (Mail, WhatsApp, Teams, SharePoint…)</button>` : ''}
+      <button class="btn block${canShareFile(file) || (sp && driveOn()) ? '' : ' primary'}" data-d>Télécharger / Enregistrer</button>
       ${folder ? `${spOpenBtn(sp.mod, 'btn block')}${sp.store ? `<button class="btn block" data-spl>${ic('link', 18)} J’ai rangé le fichier : coller son lien</button>` : ''}` : ''}
       <button class="btn block" data-close>Fermer</button></div>`,
     (el, close) => {
       el.querySelector('[data-s]')?.addEventListener('click', async () => { await shareFile(file); if (!folder) close(); });
       el.querySelector('[data-d]').addEventListener('click', () => { download(file, file.name); if (!folder) close(); });
       el.querySelector('[data-spl]')?.addEventListener('click', () => { close(); spAddSheet(sp.store, sp.id, sp.mod, () => render()); });
+      el.querySelector('[data-drv]')?.addEventListener('click', async e => {
+        const b = e.currentTarget; b.disabled = true; b.textContent = 'Envoi au Drive…';
+        try {
+          const r = await cloud.driveUpload(PROJECT.id, file, DRV_KIND[sp.mod] || 'report', todayISO().slice(0, 7));
+          if (sp.store && sp.id && r?.url) { const d = await db.get(sp.store, sp.id); if (d) { d.links = [...(Array.isArray(d.links) ? d.links : []), { u: r.url, n: file.name.replace(/\.[^.]+$/, '').slice(0, 80), by: cloud.uid() || '', at: new Date().toISOString() }].slice(-20); d.linksAt = new Date().toISOString(); await db.put(sp.store, d); } }
+          close(); toast(sp.store ? 'Rangé dans le Drive et lié à la fiche ✅' : 'Rangé dans le Drive du projet ✅'); render();
+        } catch (x) { b.disabled = false; b.textContent = 'Ranger dans le Drive du projet'; toast(String(x?.message) === 'expired' ? 'La connexion Google a expiré : reconnectez le Drive dans la configuration du projet' : 'Envoi impossible : ' + (x?.message || x), 6000); }
+      });
     });
 }
 
@@ -9547,7 +9570,7 @@ async function vProjectHub(id) {
 // v5.62 (test) : stockage des fichiers dans un dossier Google Drive du projet
 async function driveCard(p) {
   const h = view.querySelector('#sec-drive'); if (!h) return;
-  const st = await cloud.driveStatus(p.id), can = cloud.adminIn?.(p.id) || cloud.isOwner();
+  const st = await cloud.driveStatus(p.id), can = cloud.adminIn?.(p.id) || cloud.isOwner(); DRIVE[p.id] = st; DRIVE_AT[p.id] = Date.now();
   const head = `<div class="row" style="gap:10px;align-items:center"><span class="set-ic">${ic('share', 18)}</span><div class="grow"><b>Stockage des fichiers dans Google Drive</b> <span class="pill small">Test</span></div></div>`;
   if (!st?.connected) {
     h.innerHTML = `${head}<p class="muted small" style="margin:8px 0">Les photos des fiches et les rapports du mois partent tout seuls dans un dossier Google Drive du projet, rangés par module et par mois. Atlas ne voit que les fichiers qu’il crée lui-même.</p>
@@ -9609,7 +9632,7 @@ async function vProject(id, step) {
         <div><label class="f">Site</label><input class="in" data-k="site" value="${esc(p.site)}" placeholder="ex. Ville"></div>
       </div>
       <label class="f">Contact HSE <span class="muted small">(reçoit les emails du bouton Aide et les idées)</span></label><input class="in" data-k="helpEmail" type="email" inputmode="email" autocomplete="off" value="${esc(p.helpEmail || '')}" placeholder="ex. responsable.hse@entreprise.com">
-      <label class="f">Dossier SharePoint du projet <span class="muted small">(les documents lourds y sont rangés ; Atlas garde le lien)</span></label>
+      <label class="f">Dossier du projet : SharePoint, OneDrive ou Google Drive <span class="muted small">(les documents lourds y sont rangés ; Atlas garde le lien. Vide = le Drive relié ci-dessous, s’il y en a un)</span></label>
       <input class="in" data-sp="root" type="url" inputmode="url" autocomplete="off" value="${esc(p.sp?.root || '')}" placeholder="https://entreprise.sharepoint.com/sites/…">
       <p class="sp-check small" data-spck="root">${spCheckTxt(p.sp?.root)}</p>
       <details class="sp-more"${SP_MODS.some(([k]) => p.sp?.[k]) ? ' open' : ''}><summary>Un dossier par module <span class="muted small">(facultatif)</span></summary>
@@ -11602,7 +11625,7 @@ async function vLift(id) {
       ${f('Opération <span class="req">*</span>', 'title', 'text', 'placeholder="ex. Pose des chambres fibre VKE"')}
       <label class="f">Entreprise</label><select class="in" data-x="subId"><option value="">${esc(mainCo())} / autre</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === l.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       <div class="btns" style="margin:0"><div>${f('Début <span class="req">*</span>', 'startDate', 'date')}</div><div>${f('Fin <span class="req">*</span>', 'endDate', 'date')}</div></div>
-      ${f('Lien SharePoint du PDF complet <span class="muted small">(facultatif)</span>', 'link', 'url', 'placeholder="https://…sharepoint.com/…" inputmode="url" autocomplete="off"')}
+      ${f('Lien du PDF complet : SharePoint, OneDrive ou Drive <span class="muted small">(facultatif)</span>', 'link', 'url', 'placeholder="https://…" inputmode="url" autocomplete="off"')}
     </div>
     <div class="section-head"><span>Grue et charge</span></div><div class="card">
       <label class="f">Engin <span class="req">*</span></label><select class="in" data-c="type">${Object.entries(LIFT_CRANES).map(([k, v]) => `<option value="${k}" ${l.crane.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
@@ -11840,6 +11863,7 @@ async function render() {
   cleanups.forEach(f => { try { f(); } catch { /* ignore */ } }); cleanups = [];
   document.querySelectorAll('.sheet-bg, .kghost, .pviewer, .annot').forEach(s => s.remove());
   if (PROJECT) await loadProject(); // projet actif relu à chaque écran (entreprises cochées, nom, plans…)
+  if (PROJECT) await Promise.race([driveInfo(), new Promise(r => setTimeout(r, 400))]); // v5.62 : dossiers du Drive relié (sans bloquer l'écran plus de 0,4 s)
   await applyBrand(); drawSideFoot(); viewAsBar(); await loadDir(); applyNavAccess(); applyLook(); document.body.classList.toggle('no-ai', !aiAllowed());
   ROLE_NAMES = Object.fromEntries((await db.all('projects')).flatMap(x => (Array.isArray(x.roles) ? x.roles : []).map(r => [r.id, r.name])));
   // nouveau nœud pour supprimer les écouteurs de l'écran précédent

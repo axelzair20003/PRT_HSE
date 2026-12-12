@@ -899,9 +899,10 @@ async function driveFn(name, body) {
   return j;
 }
 /** État du lien (sans aucun jeton) : null si le projet n'est pas relié */
-export async function driveStatus(pid) {
-  if (!enabled || !sb || !session || !pid) return null;
+export async function driveStatus(pid, strict = false) {
+  if (!enabled || !sb || !session || !pid) { if (strict) throw new Error('nosession'); return null; }
   const { data, error } = await sb.rpc('drive_status', { p: pid });
+  if (error && strict) throw error;
   return error ? null : data;
 }
 export const driveConnect = async pid => (await driveFn('start', { project: pid })).url;
