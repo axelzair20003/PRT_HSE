@@ -117,6 +117,7 @@ Deno.serve(async (req) => {
       await rpc('drive_link_put', { p: st.project, d: { refresh_token: tok.refresh_token, root_id: root.id, root_name: `Atlas – ${st.project_name || 'Projet'}`, root_url: root.webViewLink, by: st.uid } });
       return back('ok', st.project);
     }
+    if (path === 'health') return json({ ok: true, google: !!(CID && CSEC) }); // réglage présent ? (aucune valeur renvoyée)
     if (req.method !== 'POST') return json({ error: 'method' }, 405);
     const body = await req.json().catch(() => ({}));
     // ---- appel de la base de données (déclencheur) ----
