@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.61.0';
+export const APP_VERSION = '5.62.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -142,6 +142,11 @@ function langPick() {
 let NAV_PIN = '', NAV_CUR = location.hash || '#/';
 const NAV_STACK = [NAV_CUR], NAV_FROM = {}, NAV_SCROLL = {}, NAV_ROOTS = /^#\/(people|studio)$/, navPath = h => (h || '#/').split('?')[0];
 const navPrev = () => NAV_STACK[NAV_STACK.length - 2] || '';
+// v5.62 (test) : retour de la page de connexion Google
+{ const q = new URLSearchParams(location.search).get('drive');
+  if (q) { history.replaceState(null, '', location.pathname + location.hash);
+    const M = { ok: 'Google Drive relié au projet ✅', refused: 'Connexion Google annulée', expired: 'Lien de connexion expiré : recommencez', norefresh: 'Google n’a pas donné d’accès durable : recommencez la connexion', error: 'Erreur pendant la connexion à Google' };
+    setTimeout(() => toast(M[q] || M.error, 5000), 1200); } }
 window.addEventListener('hashchange', () => {
   if (NAV_ROOTS.test(navPath(NAV_CUR))) NAV_SCROLL[navPath(NAV_CUR)] = document.scrollingElement.scrollTop;
   const left = NAV_CUR; NAV_CUR = location.hash || '#/';
@@ -1156,6 +1161,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.62.0', 'Décembre 2026', ['Google Drive (test) : un responsable relie le projet à un dossier Google Drive en un clic ; les photos des fiches y sont copiées automatiquement (par module et par mois) et le rapport du mois s’y envoie d’un bouton. Atlas ne voit que les fichiers qu’il crée']],
   ['5.61.0', 'Décembre 2026', ['Prête pour de grands chantiers (testée à 3 chantiers et 180 000 fiches) : synchronisation projet par projet, premier chargement en quelques secondes même pour un ouvrier', 'Le téléphone garde les 3 derniers mois d’observations, d’audits et de communications ; « Fiches d’avant… : les charger » en bas des listes, et le rapport d’un mois plus ancien va chercher ce mois tout seul. Matériel, produits, entreprises, plans, actions et permis restent complets', 'Envoi par paquets de 100 fiches (une reprise Oasis de 2 664 observations part en 27 envois au lieu de 2 664)']],
   ['5.60.0', 'Décembre 2026', ['Observations comme dans Oasis : 4 types (nouveau : « Piste d’amélioration »), sujet, niveau de risque, « réglé sur place » et règles vitales (Life Saving Rules), tout facultatif', 'Règles d’envoi : la description est obligatoire ; un écart à risque significatif ou élevé non réglé sur place demande une action corrective avant l’envoi', 'Reprise des observations d’Oasis (export CSV, réservé aux administrateurs) : sans doublon, les entreprises sont reliées par leur nom', 'Rapport du mois et export Excel : sujets, niveaux de risque, écarts réglés sur place et règles vitales']],
   ['5.59.0', 'Décembre 2026', ['Postes clés des circuits : plusieurs personnes par poste. Touchez un poste pour voir ses titulaires, en ajouter ou en retirer ; au moment d’envoyer une demande, on choisit laquelle signe', 'Fiche d’un projet : « Confier à un client » devient un bouton discret, expliqué (seulement si un client reprend le projet)']],
@@ -6140,7 +6146,17 @@ async function vMonthly(q) {
         [d.actNew, 'action créée', 'actions créées'], [d.actClosed, 'action clôturée', 'actions clôturées'], [d.rams, 'RAMS approuvée', 'RAMS approuvées'], [d.lifts, 'levage', 'levages'],
         [d.events, 'formation ou réunion', 'formations ou réunions'], [d.checks, 'contrôle d’équipement', 'contrôles d’équipement']].map(([n, a, b2]) => `<span>${n} ${n > 1 ? b2 : a}</span>`).join(' · ')}</p></div>
       <a class="card link row mr-link" href="#/monthly/edit?m=${ym}"><span class="set-ic">${ic('edit', 18)}</span><span class="grow"><b>Personnaliser le rapport</b><small>${esc(custom)}</small></span>${ic('chevron', 18)}</a>
-      <button class="btn primary block" id="mr-pdf">${ic('download', 18)} Télécharger le rapport PDF</button>`;
+      <button class="btn primary block" id="mr-pdf">${ic('download', 18)} Télécharger le rapport PDF</button>
+      <div id="mr-drive"></div>`;
+    cloud.driveStatus(PROJECT.id).then(st => {
+      const h = $('#mr-drive'); if (!h || !st?.connected) return;
+      h.innerHTML = `<button class="btn block" id="mr-drv" style="margin-top:8px">${ic('share', 18)} Envoyer dans le Drive du projet</button>`;
+      $('#mr-drv').onclick = async e => {
+        const b = e.currentTarget; b.disabled = true; b.textContent = 'Envoi au Drive…';
+        try { const f = await monthlyPDF(S, ym, rptCfg(PROJECT), { file: true }); await cloud.driveUpload(PROJECT.id, f, 'report', ym); toast('Rapport rangé dans le Drive du projet ✅'); b.textContent = 'Envoyé dans le Drive ✅'; }
+        catch (x) { b.disabled = false; b.textContent = 'Envoyer dans le Drive du projet'; toast(String(x?.message) === 'expired' ? 'La connexion Google a expiré : reconnectez le Drive dans la configuration du projet' : 'Envoi impossible : ' + (x?.message || x), 6000); }
+      };
+    });
     $('#mr-m').onchange = e => { ym = e.target.value; history.replaceState(null, '', `#/monthly?m=${ym}`); draw(); };
     $('#mr-pdf').onclick = () => monthlyPDF(S, ym, rptCfg(PROJECT)).catch(e => toast('PDF impossible : ' + (e?.message || e), 5000));
   };
@@ -6288,7 +6304,7 @@ async function vMonthlyCfg(q) {
 }
 /** v5.57 : le rapport HSE du mois pour le client — page de garde, sommaire, synthèse, puis une section par domaine ;
  *  trois styles, couleurs et logos du projet, sections au choix, français ou anglais, mot du responsable HSE et signataires */
-async function monthlyPDF(S, ym, cfg = rptCfg(S.p)) {
+async function monthlyPDF(S, ym, cfg = rptCfg(S.p), opts = {}) {
   toast('Préparation du rapport…');
   const { jsPDF } = await lib('pdf'), p = S.p, d = monthStats(S, ym), b = monthStats(S, ymPrev(ym)), ytd = monthStats(S, ym.slice(0, 4) + '-01', ym);
   const F = cfg.font === 'times' ? 'times' : 'helvetica', EN = cfg.lang === 'en', X = (fr, en) => EN ? en : fr, s = n => n > 1 ? 's' : '';
@@ -6564,7 +6580,9 @@ async function monthlyPDF(S, ym, cfg = rptCfg(S.p)) {
   for (let i = first; i <= n; i++) { doc.setPage(i); doc.setDrawColor(...LINE); doc.line(M, 284, W - M, 284); doc.setFont(F, 'normal'); doc.setFontSize(7.4); doc.setTextColor(...MU);
     doc.text(sp(ref), M, 289); if (cfg.conf) doc.text(sp(cfg.conf), W / 2, 289, { align: 'center', maxWidth: 110 }); doc.text(`${i} / ${n}`, W - M, 289, { align: 'right' }); }
   const safe = v => sp(v).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-  readySheet(new File([doc.output('blob')], `${safe(cfg.title)}_${safe(I.name || 'projet')}_${ym}.pdf`, { type: 'application/pdf' }));
+  const file = new File([doc.output('blob')], `${safe(cfg.title)}_${safe(I.name || 'projet')}_${ym}.pdf`, { type: 'application/pdf' });
+  if (opts.file) return file;
+  readySheet(file);
 }
 
 /** Planche A4 d'étiquettes (3 × 7, format Avery L7160 / 63,5 × 38,1 mm) — une par équipement */
@@ -9455,7 +9473,7 @@ function ownerCardHTML(p) {
 }
 // ---------- v5.32 : configuration du projet en 6 étapes + contrôle (fiche 24) — chaque réglage à un seul endroit ----------
 const CFG_STEPS = [
-  { k: 'projet', n: 1, t: 'Le projet', d: 'Nom, site, dates, contact HSE, urgence, logos, couleurs', icon: 'building', secs: ['sec-id', 'sec-look', 'sec-sos'], lock: 'projet' },
+  { k: 'projet', n: 1, t: 'Le projet', d: 'Nom, site, dates, contact HSE, urgence, logos, couleurs', icon: 'building', secs: ['sec-id', 'sec-drive', 'sec-look', 'sec-sos'], lock: 'projet' },
   { k: 'org', n: 2, t: 'Entreprises et organigramme', d: 'Client, entrepreneur, sous-traitants, fonctions, hiérarchie', icon: 'users', secs: ['sec-comp', 'sec-org', 'sec-roles'], lock: 'org' },
   { k: 'acces', n: 3, t: 'Équipe', d: 'Qui fait partie du projet, avec quelle fonction et quels droits', icon: 'shield', secs: ['sec-team', 'sec-lift'], lock: 'acces' },
   { k: 'modules', n: 4, t: 'Modules', d: 'Ce qui est actif, leurs noms, assistant IA', icon: 'grid', secs: ['sec-mods', 'sec-mnames'], lock: 'modules' },
@@ -9526,6 +9544,31 @@ async function vProjectHub(id) {
     ${showCtl ? `<div class="section-head"><span>Contrôle</span></div><div class="hub-list">${row({ ...st.find(x => x.k === 'controle'), t: 'Propriétaire, verrous et historique', d: 'Passages des créateurs, dossier Excel, archivage' })}</div>` : ''}`;
   $('#hub-ho')?.addEventListener('click', () => { if (!navigator.onLine) return toast('Connexion internet nécessaire'); cloud.sync().catch(() => {}).then(() => openPlanFor(p)); });
 }
+// v5.62 (test) : stockage des fichiers dans un dossier Google Drive du projet
+async function driveCard(p) {
+  const h = view.querySelector('#sec-drive'); if (!h) return;
+  const st = await cloud.driveStatus(p.id), can = cloud.adminIn?.(p.id) || cloud.isOwner();
+  const head = `<div class="row" style="gap:10px;align-items:center"><span class="set-ic">${ic('share', 18)}</span><div class="grow"><b>Stockage des fichiers dans Google Drive</b> <span class="pill small">Test</span></div></div>`;
+  if (!st?.connected) {
+    h.innerHTML = `${head}<p class="muted small" style="margin:8px 0">Les photos des fiches et les rapports du mois partent tout seuls dans un dossier Google Drive du projet, rangés par module et par mois. Atlas ne voit que les fichiers qu’il crée lui-même.</p>
+      ${can ? `<button class="btn primary block" id="drv-go">${ic('plus', 18)} Connecter Google Drive</button>` : '<p class="muted small" style="margin:0">Seul un responsable du projet peut le connecter.</p>'}`;
+  } else {
+    const exp = st.error === 'expired' || st.error === 'token';
+    h.innerHTML = `${head}<p class="small" style="margin:8px 0">${exp ? `<b class="t-warn">La connexion Google a expiré.</b> Reconnectez le Drive pour reprendre l’envoi.` : `Relié au dossier <b>${esc(st.folder || '')}</b>${st.by ? ` par ${esc(st.by)}` : ''} le ${dateFR(String(st.at).slice(0, 10))} · ${fmtN(st.files || 0)} fichier${st.files > 1 ? 's' : ''} envoyé${st.files > 1 ? 's' : ''}`}</p>
+      <div class="btns" style="margin-bottom:0">${st.url ? `<a class="btn" href="${esc(st.url)}" target="_blank" rel="noopener noreferrer">${ic('share', 16)} Ouvrir le dossier</a>` : ''}
+      ${can ? `${exp ? `<button class="btn primary" id="drv-go">Reconnecter</button>` : ''}<button class="btn danger" id="drv-off">Couper le lien</button>` : ''}</div>`;
+  }
+  h.querySelector('#drv-go')?.addEventListener('click', async e => {
+    if (!navigator.onLine) return toast('Hors ligne : connectez-vous à Internet');
+    e.currentTarget.disabled = true;
+    try { location.href = await cloud.driveConnect(p.id); }
+    catch (x) { e.currentTarget.disabled = false; toast(String(x?.message) === 'setup' ? 'Google Drive n’est pas encore configuré sur le serveur' : 'Connexion impossible : ' + (x?.message || x), 6000); }
+  });
+  h.querySelector('#drv-off')?.addEventListener('click', async () => {
+    if (!(await confirmBox('Couper le lien avec Google Drive ?', 'Les fichiers déjà envoyés restent dans le Drive. Les nouveaux restent sur le serveur d’Atlas.', 'Couper le lien'))) return;
+    try { await cloud.driveDisconnect(p.id); toast('Lien avec Google Drive coupé'); driveCard(p); } catch (x) { toast('Impossible : ' + (x?.message || x), 5000); }
+  });
+}
 async function vProject(id, step) {
   if (!cloud.isAdmin() && cloud.enabled) return vNotFound();
   const isNew = id === 'new';
@@ -9577,6 +9620,7 @@ async function vProject(id, step) {
         <div class="row" style="gap:6px"><label class="btn grow small-btn">${p[k] ? 'Changer' : 'Ajouter'}<input type="file" accept="image/*" class="hidden-input" data-lin="${k}"></label>${p[k] ? `<button class="btn danger small-btn" data-ldel="${k}" aria-label="Retirer">${ic('x', 18)}</button>` : ''}</div></div>`).join('')}</div>
       <p class="muted small" style="margin:6px 0 0">Utilisez les fichiers officiels (PNG ou JPG, fond blanc) fournis par votre société.</p>
     </div>
+    ${!isNew && cloud.enabled ? '<div class="card" id="sec-drive"><p class="muted small" style="margin:0">Stockage des fichiers…</p></div>' : ''}
     ${isNew ? `${others.length ? `<div class="card"><label class="f" style="margin-top:0">Reprendre les réglages d’un autre projet</label>
       <select class="in" id="tpl"><option value="">Non, partir de zéro</option>${others.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>
       <p class="muted small" style="margin:8px 0 0">Modules, entreprises, lift director, logos, contact HSE et durée des RAMS sont copiés. Le plan et les fiches ne le sont pas.</p></div>` : ''}
@@ -9685,6 +9729,7 @@ async function vProject(id, step) {
   }
   for (const k of ['logoId', 'logo2Id', 'logo3Id']) if (p[k]) { const im = view.querySelector(`[data-lbox="${k}"] img`); if (im) { const u = await db.blobURL(p[k]); if (u) im.src = u; } }
   view.querySelectorAll('[data-img]').forEach(async im => { { const u = await db.blobURL(im.dataset.img); if (u) im.src = u; } });
+  if (!isNew) driveCard(p);
   view.addEventListener('input', e => {
     const k = e.target.dataset.k;
     if (k) { p[k] = k === 'code' ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : k === 'ramsDays' ? (e.target.value ? Math.min(365, Math.max(1, parseInt(e.target.value, 10) || 90)) : null) : e.target.value; if (PROJECT?.id === p.id) PROJECT[k] = p[k]; save(); drawRail(); }

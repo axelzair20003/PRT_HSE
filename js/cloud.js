@@ -890,6 +890,28 @@ export async function ai(task, payload = {}) {
   } finally { clearTimeout(t); }
 }
 
+// ---------- v5.62 (test) : dossier Google Drive relié au projet ----------
+async function driveFn(name, body) {
+  if (!enabled || !sb || !session) throw new Error('offline');
+  const r = await fetch(`${CLOUD.url}/functions/v1/drive/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CLOUD.anonKey, Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || String(r.status));
+  return j;
+}
+/** État du lien (sans aucun jeton) : null si le projet n'est pas relié */
+export async function driveStatus(pid) {
+  if (!enabled || !sb || !session || !pid) return null;
+  const { data, error } = await sb.rpc('drive_status', { p: pid });
+  return error ? null : data;
+}
+export const driveConnect = async pid => (await driveFn('start', { project: pid })).url;
+export const driveDisconnect = pid => driveFn('disconnect', { project: pid });
+export async function driveUpload(pid, file, mod, ym) {
+  const b = new Uint8Array(await file.arrayBuffer()); let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return driveFn('upload', { project: pid, name: file.name.replace(/\.[a-z]+$/i, ''), mime: file.type, data: btoa(s), mod, ym });
+}
+
 // ---------- v5.30 : liens de création de projet, remise d'un projet, passages des créateurs ----------
 const anonRpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) throw new Error(error.message); return data; };
 export const linkInfo = code => anonRpc('link_info', { c: code });
