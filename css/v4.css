@@ -3995,3 +3995,10 @@ button.card.notice { width: 100%; text-align: left; font: inherit; color: inheri
 .tm-selbar::-webkit-scrollbar { display: none; }
 .tm-selbar .btn { flex: none; white-space: nowrap; }
 .tm-selbar .grow { flex: none; margin-right: 4px; }
+/* v5.65 : état du Drive */
+.drv-k { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+.drv-k > div { background: var(--surface-2, #f4f5f7); border-radius: 10px; padding: 8px 10px; text-align: center; }
+.drv-k b { display: block; font-size: 16px; line-height: 1.25; }
+.drv-k span { font-size: 12px; color: var(--muted, #5b6472); }
+.drv-n { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin: 6px 0; padding: 8px 10px; border-radius: 10px; background: #eef4fb; }
+.drv-n.warn { background: #fff4e5; }

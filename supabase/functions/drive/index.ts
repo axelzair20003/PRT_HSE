@@ -41,13 +41,38 @@ async function googleToken(body: Record<string, string>) {
   if (!r.ok) throw new Error(j.error === 'invalid_grant' ? 'expired' : (j.error_description || j.error || 'google'));
   return j;
 }
-async function access(link: any) { return (await googleToken({ grant_type: 'refresh_token', refresh_token: link.refresh_token })).access_token as string; }
+const TOK = new Map<string, { at: string; exp: number }>();
+async function access(link: any) {
+  const c = TOK.get(link.project); if (c && c.exp > Date.now() + 60_000) return c.at;
+  const j = await googleToken({ grant_type: 'refresh_token', refresh_token: link.refresh_token });
+  TOK.set(link.project, { at: j.access_token, exp: Date.now() + (j.expires_in || 3000) * 1000 }); return j.access_token as string;
+}
+class DriveErr extends Error { constructor(public code: string, msg: string) { super(msg); } }
 
 async function gfetch(at: string, url: string, init: RequestInit = {}) {
   const r = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${at}` } });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j?.error?.message || `Drive ${r.status}`);
+  if (!r.ok) {
+    const reason = j?.error?.errors?.[0]?.reason || '';
+    if (r.status === 404) throw new DriveErr('notfound', j?.error?.message || 'introuvable');
+    if (/storageQuotaExceeded|quotaExceeded/i.test(reason)) throw new DriveErr('quota', 'Drive plein');
+    if (r.status === 401) throw new DriveErr('token', 'jeton refusé');
+    throw new DriveErr(r.status >= 500 || r.status === 429 ? 'temp' : 'drive', j?.error?.message || `Drive ${r.status}`);
+  }
   return j;
+}
+/** Le dossier du projet existe-t-il encore (pas supprimé, pas à la corbeille) ? Sinon Atlas le recrée et prévient. Une fois par appel. */
+const ROOT_OK = new Set<string>();
+async function ensureRoot(at: string, link: any) {
+  if (ROOT_OK.has(link.project)) return;
+  let ok = false;
+  try { const f = await gfetch(at, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(link.root_id)}?fields=id,trashed`); ok = !f.trashed; } catch (e) { if ((e as DriveErr).code !== 'notfound') throw e; }
+  if (!ok) {
+    const root = await folder(at, safe(link.root_name || 'Atlas'));
+    await rpc('drive_link_root', { p: link.project, rid: root.id, rurl: root.webViewLink });
+    link.root_id = root.id; link.root_url = root.webViewLink; link.folders = {};
+  }
+  ROOT_OK.add(link.project);
 }
 async function folder(at: string, name: string, parent?: string) {
   return (await gfetch(at, 'https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -62,6 +87,14 @@ async function subFolder(at: string, link: any, project: string, mod: string, ym
   await rpc('drive_link_folders', { p: project, f: folders });
   link.folders = folders;
   return folders[key];
+}
+async function uploadIn(at: string, link: any, project: string, mod: string, ym: string, name: string, mime: string, bytes: Uint8Array) {
+  try { return await upload(at, await subFolder(at, link, project, mod, ym), name, mime, bytes); }
+  catch (e) {
+    if ((e as DriveErr).code !== 'notfound') throw e;
+    link.folders = {}; await rpc('drive_link_folders', { p: project, f: {} }); // dossier du mois ou du module supprimé à la main
+    return await upload(at, await subFolder(at, link, project, mod, ym), name, mime, bytes);
+  }
 }
 async function upload(at: string, parent: string, name: string, mime: string, bytes: Uint8Array) {
   const b = 'atlas' + crypto.randomUUID();
@@ -84,22 +117,51 @@ async function syncDoc(id: string) {
   const todo = ids.filter(x => !done.includes(x));
   if (!todo.length) return { copied: 0 };
   let at: string;
-  try { at = await access(link); } catch (e) { await rpc('drive_link_status', { p: d.project, err: (e as Error).message === 'expired' ? 'expired' : 'token' }); return { error: 'token' }; }
+  try { at = await access(link); } catch (e) { throw new DriveErr((e as Error).message === 'expired' ? 'expired' : 'token', 'connexion Google'); }
+  await ensureRoot(at, link);
   const mod = MOD[d.kind] || 'Autres', ym = String(rec.date || new Date().toISOString()).slice(0, 7);
-  const parent = await subFolder(at, link, d.project, mod, ym);
-  let n = 0;
+  let n = 0, missing = 0;
   for (const [i, pid] of todo.entries()) {
     const path = `${rec.photoBy?.[pid] || d.owner}/${pid}`;
     const { data: file, error } = await sb.storage.from('photos').download(path);
-    if (error || !file) continue; // pas encore arrivée : la prochaine modification la reprendra
+    if (error || !file) { missing++; continue; } // photo pas encore arrivée sur le serveur : on réessaiera
     const ext = file.type.includes('png') ? 'png' : file.type.includes('pdf') ? 'pdf' : 'jpg';
     const name = safe(`${mod.replace(/s$/, '')} ${rec.date || ''} ${rec.ref || rec.code || ''} ${i + 1} ${pid.slice(-6)}`) + '.' + ext;
-    const g = await upload(at, parent, name, file.type || 'image/jpeg', new Uint8Array(await file.arrayBuffer()));
+    const g = await uploadIn(at, link, d.project, mod, ym, name, file.type || 'image/jpeg', new Uint8Array(await file.arrayBuffer()));
     await rpc('drive_file_add', { photo: pid, p: d.project, gid: g.id });
     n++;
   }
   await rpc('drive_link_status', { p: d.project, err: null });
+  if (missing) throw new DriveErr('missing', `${missing} photo(s) pas encore sur le serveur`);
   return { copied: n };
+}
+/** Une fiche de la file : réussite → retirée ; échec → reprise plus tard (attente croissante) */
+const WAIT: Record<string, number> = { expired: 3600, token: 3600, quota: 21600, missing: 300 };
+async function runQueued(id: string, attempts = 0) {
+  try { const r = await syncDoc(id); await rpc('drive_queue_done', { d: id }); return r; }
+  catch (e) {
+    const code = (e as DriveErr).code || 'temp', msg = (e as Error).message || String(e);
+    const wait = WAIT[code] ?? Math.min(21600, 300 * 2 ** Math.min(attempts, 6));
+    await rpc('drive_queue_retry', { d: id, err: `${code}: ${msg}`, wait_s: wait });
+    const { data: doc } = await sb.from('docs').select('project').eq('id', id).maybeSingle();
+    if (doc?.project) {
+      if (code === 'expired' || code === 'token') await rpc('drive_link_status', { p: doc.project, err: 'expired' });
+      if (code === 'quota') await rpc('drive_link_notice', { p: doc.project, msg: 'quota' });
+    }
+    return { error: code };
+  }
+}
+async function drain(budgetMs = 45_000) {
+  const t0 = Date.now(); let done = 0, failed = 0;
+  while (Date.now() - t0 < budgetMs) {
+    const batch: { doc_id: string; attempts: number }[] = await rpc('drive_queue_claim', { n: 20 }) || [];
+    if (!batch.length) break;
+    for (const b of batch) {
+      if (Date.now() - t0 > budgetMs) { await rpc('drive_queue_retry', { d: b.doc_id, err: 'temps écoulé', wait_s: 60 }); continue; }
+      const r: any = await runQueued(b.doc_id, b.attempts); r?.error ? failed++ : done++;
+    }
+  }
+  return { done, failed };
 }
 
 Deno.serve(async (req) => {
@@ -123,10 +185,10 @@ Deno.serve(async (req) => {
     if (req.method !== 'POST') return json({ error: 'method' }, 405);
     const body = await req.json().catch(() => ({}));
     // ---- appel de la base de données (déclencheur) ----
-    if (path === 'sync') {
+    if (path === 'sync' || path === 'drain') {
       const cfg = await rpc('notify_config', {});
       if (req.headers.get('x-notify-secret') !== cfg?.notify_secret) return json({ error: 'secret' }, 401);
-      return json(await syncDoc(String(body.id || '')));
+      return json(path === 'sync' ? await runQueued(String(body.id || '')) : await drain());
     }
     // ---- appels de l'app ----
     const project = String(body.project || '');
@@ -140,6 +202,11 @@ Deno.serve(async (req) => {
       const u = new globalThis.URL('https://accounts.google.com/o/oauth2/v2/auth');
       Object.entries({ client_id: CID, redirect_uri: REDIRECT, response_type: 'code', scope: SCOPE, access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state }).forEach(([k, v]) => u.searchParams.set(k, v));
       return json({ url: u.toString() });
+    }
+    if (path === 'backfill') { // historique : toutes les photos du projet pas encore dans le Drive
+      if (!who.rights.manage) return json({ error: 'rights' }, 403);
+      if (!(await rpc('drive_link_get', { p: project }))) return json({ error: 'nolink' }, 404);
+      return json({ ok: true, queued: await rpc('drive_backfill', { p: project }) });
     }
     if (path === 'disconnect') {
       if (!who.rights.manage) return json({ error: 'rights' }, 403);
@@ -156,8 +223,8 @@ Deno.serve(async (req) => {
       const mime = ['application/pdf', 'image/jpeg', 'image/png'].includes(body.mime) ? body.mime : 'application/pdf';
       let at: string;
       try { at = await access(link); } catch (e) { await rpc('drive_link_status', { p: project, err: (e as Error).message === 'expired' ? 'expired' : 'token' }); return json({ error: 'expired' }, 409); }
-      const parent = await subFolder(at, link, project, MOD[body.mod] || 'Rapports', String(body.ym || new Date().toISOString().slice(0, 7)).slice(0, 7));
-      const g = await upload(at, parent, safe(body.name || 'Document') + (mime === 'application/pdf' ? '.pdf' : '.jpg'), mime, bytes);
+      await ensureRoot(at, link);
+      const g = await uploadIn(at, link, project, MOD[body.mod] || 'Rapports', String(body.ym || new Date().toISOString().slice(0, 7)).slice(0, 7), safe(body.name || 'Document') + (mime === 'application/pdf' ? '.pdf' : '.jpg'), mime, bytes);
       await rpc('drive_link_status', { p: project, err: null });
       return json({ ok: true, url: g.webViewLink });
     }

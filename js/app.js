@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.64.0';
+export const APP_VERSION = '5.65.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1161,6 +1161,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.65.0', 'Décembre 2026', ['Google Drive robuste : file d’attente avec reprises automatiques chaque minute (réseau, Google en panne, connexion expirée), dossier recréé tout seul s’il a été supprimé, Drive plein signalé, bouton « Envoyer l’historique », état détaillé (envoyés, en attente, dernier envoi)']],
   ['5.64.0', 'Décembre 2026', ['Équipe de 1 000 personnes et plus : filtres par entreprise, fonction et statut, regroupement par entreprise, liste par 50', 'Actions groupées : sélectionner (ou tout le filtre) puis désactiver, réactiver, changer la fonction ou l’entreprise — par exemple la fin de chantier d’une entreprise en trois gestes', 'Inviter plusieurs personnes : liste collée depuis Excel ou fichier CSV, vérifiée avant l’envoi (e-mail, doublons, fonction, places) ; identifiant créé pour les ouvriers sans e-mail ; fiches d’accès avec QR code à imprimer (8 par page) et liste des liens']],
   ['5.63.0', 'Décembre 2026', ['Prêt pour 1 000 personnes : la liste des personnes n’est retéléchargée que si elle a changé (avant : 240 Ko chaque minute par téléphone), et la synchronisation se met en pause quand l’app n’est pas à l’écran']],
   ['5.62.0', 'Décembre 2026', ['Dossiers du projet : les liens Google Drive et Google Docs sont reconnus partout (dossier du projet, documents liés, lifting plans) ; sans lien SharePoint, les boutons « Dossier » ouvrent tout seuls le dossier du module dans le Drive relié ; un PDF d’Atlas se range dans le Drive d’un bouton et son lien s’ajoute à la fiche', 'Google Drive (test) : un responsable relie le projet à un dossier Google Drive en un clic ; les photos des fiches y sont copiées automatiquement (par module et par mois) et le rapport du mois s’y envoie d’un bouton. Atlas ne voit que les fichiers qu’il crée']],
@@ -9578,16 +9579,34 @@ async function driveCard(p) {
     h.innerHTML = `${head}<p class="muted small" style="margin:8px 0">Les photos des fiches et les rapports du mois partent tout seuls dans un dossier Google Drive du projet, rangés par module et par mois. Atlas ne voit que les fichiers qu’il crée lui-même.</p>
       ${can ? `<button class="btn primary block" id="drv-go">${ic('plus', 18)} Connecter Google Drive</button>` : '<p class="muted small" style="margin:0">Seul un responsable du projet peut le connecter.</p>'}`;
   } else {
-    const exp = st.error === 'expired' || st.error === 'token';
-    h.innerHTML = `${head}<p class="small" style="margin:8px 0">${exp ? `<b class="t-warn">La connexion Google a expiré.</b> Reconnectez le Drive pour reprendre l’envoi.` : `Relié au dossier <b>${esc(st.folder || '')}</b>${st.by ? ` par ${esc(st.by)}` : ''} le ${dateFR(String(st.at).slice(0, 10))} · ${fmtN(st.files || 0)} fichier${st.files > 1 ? 's' : ''} envoyé${st.files > 1 ? 's' : ''}`}</p>
-      <div class="btns" style="margin-bottom:0">${st.url ? `<a class="btn" href="${esc(st.url)}" target="_blank" rel="noopener noreferrer">${ic('share', 16)} Ouvrir le dossier</a>` : ''}
-      ${can ? `${exp ? `<button class="btn primary" id="drv-go">Reconnecter</button>` : ''}<button class="btn danger" id="drv-off">Couper le lien</button>` : ''}</div>`;
+    // v5.65 : état détaillé — en attente, bloqué, connexion expirée, dossier recréé, Drive plein
+    const exp = st.error === 'expired' || st.error === 'token', n = st.files || 0, pend = st.pending || 0, stuck = st.stuck || 0;
+    const ago = d => { if (!d) return ''; const m = Math.round((Date.now() - Date.parse(d)) / 60000); return m < 1 ? 'à l’instant' : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `le ${dateFR(String(d).slice(0, 10))}`; };
+    const notes = [
+      exp ? `<p class="drv-n warn">${ic('alert', 15)} <span><b>La connexion Google a expiré.</b> Les fichiers attendent sur Atlas : reconnectez le Drive, tout le retard partira d’un coup.</span></p>` : '',
+      st.notice === 'quota' ? `<p class="drv-n warn">${ic('alert', 15)} <span><b>Le Drive est plein.</b> Libérez de la place ou reliez un Drive partagé d’entreprise ; les fichiers attendent sur Atlas.</span></p>` : '',
+      st.notice === 'recreated' ? `<p class="drv-n">${ic('info', 15)} <span>Le dossier du projet avait été supprimé dans le Drive : Atlas l’a recréé ${ago(st.noticeAt)}.</span></p>` : '',
+      stuck && !exp ? `<p class="drv-n warn">${ic('alert', 15)} <span>${stuck} fiche${stuck > 1 ? 's' : ''} n’arrive${stuck > 1 ? 'nt' : ''} pas à partir : Atlas réessaie automatiquement.</span></p>` : ''].join('');
+    h.innerHTML = `${head}<p class="small" style="margin:8px 0">Relié au dossier <b>${esc(st.folder || '')}</b>${st.by ? ` par ${esc(st.by)}` : ''} le ${dateFR(String(st.at).slice(0, 10))}</p>
+      <div class="drv-k"><div><b>${fmtN(n)}</b><span>fichier${n > 1 ? 's' : ''} envoyé${n > 1 ? 's' : ''}</span></div><div><b>${fmtN(pend)}</b><span>en attente</span></div><div><b>${st.lastSync ? esc(ago(st.lastSync)) : '—'}</b><span>dernier envoi</span></div></div>
+      ${notes}
+      <div class="btns" style="margin-bottom:0;flex-wrap:wrap">${st.url ? `<a class="btn" href="${esc(st.url)}" target="_blank" rel="noopener noreferrer">${ic('share', 16)} Ouvrir le dossier</a>` : ''}
+      ${can ? `${exp ? `<button class="btn primary" id="drv-go">Reconnecter</button>` : `<button class="btn" id="drv-hist">${ic('download', 16)} Envoyer l’historique</button>`}<button class="btn danger" id="drv-off">Couper le lien</button>` : ''}
+      <button class="link-btn" id="drv-ref" type="button">Actualiser</button></div>`;
   }
+  h.querySelector('#drv-ref')?.addEventListener('click', () => driveCard(p));
+  h.querySelector('#drv-hist')?.addEventListener('click', async e => {
+    const b = e.currentTarget; // gardé avant toute attente (après, il vaut null)
+    if (!(await confirmBox('Envoyer l’historique dans le Drive ?', 'Toutes les photos du projet qui ne sont pas encore dans le Drive y seront copiées, en arrière-plan. Avec beaucoup de fiches, cela peut prendre une ou deux heures ; vous pouvez fermer l’app.', 'Envoyer'))) return;
+    b.disabled = true;
+    try { const n = await cloud.driveBackfill(p.id); toast(n ? `${fmtN(n)} fiche${n > 1 ? 's' : ''} avec photos mise${n > 1 ? 's' : ''} en file : envoi en arrière-plan` : 'Tout l’historique est déjà dans le Drive ✅', 5000); driveCard(p); }
+    catch (x) { b.disabled = false; toast('Impossible : ' + (x?.message || x), 5000); }
+  });
   h.querySelector('#drv-go')?.addEventListener('click', async e => {
     if (!navigator.onLine) return toast('Hors ligne : connectez-vous à Internet');
-    e.currentTarget.disabled = true;
+    const b = e.currentTarget; b.disabled = true;
     try { location.href = await cloud.driveConnect(p.id); }
-    catch (x) { e.currentTarget.disabled = false; toast(String(x?.message) === 'setup' ? 'Google Drive n’est pas encore configuré sur le serveur' : 'Connexion impossible : ' + (x?.message || x), 6000); }
+    catch (x) { b.disabled = false; toast(String(x?.message) === 'setup' ? 'Google Drive n’est pas encore configuré sur le serveur' : 'Connexion impossible : ' + (x?.message || x), 6000); }
   });
   h.querySelector('#drv-off')?.addEventListener('click', async () => {
     if (!(await confirmBox('Couper le lien avec Google Drive ?', 'Les fichiers déjà envoyés restent dans le Drive. Les nouveaux restent sur le serveur d’Atlas.', 'Couper le lien'))) return;
