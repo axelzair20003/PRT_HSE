@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.66.0';
+export const APP_VERSION = '5.67.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1161,6 +1161,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.67.0', 'Décembre 2026', ['PDF automatiques dans le Drive : quand un permis est approuvé ou un incident clôturé, son PDF est rangé tout seul dans le dossier de la fiche et son lien s’ajoute à la fiche.']],
   ['5.66.0', 'Décembre 2026', ['Drive bien rangé : un dossier par fiche pour les permis, RAMS, incidents et levages (« PRM-0012 – Toiture DCH2 » avec son PDF et ses photos), par mois pour les observations ; noms de fichiers selon la norme du chantier (Projet_Module_Réf_Titre_photo-1_date)']],
   ['5.65.0', 'Décembre 2026', ['Google Drive robuste : file d’attente avec reprises automatiques chaque minute (réseau, Google en panne, connexion expirée), dossier recréé tout seul s’il a été supprimé, Drive plein signalé, bouton « Envoyer l’historique », état détaillé (envoyés, en attente, dernier envoi)']],
   ['5.64.0', 'Décembre 2026', ['Équipe de 1 000 personnes et plus : filtres par entreprise, fonction et statut, regroupement par entreprise, liste par 50', 'Actions groupées : sélectionner (ou tout le filtre) puis désactiver, réactiver, changer la fonction ou l’entreprise — par exemple la fin de chantier d’une entreprise en trois gestes', 'Inviter plusieurs personnes : liste collée depuis Excel ou fichier CSV, vérifiée avant l’envoi (e-mail, doublons, fonction, places) ; identifiant créé pour les ouvriers sans e-mail ; fiches d’accès avec QR code à imprimer (8 par page) et liste des liens']],
@@ -2871,6 +2872,21 @@ function readySheet(file, sp = null) {
     });
 }
 
+// v5.67 : PDF automatique rangé dans le dossier de la fiche du Drive (permis approuvé, incident clôturé)
+let PERMIT_PDF = null;
+async function autoDrivePdf(store, mod, id, make, tag) {
+  try { if (!PROJECT?.id || !navigator.onLine) return; await driveInfo(); if (!driveOn()) return; } catch { return; }
+  try {
+    const f0 = await make(); if (!f0) return;
+    const file = new File([f0], f0.name.replace(/\.pdf$/i, `_${tag}.pdf`), { type: 'application/pdf' });
+    const r = await cloud.driveUpload(PROJECT.id, file, DRV_KIND[mod] || 'report', todayISO().slice(0, 7), id);
+    const d = r?.url && await db.get(store, id);
+    if (d) { d.links = [...(Array.isArray(d.links) ? d.links : []), { u: r.url, n: file.name.replace(/\.[^.]+$/, '').slice(0, 80), by: cloud.uid() || '', at: new Date().toISOString(), auto: 1 }].slice(-20); d.linksAt = new Date().toISOString(); await db.put(store, d); }
+    toast('PDF rangé dans le Drive du projet ✅');
+  } catch (x) { toast(String(x?.message) === 'expired' ? 'PDF pas envoyé : la connexion Google a expiré (configuration du projet)' : 'PDF pas envoyé au Drive : ouvrez « PDF » puis « Ranger dans le Drive »', 6000); }
+}
+const permitAutoPdf = p => PERMIT_PDF?.id === p.id && autoDrivePdf('permits', 'permit', p.id, async () => permitPDF(await db.get('permits', p.id) || p, PERMIT_PDF.ctx(), { file: true }), 'approuve');
+
 // ---------- actions ----------
 const actionFilters = { sub: '', view: 'todo', insp: '', mode: innerWidth < 1024 ? 'list' : 'grid', sort: { k: 'due', d: 1 }, sel: new Set() }; // téléphone : liste à onglets ; PC : tableau façon Smartsheet
 const isPC = () => matchMedia('(min-width: 1024px)').matches;
@@ -3938,6 +3954,7 @@ async function incGo(i, op) {
   if (op === 'reopen') { if (!await confirmBox('Rouvrir l’incident ?', 'Il repassera à l’étape Enquête.', 'Rouvrir', 'primary')) return; i.stage = 'investigation'; i.closedAt = null; logStep(i, 'reopen'); }
   await db.put('incidents', i); navigator.vibrate?.(20);
   toast({ finish: 'Enquête terminée · envoyée pour clôture', close: 'Incident clôturé', reopen: 'Incident rouvert' }[op] || 'Enregistré'); render();
+  if (op === 'close') autoDrivePdf('incidents', 'incident', i.id, async () => incidentPDF(await db.get('incidents', i.id) || i, { file: true }), 'cloture');
 }
 async function validateSheet(i) {
   const st = { result: i.validation?.result || 'basic', potential: i.potential || i.severity || null, subtypes: { ...(i.subtypes || {}) }, leader: i.leader || null };
@@ -4030,7 +4047,7 @@ async function homeIncidents(subs) {
 }
 
 /** Rapport PDF d'un incident (même habillage que le rapport d'audit) */
-async function incidentPDF(i) {
+async function incidentPDF(i, opts = {}) {
   toast('Préparation du PDF…');
   const { jsPDF } = await lib('pdf');
   const { subs } = await maps();
@@ -4069,6 +4086,7 @@ async function incidentPDF(i) {
   const n = doc.getNumberOfPages();
   for (let k = 1; k <= n; k++) { doc.setPage(k); doc.setFontSize(7.5); doc.setTextColor(...MU); doc.text(`${BRAND.name} · ${i.ref || ''}`, M, 290); doc.text(`Page ${k} / ${n}`, W - M, 290, { align: 'right' }); }
   const file = new File([doc.output('blob')], spFileName('incident', i.ref, i.title || i.what || 'incident'), { type: 'application/pdf' });
+  if (opts.file) return file;
   readySheet(file, { mod: 'incident', store: 'incidents', id: i.id });
 }
 
@@ -4328,10 +4346,12 @@ async function vPermit(id) {
   view.querySelector('[data-pl="gas"]')?.addEventListener('click', () => gasSheet(p));
   view.querySelector('.flow-btns').addEventListener('click', e => { const b = e.target.closest('[data-pgo]'); if (b) { save.flush(); permitGo(p, b.dataset.pgo); } });
   $('#p-send')?.addEventListener('click', () => { save.flush(); permitGo(p, 'submit'); }); // v5.2 : même action, bouton sous le pouce
-  $('#p-pdf')?.addEventListener('click', async () => { await save.flush(); permitPDF(p, { T, fields: [...holder, ...common], rams: r ? [r.ref, r.name].filter(Boolean).join(' · ') : '', company: subs[p.subId]?.name || p.company || mainCo() }); });
+  const pdfCtx = () => ({ T, fields: [...holder, ...common], rams: r ? [r.ref, r.name].filter(Boolean).join(' · ') : '', company: subs[p.subId]?.name || p.company || mainCo() });
+  PERMIT_PDF = { id: p.id, ctx: pdfCtx }; // v5.67 : PDF automatique à l'approbation
+  $('#p-pdf')?.addEventListener('click', async () => { await save.flush(); permitPDF(p, pdfCtx()); });
 }
 /** v5.34 : PDF du permis à envoyer (client, sous-traitant…) — le statut est écrit en grand pour qu'une demande ne passe jamais pour un permis approuvé */
-async function permitPDF(p, { T, fields, rams, company }) {
+async function permitPDF(p, { T, fields, rams, company }, opts = {}) {
   toast('Préparation du PDF…', 1200);
   const { jsPDF } = await lib('pdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
@@ -4377,7 +4397,9 @@ async function permitPDF(p, { T, fields, rams, company }) {
   if (ph.length) { if (y > 200) { doc.addPage(); header(); y = 24; } section('Photos'); const w = (CW - 6) / 2, h = w * 0.75; ph.forEach((u, k) => { const x = M + (k % 2) * (w + 6), yy = y + Math.floor(k / 2) * (h + 6); if (yy + h > 285) return; try { doc.addImage(u, 'JPEG', x, yy, w, h); } catch { /* image illisible */ } }); }
   const n = doc.getNumberOfPages();
   for (let k = 1; k <= n; k++) { doc.setPage(k); doc.setFontSize(7.5); doc.setTextColor(...MU); doc.text(`${BRAND.name} · ${p.ref || ''} · édité le ${dtFR(new Date().toISOString())}`, M, 290); doc.text(`Page ${k} / ${n}`, W - M, 290, { align: 'right' }); }
-  readySheet(new File([doc.output('blob')], spFileName('permit', p.ref, p.dtName || p.description || title), { type: 'application/pdf' }), { mod: 'permit', store: 'permits', id: p.id });
+  const file = new File([doc.output('blob')], spFileName('permit', p.ref, p.dtName || p.description || title), { type: 'application/pdf' });
+  if (opts.file) return file;
+  readySheet(file, { mod: 'permit', store: 'permits', id: p.id });
 }
 /** v5.34 : sans signature demandée, le permis est valable dès qu'on l'enregistre */
 const sendLabel = p => teamOn() && flowOf(pfk(p)).length ? 'Envoyer pour approbation' : 'Enregistrer le permis';
@@ -4506,9 +4528,9 @@ async function permitGo(p, op) {
       p.liftWind = l.windMax ?? null; // v5.41 : vent prévu comparé à la limite du lifting plan (Code IV.4-17)
       if (l.windMax != null && +p.x?.windFc > +l.windMax) { flagRequired(); toast(`Vent prévu ${p.x.windFc} km/h > limite du lifting plan ${l.windMax} km/h : levage interdit, reportez-le`, 6000); return; } }
     p.form = (T.f || []).map(f => ({ ...f })); // v5.51 : le permis garde les questions telles qu'au moment de l'envoi
-    if (!teamOn()) { p.status = 'approved'; p.submittedAt = new Date().toISOString(); await db.put('permits', p); render(); return; }
+    if (!teamOn()) { p.status = 'approved'; p.submittedAt = new Date().toISOString(); await db.put('permits', p); render(); permitAutoPdf(p); return; }
     const steps = flowOf(pfk(p));
-    if (!steps.length) { const now = new Date().toISOString(); Object.assign(p, { status: 'approved', approver: null, step: 0, submittedAt: now, approvedAt: now, noSign: true }); await db.put('permits', p); toast('Enregistré : aucune signature n’est demandée pour ce document'); render(); return; } // v5.31 : circuit sans étape
+    if (!steps.length) { const now = new Date().toISOString(); Object.assign(p, { status: 'approved', approver: null, step: 0, submittedAt: now, approvedAt: now, noSign: true }); await db.put('permits', p); toast('Enregistré : aucune signature n’est demandée pour ce document'); render(); permitAutoPdf(p); return; } // v5.31 : circuit sans étape
     return stepPicker(0, p.owner || cloud.uid(), async id => { if (!id) return; p.status = 'pending'; p.step = 0; p.approver = id; p.submittedAt = new Date().toISOString(); p.refusal = null; await db.put('permits', p); toast(`Envoyé à ${personFull(id)} pour approbation`); render(); }, steps, T.custom ? 'ce document' : 'ce permis');
   }
   if (op === 'approve') {
@@ -4522,6 +4544,7 @@ async function permitGo(p, op) {
       if (next) { p.step += 1; p.approver = next; toast(`Approuvé · envoyé à ${personFull(next)} (étape ${p.step + 1})`); }
       else { p.status = 'approved'; p.approver = null; p.approvedAt = new Date().toISOString(); toast('Permis approuvé'); }
       await db.put('permits', p); render();
+      if (p.status === 'approved') permitAutoPdf(p);
     };
     if (p.step >= flowOf(pfk(p)).length - 1) return done(null);
     return stepPicker(p.step + 1, p.owner, id => id && done(id), flowOf(pfk(p)), T.custom ? 'ce document' : 'ce permis', (p.approvals || []).map(a => a.by));
@@ -9577,7 +9600,7 @@ async function driveCard(p) {
   const st = await cloud.driveStatus(p.id), can = cloud.adminIn?.(p.id) || cloud.isOwner(); DRIVE[p.id] = st; DRIVE_AT[p.id] = Date.now();
   const head = `<div class="row" style="gap:10px;align-items:center"><span class="set-ic">${ic('share', 18)}</span><div class="grow"><b>Stockage des fichiers dans Google Drive</b> <span class="pill small">Test</span></div></div>`;
   if (!st?.connected) {
-    h.innerHTML = `${head}<p class="muted small" style="margin:8px 0">Les photos des fiches et les rapports du mois partent tout seuls dans un dossier Google Drive du projet, rangés par module et par mois. Atlas ne voit que les fichiers qu’il crée lui-même.</p>
+    h.innerHTML = `${head}<p class="muted small" style="margin:8px 0">Les photos des fiches partent tout seules dans un dossier Google Drive du projet, rangées par fiche (permis, RAMS, incidents, levages) ou par mois. Le PDF d’un permis approuvé ou d’un incident clôturé y est rangé automatiquement. Atlas ne voit que les fichiers qu’il crée lui-même.</p>
       ${can ? `<button class="btn primary block" id="drv-go">${ic('plus', 18)} Connecter Google Drive</button>` : '<p class="muted small" style="margin:0">Seul un responsable du projet peut le connecter.</p>'}`;
   } else {
     // v5.65 : état détaillé — en attente, bloqué, connexion expirée, dossier recréé, Drive plein
