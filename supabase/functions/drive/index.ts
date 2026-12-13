@@ -2,7 +2,8 @@
 // - /start (app, personne connectée) : un responsable du projet demande l'adresse de connexion Google
 // - /callback (Google) : Google renvoie le code ; on garde le jeton côté serveur et on crée le dossier « Atlas – <projet> »
 // - /sync (base de données) : une fiche avec photos vient d'arriver → les photos sont copiées dans le Drive
-// - /upload (app) : un PDF (ex. rapport du mois) est envoyé dans le Drive
+// - /upload (app) : un PDF (ex. rapport du mois) ou le document d'un conducteur (PDF, Word) est envoyé dans le Drive
+// - /file (app) : un membre du projet ouvre un document rangé par Atlas, sans compte Google (droits vérifiés par Atlas)
 // - /disconnect (app) : le responsable coupe le lien
 // Secrets Supabase : GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET. Aucun jeton n'est jamais renvoyé à l'app.
 // Autorisation Google demandée : drive.file → Atlas ne voit que les fichiers qu'il a créés lui-même.
@@ -104,11 +105,11 @@ async function recFolder(at: string, link: any, project: string, kind: string, d
 const target = (at: string, link: any, project: string, kind: string, d: any | null, ym: string) =>
   d && REC_KINDS.has(kind) ? recFolder(at, link, project, kind, d) : subFolder(at, link, project, MOD[kind] || 'Rapports', ym);
 async function uploadIn(at: string, link: any, project: string, kind: string, d: any | null, ym: string, name: string, mime: string, bytes: Uint8Array) {
-  try { return await upload(at, await target(at, link, project, kind, d, ym), name, mime, bytes); }
+  try { return await upload(at, await target(at, link, project, kind, d, ym), name, mime, bytes, project); }
   catch (e) {
     if ((e as DriveErr).code !== 'notfound') throw e;
     link.folders = {}; await rpc('drive_link_folders', { p: project, f: {} }); // dossier d'une fiche, du mois ou du module supprimé à la main
-    return await upload(at, await target(at, link, project, kind, d, ym), name, mime, bytes);
+    return await upload(at, await target(at, link, project, kind, d, ym), name, mime, bytes, project);
   }
 }
 // noms de fichiers : Projet_Module_Réf_Titre_…, comme les PDF d'Atlas
@@ -120,12 +121,15 @@ async function projInfo(p: string) {
 const slug = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const MODN: Record<string, string> = { permit: 'Permis', rams: 'RAMS', incident: 'Incident', lift: 'Levage', observation: 'Observation', action: 'Action', inspection: 'Inspection', event: 'Communication', equipment: 'Materiel', chemical: 'Produit', metric: 'Indicateur' };
 const fileBase = (pi: any, kind: string, rec: any) => [slug(pi.code || pi.name).slice(0, 20) || 'Atlas', MODN[kind] || slug(kind), slug(rec.ref || rec.code).slice(0, 20), slug(titleOf(rec)).slice(0, 40)].filter(Boolean).join('_');
-async function upload(at: string, parent: string, name: string, mime: string, bytes: Uint8Array) {
+async function upload(at: string, parent: string, name: string, mime: string, bytes: Uint8Array, project = '') {
   const b = 'atlas' + crypto.randomUUID();
-  const head = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [parent] })}\r\n--${b}\r\nContent-Type: ${mime}\r\n\r\n`;
+  // v5.68 : chaque fichier porte le projet (appProperties, invisibles) → seul un membre de ce projet peut l'ouvrir via /file
+  const head = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [parent], ...(project ? { appProperties: { atlasProject: project } } : {}) })}\r\n--${b}\r\nContent-Type: ${mime}\r\n\r\n`;
   const body = new Blob([head, bytes, `\r\n--${b}--`]);
-  return await gfetch(at, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body });
+  return await gfetch(at, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink', { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body });
 }
+// types de fichiers acceptés depuis l'app (PDF d'Atlas, photos, documents des conducteurs)
+const EXT: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx' };
 const safe = (t: unknown) => String(t ?? '').replace(/[\\/:*?"<>|#%]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
 
 // ---------- copie des photos d'une fiche ----------
@@ -245,7 +249,7 @@ Deno.serve(async (req) => {
       if (!link) return json({ error: 'nolink' }, 404);
       const bytes = Uint8Array.from(atob(String(body.data || '')), c => c.charCodeAt(0));
       if (!bytes.length || bytes.length > 15 * 1024 * 1024) return json({ error: 'size' }, 413);
-      const mime = ['application/pdf', 'image/jpeg', 'image/png'].includes(body.mime) ? body.mime : 'application/pdf';
+      const mime = Object.keys(EXT).includes(body.mime) ? body.mime : 'application/pdf';
       let at: string;
       try { at = await access(link); } catch (e) { await rpc('drive_link_status', { p: project, err: (e as Error).message === 'expired' ? 'expired' : 'token' }); return json({ error: 'expired' }, 409); }
       await ensureRoot(at, link);
@@ -253,9 +257,26 @@ Deno.serve(async (req) => {
       let d: any = null;
       if (body.docId) { const r = await sb.from('docs').select('id, kind, project, data').eq('id', String(body.docId)).maybeSingle(); if (r.data?.project === project) d = r.data; }
       const kind = d?.kind || (MOD[body.mod] ? body.mod : 'report');
-      const g = await uploadIn(at, link, project, kind, d, String(body.ym || new Date().toISOString().slice(0, 7)).slice(0, 7), safe(body.name || 'Document') + (mime === 'application/pdf' ? '.pdf' : '.jpg'), mime, bytes);
+      const g = await uploadIn(at, link, project, kind, d, String(body.ym || new Date().toISOString().slice(0, 7)).slice(0, 7), safe(body.name || 'Document') + '.' + EXT[mime], mime, bytes);
       await rpc('drive_link_status', { p: project, err: null });
-      return json({ ok: true, url: g.webViewLink });
+      return json({ ok: true, url: g.webViewLink, id: g.id, name: g.name });
+    }
+    if (path === 'file') { // v5.68 : ouvrir un document du Drive dans l'app, avec les droits Atlas (sans compte Google)
+      const link = await rpc('drive_link_get', { p: project });
+      if (!link) return json({ error: 'nolink' }, 404);
+      const gid = String(body.gid || '');
+      if (!/^[A-Za-z0-9_-]{2,200}$/.test(gid)) return json({ error: 'id' }, 400);
+      let at: string;
+      try { at = await access(link); } catch (e) { await rpc('drive_link_status', { p: project, err: (e as Error).message === 'expired' ? 'expired' : 'token' }); return json({ error: 'expired' }, 409); }
+      let meta: any;
+      try { meta = await gfetch(at, `https://www.googleapis.com/drive/v3/files/${gid}?fields=id,name,mimeType,size,trashed,appProperties`); }
+      catch (e) { return json({ error: (e as DriveErr).code === 'notfound' ? 'notfound' : 'drive' }, (e as DriveErr).code === 'notfound' ? 404 : 502); }
+      if (meta.appProperties?.atlasProject !== project) return json({ error: 'rights' }, 403); // fichier d'un autre projet ou pas créé par Atlas
+      if (meta.trashed) return json({ error: 'notfound' }, 404);
+      if (+meta.size > 25 * 1024 * 1024) return json({ error: 'size' }, 413);
+      const r = await fetch(`https://www.googleapis.com/drive/v3/files/${gid}?alt=media`, { headers: { Authorization: `Bearer ${at}` } });
+      if (!r.ok) return json({ error: 'drive' }, 502);
+      return new Response(r.body, { headers: { ...cors, 'Access-Control-Expose-Headers': 'x-file-name', 'Content-Type': meta.mimeType || 'application/octet-stream', 'x-file-name': encodeURIComponent(meta.name || 'document'), 'Cache-Control': 'no-store' } });
     }
     return json({ error: 'route' }, 404);
   } catch (e) {

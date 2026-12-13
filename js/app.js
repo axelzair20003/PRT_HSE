@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.67.0';
+export const APP_VERSION = '5.68.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -245,7 +245,40 @@ function tabLens() {
 }
 window.addEventListener('resize', () => { lensAt = null; tabLens(); });
 // la pastille part dès le toucher, sans attendre que l'écran suivant soit prêt
-document.getElementById('tabbar')?.addEventListener('pointerdown', e => { const a = e.target.closest('#tabbar a'); if (!a || matchMedia('(min-width: 1024px)').matches) return; document.querySelectorAll('#tabbar a').forEach(x => x.classList.toggle('on', x === a)); tabLens(); });
+// v5.68 : on peut aussi glisser le doigt le long de la barre (comme sur iPhone) : la pastille suit le doigt, on relâche sur l'onglet voulu
+(() => {
+  const bar = document.getElementById('tabbar'); if (!bar) return;
+  let drag = null, scrubEnd = 0;
+  const phone = () => !matchMedia('(min-width: 1024px)').matches;
+  const tabs = () => [...bar.querySelectorAll('a[data-tab]')].filter(a => a.offsetWidth && !a.hidden);
+  const under = x => { const l = tabs(); return l.find(a => { const r = a.getBoundingClientRect(); return x >= r.left && x <= r.right; }) || (l.length && (x < l[0].getBoundingClientRect().left ? l[0] : l[l.length - 1])); };
+  const mark = a => bar.querySelectorAll('a').forEach(x => x.classList.toggle('on', x === a));
+  bar.addEventListener('pointerdown', e => {
+    if (!phone() || e.button > 0) return;
+    const a = e.target.closest('#tabbar a'); if (!a) return;
+    drag = { id: e.pointerId, x0: e.clientX, start: bar.querySelector('a.on'), cur: a, moved: false };
+    mark(a); tabLens();
+  });
+  bar.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moved) { if (Math.abs(e.clientX - drag.x0) < 8) return; drag.moved = true; try { bar.setPointerCapture(e.pointerId); } catch { /* ancien navigateur */ } bar.classList.add('scrub'); }
+    const pill = document.getElementById('tab-lens'), l = tabs(); if (!pill || !l.length) return;
+    const br = bar.getBoundingClientRect(), w = pill.offsetWidth;
+    const x = Math.max(l[0].offsetLeft, Math.min(l[l.length - 1].offsetLeft + l[l.length - 1].offsetWidth - w, e.clientX - br.left - w / 2));
+    pill.style.transform = `translateX(${x}px)`;
+    const a = under(e.clientX); if (a && a !== drag.cur) { drag.cur = a; mark(a); }
+  });
+  const end = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null; if (!d.moved) return; // simple toucher : le lien s'ouvre normalement
+    bar.classList.remove('scrub'); scrubEnd = Date.now();
+    const a = e.type === 'pointercancel' ? d.start : d.cur;
+    mark(a); lensAt = -1; tabLens(); // la pastille se pose sur l'onglet choisi
+    if (a && e.type !== 'pointercancel' && a.hash && a.hash !== location.hash) location.hash = a.hash;
+  };
+  bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
+  bar.addEventListener('click', e => { if (Date.now() - scrubEnd < 450) { e.preventDefault(); e.stopPropagation(); } }, true); // pas de double ouverture après un glissé
+})();
 // v5.12 : menu de gauche replié en rail d'icônes sur ordinateur ; il s'ouvre au survol, une punaise le garde ouvert
 (() => {
   const bar = document.getElementById('tabbar'), brand = bar?.querySelector('.side-brand'); if (!bar || !brand) return;
@@ -1161,6 +1194,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.68.0', 'Décembre 2026', ['RAMS et plans de levage : le conducteur dépose son document (PDF ou Word), rangé dans le dossier de la fiche du Drive ; les approbateurs l’ouvrent dans l’app sans compte Google.', 'Document verrouillé pendant l’approbation ; à la validation finale, une fiche d’approbation (document, signatures, dates) est rangée à côté.', 'RAMS : le tableau des risques devient facultatif quand le document est déposé. Le remplissage par IA reste en option.', 'Téléphone : on peut glisser le doigt le long de la barre du bas, la pastille suit le doigt et on relâche sur l’onglet voulu.']],
   ['5.67.0', 'Décembre 2026', ['PDF automatiques dans le Drive : quand un permis est approuvé ou un incident clôturé, son PDF est rangé tout seul dans le dossier de la fiche et son lien s’ajoute à la fiche.']],
   ['5.66.0', 'Décembre 2026', ['Drive bien rangé : un dossier par fiche pour les permis, RAMS, incidents et levages (« PRM-0012 – Toiture DCH2 » avec son PDF et ses photos), par mois pour les observations ; noms de fichiers selon la norme du chantier (Projet_Module_Réf_Titre_photo-1_date)']],
   ['5.65.0', 'Décembre 2026', ['Google Drive robuste : file d’attente avec reprises automatiques chaque minute (réseau, Google en panne, connexion expirée), dossier recréé tout seul s’il a été supprimé, Drive plein signalé, bouton « Envoyer l’historique », état détaillé (envoyés, en attente, dernier envoi)']],
@@ -4614,6 +4648,98 @@ async function newRams() {
   });
   markFresh(r); location.hash = '#/rams/' + r.id;
 }
+// ---------- v5.68 : document du conducteur (RAMS, plan de levage) ----------
+// Déposé dans le dossier de la fiche du Drive du projet ; ouvert par le serveur d'Atlas (droits Atlas, sans compte Google) ;
+// verrouillé pendant l'approbation ; fiche d'approbation PDF rangée à côté à la validation finale.
+const DOC_ACCEPT = '.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const DOC_MIME = { pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+const aiAvail = () => (!cloud.enabled || cloud.isOwner()) && !PROJECT?.aiOff; // IA : en option, jamais nécessaire
+function docBox(rec, canPut, linkLabel) {
+  const f = rec.docFile, drv = driveOn();
+  const meta = f ? [f.rev, f.size ? (f.size < 1048576 ? Math.max(1, Math.round(f.size / 1024)) + ' Ko' : (f.size / 1048576).toFixed(1).replace('.', ',') + ' Mo') : '', 'déposé le ' + dtFR(f.at), personFull(f.by, '')].filter(Boolean).join(' · ') : '';
+  return `<div class="section-head"><span>Document du conducteur</span></div><div class="card doc-box">
+    ${f ? `<div class="row" style="gap:10px;align-items:flex-start">${ic('file', 22)}<span class="grow"><b class="doc-name">${esc(f.name)}</b><small class="muted" style="display:block">${esc(meta)}</small></span></div>
+      <button class="btn block primary" data-docopen style="margin-top:10px">${ic('file', 18)} Ouvrir le document</button>`
+    : rec.link && /^https:\/\//.test(rec.link) ? `<a class="btn block" href="${esc(rec.link)}" target="_blank" rel="noopener">${ic('file', 18)} ${linkLabel}</a>` : `<p class="muted small" style="margin:0">Aucun document déposé.</p>`}
+    ${canPut ? (drv ? `<label class="btn block" style="margin-top:10px">${ic('upload', 18)} ${f ? 'Remplacer le document' : 'Déposer le document (PDF ou Word)'}<input type="file" accept="${DOC_ACCEPT}" class="hidden-input" data-docput></label>
+      <p class="muted small" style="margin:8px 0 0">PDF conseillé pour l’approbation. Le fichier est rangé dans le dossier de la fiche du Drive du projet ; les approbateurs l’ouvrent ici, sans compte Google.</p>`
+      : `<p class="muted small" style="margin:8px 0 0">Pour déposer le document ici, un responsable relie le Drive du projet (configuration du projet). Sinon, collez le lien du document dans la fiche.</p>`)
+    : f && rec.status === 'pending' ? `<p class="muted small" style="margin:8px 0 0">${ic('lock', 14)} Document verrouillé pendant l’approbation : les signatures portent sur ce fichier.</p>` : ''}
+  </div>`;
+}
+async function docPut(store, mod, rec, file) { // rec : l'objet de la fiche ouverte (gardé à jour, l'écran le réenregistre en le quittant)
+  const ext = (file.name.match(/\.(pdf|docx?)$/i) || [])[1]?.toLowerCase();
+  if (!ext) return toast('Format accepté : PDF ou Word (.doc, .docx)', 4500);
+  if (file.size > 15e6) return toast('Fichier trop lourd : 15 Mo maximum', 4500);
+  const id = rec.id;
+  if (rec.status === 'pending' || rec.status === 'approved') return toast('Document verrouillé : faites une nouvelle révision', 4500);
+  toast('Envoi du document au Drive…', 20000);
+  try {
+    const f2 = new File([file], spFileName(mod, rec.ref, [rec.rev, rec.name || rec.title].filter(Boolean).join(' '), ext), { type: DOC_MIME[ext] });
+    const r = await cloud.driveUpload(PROJECT.id, f2, mod, todayISO().slice(0, 7), id);
+    rec.docFile = { gid: r.id, url: r.url, name: r.name || f2.name, orig: file.name, size: file.size, mime: DOC_MIME[ext], at: new Date().toISOString(), by: cloud.uid() || '', rev: rec.rev || '' };
+    rec.link = r.url; await db.put(store, rec);
+    toast('Document rangé dans le Drive ✅'); render();
+  } catch (x) { toast(String(x?.message) === 'expired' ? 'La connexion Google a expiré : reconnectez le Drive dans la configuration du projet' : 'Envoi impossible : ' + (x?.message || x), 6000); }
+}
+async function docOpen(rec) {
+  const f = rec.docFile; if (!f) return;
+  toast('Ouverture du document…', 20000);
+  let got;
+  try { got = await cloud.driveFile(PROJECT.id, f.gid); }
+  catch (x) { toast({ offline: 'Pas de connexion : le document s’ouvre quand le réseau revient', notfound: 'Document introuvable dans le Drive (supprimé ?) : redéposez-le', expired: 'La connexion Google du projet a expiré : un responsable doit la renouveler' }[x?.message] || 'Ouverture impossible : ' + (x?.message || x), 6000); return; }
+  toast('');
+  const file = new File([got.blob], got.name || f.name, { type: got.blob.type || f.mime });
+  if (/pdf/i.test(file.type) || /\.pdf$/i.test(file.name)) return pdfSheet(file);
+  download(file, file.name); toast('Document Word téléchargé : ouvrez-le avec l’aperçu ou Word', 5000);
+}
+/** Lecteur PDF dans l'app (pages rendues en images légères : tient sur iPhone même pour 80 pages) */
+function pdfSheet(file) {
+  openSheet(`<div class="row" style="gap:8px"><h3 class="grow" style="margin:0;word-break:break-all;font-size:15px">${esc(file.name)}</h3><button class="btn small-btn" data-dl>${ic('download', 16)}</button></div>
+    <div class="pdf-pages" id="pdfp"><p class="muted">Chargement…</p></div><button class="btn block primary" data-close style="margin-top:10px">Fermer</button>`, async el => {
+    el.closest('.sheet')?.classList.add('sheet-tall');
+    el.querySelector('[data-dl]').onclick = () => download(file, file.name);
+    const box = el.querySelector('#pdfp');
+    try {
+      const pdfjs = await lib('pdfjs'); pdfjs.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+      const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
+      box.innerHTML = ''; const w = Math.min(box.clientWidth || 360, 900), n = Math.min(pdf.numPages, 150);
+      for (let i = 1; i <= n; i++) {
+        if (!box.isConnected) break;
+        const pg = await pdf.getPage(i), v = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: w / v.width * 1.6 });
+        const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+        await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        const img = new Image(); img.alt = 'Page ' + i; img.src = URL.createObjectURL(await new Promise(r => c.toBlob(r, 'image/jpeg', 0.8))); c.width = c.height = 0; box.append(img);
+      }
+      if (pdf.numPages > n) box.insertAdjacentHTML('beforeend', `<p class="muted small">${pdf.numPages - n} pages de plus : téléchargez le fichier pour tout lire.</p>`);
+    } catch { box.innerHTML = '<p class="muted">Lecture impossible ici : téléchargez le fichier.</p>'; }
+  });
+}
+/** Fiche d'approbation : preuve de la version approuvée (ISO 45001 § 7.5), rangée à côté du document */
+async function approvalSheetPDF(kind, rec) {
+  const DT = x => x ? new Date(x).toLocaleString('fr-BE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'; // date complète (preuve)
+  const SZ = n => n ? (n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' Ko' : (n / 1048576).toFixed(1).replace('.', ',') + ' Mo') : '—';
+  const { jsPDF } = await lib('pdf'); const { subs } = await maps();
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' }), W = 210, M = 16, BR = [11, 45, 91], INK = [15, 27, 45], MU = [85, 97, 112];
+  const lab = kind === 'rams' ? 'RAMS' : 'Plan de levage', f = rec.docFile || {};
+  doc.setFillColor(...BR); doc.rect(0, 0, W, 14, 'F'); doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.text('Fiche d’approbation', M, 9.2);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.text(PROJECT?.name || '', W - M, 9.2, { align: 'right' }); doc.setTextColor(...INK);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(doc.splitTextToSize(`${lab} ${[rec.ref, rec.rev].filter(Boolean).join(' ')}`, W - 2 * M), M, 28);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...MU); doc.text(doc.splitTextToSize(rec.name || rec.title || '', W - 2 * M), M, 35); doc.setTextColor(...INK);
+  const T = { theme: 'plain', margin: { left: M, right: M }, styles: { fontSize: 9, cellPadding: 1.8, textColor: INK }, columnStyles: { 0: { cellWidth: 55, textColor: MU }, 1: { fontStyle: 'bold' } } };
+  doc.autoTable({ ...T, startY: 42, body: [['Entreprise', subs[rec.subId]?.name || rec.company || mainCo()], ['Validité', kind === 'rams' ? dRange(rec.startDate, rec.validUntil) : dRange(rec.startDate, rec.endDate)],
+    ['Document approuvé', f.name || 'Aucun document déposé (fiche Atlas seule)'], ...(f.name ? [['Nom d’origine', f.orig || '—'], ['Taille', SZ(f.size)], ['Déposé le', `${DT(f.at)} par ${personFull(f.by, '—')}`], ['Identifiant Drive', f.gid || '—']] : [])] });
+  const flow = flowOf(kind), ap = rec.approvals || [], fin = rec.approval || {};
+  const rows = flow.length ? flow.map((st, k) => { const a = ap.find(x => x.step === k); return [`${k + 1}. ${flowL(kind, k)}`, personFull(a?.by, '—'), a ? DT(a.at) : '—']; }) : [['Aucune signature demandée sur ce projet', personFull(fin.by, '—'), DT(fin.at)]];
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...BR); doc.text('Signatures', M, doc.lastAutoTable.finalY + 10); doc.setTextColor(...INK);
+  doc.autoTable({ theme: 'grid', margin: { left: M, right: M }, startY: doc.lastAutoTable.finalY + 13, head: [['Étape', 'Signé par', 'Le']], body: rows, styles: { fontSize: 9, cellPadding: 2, lineColor: [210, 216, 224], lineWidth: 0.2 }, headStyles: { fillColor: BR, textColor: 255 } });
+  doc.setFontSize(8.5); doc.setTextColor(...MU);
+  doc.text(doc.splitTextToSize('Les signatures ci-dessus portent sur le document identifié par son nom et son identifiant Drive. Toute modification du document impose une nouvelle révision soumise à approbation.', W - 2 * M), M, doc.lastAutoTable.finalY + 10);
+  doc.setFontSize(7.5); doc.text(`${BRAND.name} · édité le ${DT(new Date().toISOString())}`, M, 290);
+  return new File([doc.output('blob')], spFileName(kind === 'rams' ? 'rams' : 'lift', rec.ref, [rec.rev, 'fiche-approbation'].filter(Boolean).join(' ')), { type: 'application/pdf' });
+}
+const approvalAuto = (store, kind, id) => autoDrivePdf(store, kind, id, async () => approvalSheetPDF(kind, await db.get(store, id)), 'approuve');
+
 const ramsTab = { id: null, tab: 'sum' };
 const areaList = r => String(r.areas || '').split(/\s*[,;]\s*/).filter(Boolean);
 // mesures de maîtrise : les 5 colonnes de la RAMS (hiérarchie des mesures)
@@ -4664,8 +4790,8 @@ async function vRams(id) {
       <div class="kv"><span>EPI</span><b>${esc((r.ppe || []).join(', ') || '—')}</b></div>
       <div class="kv"><span>Formations</span><b>${esc(r.training || '—')}</b></div>
       <div class="kv"><span>Contacts</span><b>${esc([r.supervisor ? 'Superviseur : ' + personFull(r.supervisor) : '', r.ehsLead ? 'EHS Lead : ' + personFull(r.ehsLead) + (r.ehsLeadPhone ? ' (' + r.ehsLeadPhone + ')' : '') : '', r.packageLead ? 'Package lead : ' + r.packageLead : '', r.projectLeadPhone ? 'Project lead : ' + r.projectLeadPhone : '', r.contractorEhs ? 'EHS entreprise : ' + r.contractorEhs : ''].filter(Boolean).join(' · ') || '—')}</b></div>
-      ${r.link && /^https:\/\//.test(r.link) ? `<a class="btn block" href="${esc(r.link)}" target="_blank" rel="noopener" style="margin-top:12px">${ic('file')} Ouvrir la RAMS complète</a>` : ''}
     </div>
+    ${docBox(r, r.status === 'draft' && (owner || admin), 'Ouvrir la RAMS complète')}
     <div class="section-head"><span>Risques principaux</span><span class="muted small">risque résiduel</span></div>
     ${top.slice(0, 5).map(x => `<div class="card k-card"><div class="row" style="gap:10px"><span class="grow"><b>${esc(x.hazard || x.task || '—')}</b><small class="muted" style="display:block">${esc(x.task || '')}</small></span>${rCell(x.p1, x.e1, x.s1)}</div>${measuresHTML(x)}</div>`).join('') || '<div class="card muted small">Aucun risque saisi.</div>'}`;
   const fSheet = [
@@ -4676,7 +4802,7 @@ async function vRams(id) {
     { k: 'projectLeadPhone', l: 'Téléphone du project lead', t: 'text' }, { k: 'ehsLeadPhone', l: 'Téléphone de l’' + ehsLeadL(), t: 'text' }, { k: 'areasSel', l: 'Area’s', t: 'multi', o: withCur(PROJECT?.ramsAreas?.length ? PROJECT.ramsAreas : RAMS_AREAS, r.areasSel), req: 1 }, { k: 'areas', l: 'Specific area’s', t: 'text' },
     { k: 'hra', l: 'HRA — activités à haut risque', t: 'multi', o: withCur(RAMS_HRA, r.hra), req: 1 }, { k: 'equipment', l: 'Matériel et équipements', t: 'area' }, { k: 'chemicals', l: 'Chemicals (COSHH)', t: 'text' },
     { k: 'ppe', l: 'EPI obligatoires', t: 'multi', o: RAMS_PPE }, { k: 'training', l: 'Formations requises', t: 'text' }];
-  const sheet = `<div class="section-head"><span>Fiche (frontsheet)</span></div>
+  const sheet = `${edit ? docBox(r, true, 'Ouvrir la RAMS complète') : ''}<div class="section-head"><span>Fiche (frontsheet)</span></div>
     <div class="card" id="r-sheet">
       ${edit ? '' : `<div class="kv"><span>Company</span><b>${esc(comp)}</b></div>`}
       <div ${edit ? '' : 'hidden'}><label class="f" style="margin-top:0">Company <span class="req">*</span></label>
@@ -4724,6 +4850,7 @@ async function vRams(id) {
   };
   await bind();
   if (edit && $('#r-sheet')) reqProgress(view); // v5.21 : même barre « Encore N champs » que le permis
+  view.addEventListener('change', e => { if (e.target.matches('[data-docput]') && e.target.files[0]) { save.flush(); const fl = e.target.files[0]; e.target.value = ''; docPut('rams', 'rams', r, fl); } });
   view.addEventListener('click', async e => {
     const tb = e.target.closest('[data-tab]');
     if (tb) { save.flush(); ramsTab.tab = tb.dataset.tab; render(); return; }
@@ -4737,6 +4864,7 @@ async function vRams(id) {
     const rd = e.target.closest('[data-rdel]');
     if (rd && await confirmBox('Supprimer ce risque ?', '', 'Supprimer')) { r.risks = r.risks.filter((_, k) => k !== +rd.dataset.rdel); await db.put('rams', r); render(); return; }
     if (e.target.closest('#r-sign')) return workerSignSheet(r);
+    if (e.target.closest('[data-docopen]')) return docOpen(r);
     if (e.target.closest('#r-del') && await confirmBox('Supprimer ce brouillon ?', '', 'Supprimer')) { await db.remove('rams', r.id); location.replace('#/rams'); return; }
     const g = e.target.closest('[data-rgo]');
     if (g) { save.flush(); ramsGo(r, g.dataset.rgo); }
@@ -4751,10 +4879,10 @@ async function vRams(id) {
 async function ramsGo(r, op) {
   if (op === 'submit') {
     const req = [['ref', 'n°'], ['name', 'nom'], ['description', 'description'], ['validUntil', 'validité'], ['preparedBy', 'préparée par'], ['contractorEhs', 'EHS entreprise']];
-    const miss = [...req.filter(([k]) => isEmpty(r[k])).map(([, l]) => l), isEmpty(r.areasSel) && isEmpty(r.areas) && 'zones', !(r.hra || []).length && 'activités à haut risque', !(r.risks || []).length && 'au moins un risque'].filter(Boolean);
+    const miss = [...req.filter(([k]) => isEmpty(r[k])).map(([, l]) => l), isEmpty(r.areasSel) && isEmpty(r.areas) && 'zones', !(r.hra || []).length && 'activités à haut risque', !(r.risks || []).length && !r.docFile && 'au moins un risque (ou déposez le document de la RAMS)'].filter(Boolean);
     if (miss.length) { toast('À compléter : ' + miss.join(', '), 4500); return; }
     if (!teamOn()) { r.status = 'approved'; await db.put('rams', r); render(); return; }
-    if (!flowOf('rams').length) { const now = new Date().toISOString(); Object.assign(r, { status: 'approved', approver: null, step: 0, approvals: [], submittedAt: now, approval: { by: cloud.uid(), at: now, noSign: true } }); await db.put('rams', r); toast('RAMS enregistrée : aucune signature n’est demandée sur ce projet'); render(); return; }
+    if (!flowOf('rams').length) { const now = new Date().toISOString(); Object.assign(r, { status: 'approved', approver: null, step: 0, approvals: [], submittedAt: now, approval: { by: cloud.uid(), at: now, noSign: true } }); await db.put('rams', r); toast('RAMS enregistrée : aucune signature n’est demandée sur ce projet'); render(); approvalAuto('rams', 'rams', r.id); return; }
     return stepPicker(0, r.owner || cloud.uid(), async id => { if (!id) return; r.status = 'pending'; r.step = 0; r.approver = id; r.approvals = []; r.refusal = null; r.submittedAt = new Date().toISOString(); await db.put('rams', r); toast(`Envoyée à ${personFull(id)} pour approbation`); render(); }, flowOf('rams'), 'cette RAMS');
   }
   if (op === 'approve') {
@@ -4763,6 +4891,7 @@ async function ramsGo(r, op) {
       if (next) { r.step += 1; r.approver = next; toast(`Approuvée · envoyée à ${personFull(next)} (étape ${r.step + 1})`); }
       else { r.status = 'approved'; r.approver = null; r.approval = { by: cloud.uid(), at: new Date().toISOString() }; toast('RAMS approuvée'); }
       await db.put('rams', r); render();
+      if (r.status === 'approved') approvalAuto('rams', 'rams', r.id);
     };
     if ((r.step || 0) >= flowOf('rams').length - 1) return done(null);
     return stepPicker((r.step || 0) + 1, r.owner, id => id && done(id), flowOf('rams'), 'cette RAMS', (r.approvals || []).map(a => a.by));
@@ -11805,10 +11934,10 @@ async function vLift(id) {
       : myTurn ? `<div class="flow-2"><button class="btn danger" data-lgo="refuse">${ic('x', 18)} Refuser</button><button class="btn primary" data-lgo="approve">${ic('check', 18)} Valider</button></div>`
       : l.status === 'pending' ? `<p class="flow-wait">${ic('clock', 18)}<span>En attente de <b>${esc(personFull(l.approver, '—'))}</b> · étape ${(l.step || 0) + 1} / ${flowOf('lift').length} (${esc(flowL('lift', l.step || 0))})</span></p>`
       : l.status === 'approved' && owner ? `<div class="flow-2"><button class="btn" data-lgo="revise">${ic('edit', 18)} Nouvelle révision</button><button class="btn" data-lgo="close">Terminer</button></div>` : ''}</div>
-    ${l.link ? `<a class="btn block" href="${esc(l.link)}" target="_blank" rel="noopener" style="margin-top:8px">${ic('file', 18)} Ouvrir le plan de levage complet (SharePoint)</a>` : ''}
+
   </div>`;
   const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
-  const sum = `<div class="section-head"><span>Grue et charge</span></div><div class="card">
+  const sum = `${docBox(l, false, 'Ouvrir le plan de levage complet')}<div class="section-head"><span>Grue et charge</span></div><div class="card">
       ${kv('Engin', esc([LIFT_CRANES[l.crane.type] || '', l.crane.model].filter(Boolean).join(' · ') || '—'))}
       ${kv('Loueur / propriétaire', esc(l.crane.supplier || '—'))}
       ${kv('Contrôle de la grue valable jusqu’au', l.crane.inspection ? dateFR(l.crane.inspection) : '—')}
@@ -11826,13 +11955,13 @@ async function vLift(id) {
     ${l.interference || l.notes ? `<div class="section-head"><span>Consignes</span></div><div class="card">${l.interference ? `<p style="margin-top:0"><b>Interférences / rotation :</b> ${esc(l.interference)}</p>` : ''}${l.notes ? `<p style="margin-bottom:0">${esc(l.notes)}</p>` : ''}</div>` : ''}`;
   const f = (lab, k, type = 'text', extra = '') => `<label class="f">${lab}</label><input class="in" data-x="${k}" type="${type}" value="${esc(l[k] ?? '')}" ${extra}>`;
   const cf = (lab, k, type = 'text', extra = '') => `<label class="f">${lab}</label><input class="in" data-c="${k}" type="${type}" value="${esc(l.crane[k] ?? '')}" ${extra}>`;
-  const form = `<div class="card ai-card"><span class="set-ic">${ic('bulb', 20)}</span><div class="grow"><b>Remplir avec l’IA</b><small>Déposez le PDF du plan de levage (téléchargé depuis SharePoint) : l’IA remplit les champs, vous vérifiez. Le PDF n’est pas conservé.</small></div><label class="btn">${ic('upload', 18)} Choisir le PDF<input type="file" accept="application/pdf,.pdf" class="hidden-input" id="l-ai"></label></div>
+  const form = `${docBox(l, true, 'Ouvrir le plan de levage complet')}${aiAvail() ? `<div class="card ai-card"><span class="set-ic">${ic('bulb', 20)}</span><div class="grow"><b>Remplir avec l’IA</b><small>Déposez le PDF du plan de levage (téléchargé depuis SharePoint) : l’IA remplit les champs, vous vérifiez. Le PDF n’est pas conservé.</small></div><label class="btn">${ic('upload', 18)} Choisir le PDF<input type="file" accept="application/pdf,.pdf" class="hidden-input" id="l-ai"></label></div>` : ''}
     <div class="section-head"><span>Le plan de levage</span></div><div class="card" id="l-form">
       <div class="btns" style="margin:0"><div>${f('N° <span class="req">*</span>', 'ref', 'text', 'placeholder="ex. LP-016"')}</div><div>${f('Révision', 'rev', 'text', 'placeholder="R0"')}</div></div>
       ${f('Opération <span class="req">*</span>', 'title', 'text', 'placeholder="ex. Pose des chambres fibre VKE"')}
       <label class="f">Entreprise</label><select class="in" data-x="subId"><option value="">${esc(mainCo())} / autre</option>${subList.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${s.id}" ${s.id === l.subId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       <div class="btns" style="margin:0"><div>${f('Début <span class="req">*</span>', 'startDate', 'date')}</div><div>${f('Fin <span class="req">*</span>', 'endDate', 'date')}</div></div>
-      ${f('Lien du PDF complet : SharePoint, OneDrive ou Drive <span class="muted small">(facultatif)</span>', 'link', 'url', 'placeholder="https://…" inputmode="url" autocomplete="off"')}
+      ${l.docFile ? '' : f('Lien du PDF complet : SharePoint, OneDrive ou Drive <span class="muted small">(si le document n’est pas déposé ci-dessus)</span>', 'link', 'url', 'placeholder="https://…" inputmode="url" autocomplete="off"')}
     </div>
     <div class="section-head"><span>Grue et charge</span></div><div class="card">
       <label class="f">Engin <span class="req">*</span></label><select class="in" data-c="type">${Object.entries(LIFT_CRANES).map(([k, v]) => `<option value="${k}" ${l.crane.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
@@ -11857,6 +11986,8 @@ async function vLift(id) {
       <p class="muted small" id="l-hint" style="margin:8px 0 0"></p>
     </div>` : '';
   view.innerHTML = head + (edit ? form : sum) + where + (edit ? `<div class="done-bar ph-only"><button class="btn primary block" data-lgo="submit">${ic('check', 20)} Envoyer pour validation</button></div>` : '');
+  view.addEventListener('change', e => { if (e.target.matches('[data-docput]') && e.target.files[0]) { save.flush(); const fl = e.target.files[0]; e.target.value = ''; docPut('lifts', 'lift', l, fl); } }); // v5.68
+  view.addEventListener('click', e => { if (e.target.closest('[data-docopen]')) docOpen(l); });
   // champs
   if (edit) {
     const root = $('#l-form').parentElement;
@@ -11942,7 +12073,7 @@ async function vLift(id) {
       if (flagRequired(view)) { toast('Complétez les champs obligatoires'); return; }
       if (l.endDate < l.startDate) { toast('La fin est avant le début'); return; }
       if (!teamOn()) { l.status = 'approved'; l.approval = { by: null, at: new Date().toISOString() }; await db.put('lifts', l); render(); return; }
-      if (!flowOf('lift').length) { const now = new Date().toISOString(); Object.assign(l, { status: 'approved', approver: null, step: 0, approvals: [], submittedAt: now, approval: { by: cloud.uid(), at: now, noSign: true } }); await db.put('lifts', l); toast('Plan de levage enregistré : aucune signature n’est demandée sur ce projet'); render(); return; }
+      if (!flowOf('lift').length) { const now = new Date().toISOString(); Object.assign(l, { status: 'approved', approver: null, step: 0, approvals: [], submittedAt: now, approval: { by: cloud.uid(), at: now, noSign: true } }); await db.put('lifts', l); toast('Plan de levage enregistré : aucune signature n’est demandée sur ce projet'); render(); approvalAuto('lifts', 'lift', l.id); return; }
       return stepPicker(0, l.owner || cloud.uid(), async pid => { if (!pid) return; l.status = 'pending'; l.step = 0; l.approvals = []; l.approver = pid; l.refusal = null; l.participants = [...new Set([l.owner || cloud.uid(), pid])]; l.submittedAt = new Date().toISOString(); await db.put('lifts', l); toast(`Envoyé à ${personFull(pid)} pour validation`); render(); }, flowOf('lift'), 'ce plan de levage');
     }
     if (op === 'approve') {
@@ -11950,13 +12081,14 @@ async function vLift(id) {
       // v4.91 : 1) lift director → 2) client ; le levage n'est validé qu'après le client
       if (stp < flowOf('lift').length - 1) return stepPicker(stp + 1, l.owner, async id => { if (!id) return; mark(); l.step = stp + 1; l.approver = id; l.participants = [...new Set([...(l.participants || []), id])]; await db.put('lifts', l); toast(`Validé · envoyé à ${personFull(id)}`); render(); }, flowOf('lift'), 'ce plan de levage', (l.approvals || []).map(a => a.by));
       mark(); l.status = 'approved'; l.approver = null; l.approval = { by: cloud.uid(), at: new Date().toISOString() }; await db.put('lifts', l); toast('Plan de levage validé'); render();
+      approvalAuto('lifts', 'lift', l.id);
     }
     if (op === 'refuse') openSheet(`<h3>Refuser le plan de levage</h3><p class="muted small">Le conducteur verra votre raison et pourra corriger puis renvoyer.</p><textarea class="in" id="lr-n" rows="3" placeholder="ex. Capacité au rayon à vérifier, contrôle de la grue expiré…"></textarea><div class="btns" style="margin-top:10px"><button class="btn" data-close>Annuler</button><button class="btn danger" id="lr-ok">Refuser</button></div>`,
       (el, close) => { el.querySelector('#lr-ok').onclick = async () => { const note = el.querySelector('#lr-n').value.trim(); if (!note) { toast('Indiquez la raison du refus'); return; } l.status = 'refused'; l.refusal = { by: cloud.uid(), at: new Date().toISOString(), note, step: l.step || 0 }; await db.put('lifts', l); close(); render(); }; });
     if (op === 'close') { l.status = 'closed'; await db.put('lifts', l); toast('Plan de levage terminé'); render(); }
     if (op === 'revise') {
       const n = (String(l.rev || 'R0').match(/\d+/) || [0])[0];
-      const copy = await db.put('lifts', { ...l, id: undefined, rev: 'R' + (+n + 1), status: 'draft', step: 0, approvals: [], approver: null, approval: null, refusal: null, participants: [], owner: cloud.uid(), createdAt: undefined, updatedAt: undefined });
+      const copy = await db.put('lifts', { ...l, id: undefined, docFile: null, link: '', rev: 'R' + (+n + 1), status: 'draft', step: 0, approvals: [], approver: null, approval: null, refusal: null, participants: [], owner: cloud.uid(), createdAt: undefined, updatedAt: undefined });
       if (l.status === 'approved') { l.status = 'closed'; await db.put('lifts', l); }
       toast('Nouvelle révision ' + copy.rev + ' — l’ancienne est terminée'); location.hash = '#/lift/' + copy.id;
     }

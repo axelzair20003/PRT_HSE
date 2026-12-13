@@ -4002,3 +4002,15 @@ button.card.notice { width: 100%; text-align: left; font: inherit; color: inheri
 .drv-k span { font-size: 12px; color: var(--muted, #5b6472); }
 .drv-n { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin: 6px 0; padding: 8px 10px; border-radius: 10px; background: #eef4fb; }
 .drv-n.warn { background: #fff4e5; }
+/* v5.68 : document du conducteur et lecteur PDF */
+.doc-box .doc-name { word-break: break-all; }
+.sheet.sheet-tall { max-height: 94vh; max-height: 94dvh; }
+.pdf-pages { display: grid; gap: 8px; margin-top: 10px; }
+.pdf-pages img { width: 100%; height: auto; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.18); background: #fff; }
+/* v5.68 : glisser le doigt sur la barre du bas, la pastille suit et grossit légèrement (comme iOS) */
+@media (max-width: 1023px) {
+  #tabbar { touch-action: none; -webkit-user-select: none; user-select: none; }
+  #tabbar.scrub #tab-lens { transition: none; animation: none; scale: 1.12 1.06; box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 8px 22px rgba(11,45,91,.2); }
+  #tab-lens { transition: transform 380ms cubic-bezier(.32,.72,0,1), scale 260ms cubic-bezier(.32,.72,0,1), opacity 200ms ease; }
+}
+@media (max-width: 1023px) and (prefers-reduced-motion: reduce) { #tabbar.scrub #tab-lens { scale: 1; } }

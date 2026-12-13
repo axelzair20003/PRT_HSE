@@ -933,6 +933,14 @@ export async function driveUpload(pid, file, mod, ym, docId = null) {
   return driveFn('upload', { project: pid, name: file.name.replace(/\.[a-z]+$/i, ''), mime: file.type, data: btoa(s), mod, ym, docId });
 }
 
+/** v5.68 : ouvrir un document rangé par Atlas dans le Drive, via le serveur (droits Atlas, sans compte Google) */
+export async function driveFile(pid, gid) {
+  if (!enabled || !sb || !session) throw new Error('offline');
+  const r = await fetch(`${CLOUD.url}/functions/v1/drive/file`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CLOUD.anonKey, Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify({ project: pid, gid }) });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || String(r.status)); }
+  return { blob: await r.blob(), name: decodeURIComponent(r.headers.get('x-file-name') || 'document') };
+}
+
 // ---------- v5.30 : liens de création de projet, remise d'un projet, passages des créateurs ----------
 const anonRpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) throw new Error(error.message); return data; };
 export const linkInfo = code => anonRpc('link_info', { c: code });
