@@ -320,7 +320,7 @@ async function pushGroup(list, bases, done) {
     if (!rec || (ADMIN_ONLY.includes(store) && !adminIn(recP) && !(store === 'subs' && rec.owner && rec.owner === uid()))) { done.push(...seqs); return; }
     const owner = rec.owner || uid();
     try {
-      for (const id of photosOf(store, rec).filter(Boolean)) await uploadBlob(id, blobPath(store, owner, id, rec));
+      for (const id of photosOf(store, rec).filter(Boolean)) await uploadBlob(id, blobPath(store, owner, id, rec), SLIM.has(recP));
       const bk = store + '|' + rec.id, data = { ...rec, owner };
       delete data._base; if (bases[bk]) data._base = bases[bk];
       if (store === 'actions') data.participants = participantsOf(rec, owner);
@@ -404,17 +404,29 @@ async function purgeRemoteBlobs() {
   for (const id of ids) {
     const p = paths[id] || { bucket: 'photos', path: `${uid()}/${id}` };
     if (p.bucket === 'shared' && !anyAdmin()) continue;
-    await sb.storage.from(p.bucket).remove([p.path]).catch(() => {});
+    await sb.storage.from(p.bucket).remove(p.bucket === 'photos' ? [p.path, slimPath(p.path)] : [p.path]).catch(() => {});
     delete paths[id];
   }
   await db.setMeta('blobPaths', paths); await db.setMeta('blobDeletes', []);
 }
 
-async function uploadBlob(id, { bucket, path }) {
+// v5.69 : projet relié à un Drive → une copie légère (640 px) de chaque photo part aussi (…/slim/<id>) ;
+// 30 jours après la copie confirmée dans le Drive, le serveur la met à la place de l'original (l'original reste dans le Drive).
+const SLIM = new Set();
+export function setSlimProject(pid, on) { if (pid) on ? SLIM.add(pid) : SLIM.delete(pid); }
+const slimPath = p => p.replace(/\/([^/]+)$/, '/slim/$1');
+async function uploadBlob(id, { bucket, path }, slim = false) {
   const r = await db.blobRecord(id);
   if (!r || r.synced) return;
   const { error } = await sb.storage.from(bucket).upload(path, r.blob, { upsert: true, contentType: r.type || 'image/jpeg' });
   if (error && !/exists/i.test(error.message)) throw error;
+  if (slim && bucket === 'photos' && /^image\/(jpeg|png|webp)$/.test(r.type || 'image/jpeg')) {
+    try {
+      const { compressImage } = await import('./images.js');
+      const s = await compressImage(r.blob, 640, 0.6);
+      if (s && s.size < r.blob.size * 0.8) await sb.storage.from('photos').upload(slimPath(path), s, { upsert: true, contentType: 'image/jpeg' });
+    } catch (e) { console.warn('copie légère', id, e); } // jamais bloquant : l'original est parti
+  }
   await db.markBlobSynced(id);
 }
 
@@ -934,9 +946,9 @@ export async function driveUpload(pid, file, mod, ym, docId = null) {
 }
 
 /** v5.68 : ouvrir un document rangé par Atlas dans le Drive, via le serveur (droits Atlas, sans compte Google) */
-export async function driveFile(pid, gid) {
+export async function driveFile(pid, gid, photo = '') {
   if (!enabled || !sb || !session) throw new Error('offline');
-  const r = await fetch(`${CLOUD.url}/functions/v1/drive/file`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CLOUD.anonKey, Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify({ project: pid, gid }) });
+  const r = await fetch(`${CLOUD.url}/functions/v1/drive/file`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CLOUD.anonKey, Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify(photo ? { project: pid, photo } : { project: pid, gid }) });
   if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || String(r.status)); }
   return { blob: await r.blob(), name: decodeURIComponent(r.headers.get('x-file-name') || 'document') };
 }

@@ -4,6 +4,7 @@
 // - /sync (base de données) : une fiche avec photos vient d'arriver → les photos sont copiées dans le Drive
 // - /upload (app) : un PDF (ex. rapport du mois) ou le document d'un conducteur (PDF, Word) est envoyé dans le Drive
 // - /file (app) : un membre du projet ouvre un document rangé par Atlas, sans compte Google (droits vérifiés par Atlas)
+// - /slim (base de données, la nuit) : photos de plus de 30 jours confirmées dans le Drive → version légère sur Atlas
 // - /disconnect (app) : le responsable coupe le lien
 // Secrets Supabase : GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET. Aucun jeton n'est jamais renvoyé à l'app.
 // Autorisation Google demandée : drive.file → Atlas ne voit que les fichiers qu'il a créés lui-même.
@@ -180,6 +181,28 @@ async function runQueued(id: string, attempts = 0) {
     return { error: code };
   }
 }
+/** v5.69 : allègement — 30 jours après la copie confirmée dans le Drive, la copie légère prend la place de l'original sur Atlas.
+ *  Remplacement en un seul envoi (upsert) : si quelque chose échoue, l'original reste intact. */
+async function slim(budgetMs = 40_000) {
+  const t0 = Date.now(); let n = 0, saved = 0, failed = 0;
+  const st = sb.storage.from('photos');
+  while (Date.now() - t0 < budgetMs) {
+    const rows: { photo_id: string; path: string; slim: string; saved: number }[] = await rpc('drive_slim_claim', { n: 25 }) || [];
+    if (!rows.length) break;
+    for (const r of rows) {
+      if (Date.now() - t0 > budgetMs) return { n, saved, failed };
+      try {
+        if (r.saved > 0 && r.path) {
+          const { data: b, error: e1 } = await st.download(r.slim); if (e1 || !b) throw e1 || new Error('copie légère illisible');
+          const { error: e2 } = await st.upload(r.path, b, { upsert: true, contentType: 'image/jpeg' }); if (e2) throw e2;
+        }
+        await st.remove([r.slim]);
+        await rpc('drive_slim_done', { photo: r.photo_id, saved: r.path ? Math.max(0, r.saved) : 0 }); n++; saved += Math.max(0, r.saved);
+      } catch (e) { failed++; console.error('slim', r.photo_id, e); await rpc('drive_slim_done', { photo: r.photo_id, saved: -1 }); } // -1 : ne pas réessayer en boucle
+    }
+  }
+  return { n, saved, failed };
+}
 async function drain(budgetMs = 45_000) {
   const t0 = Date.now(); let done = 0, failed = 0;
   while (Date.now() - t0 < budgetMs) {
@@ -214,10 +237,10 @@ Deno.serve(async (req) => {
     if (req.method !== 'POST') return json({ error: 'method' }, 405);
     const body = await req.json().catch(() => ({}));
     // ---- appel de la base de données (déclencheur) ----
-    if (path === 'sync' || path === 'drain') {
+    if (path === 'sync' || path === 'drain' || path === 'slim') {
       const cfg = await rpc('notify_config', {});
       if (req.headers.get('x-notify-secret') !== cfg?.notify_secret) return json({ error: 'secret' }, 401);
-      return json(path === 'sync' ? await runQueued(String(body.id || '')) : await drain());
+      return json(path === 'sync' ? await runQueued(String(body.id || '')) : path === 'slim' ? await slim() : await drain());
     }
     // ---- appels de l'app ----
     const project = String(body.project || '');
@@ -264,14 +287,17 @@ Deno.serve(async (req) => {
     if (path === 'file') { // v5.68 : ouvrir un document du Drive dans l'app, avec les droits Atlas (sans compte Google)
       const link = await rpc('drive_link_get', { p: project });
       if (!link) return json({ error: 'nolink' }, 404);
-      const gid = String(body.gid || '');
+      // v5.69 : une photo est demandée par son id Atlas ; le serveur retrouve sa copie dans le Drive (même anciennes photos)
+      const byPhoto = !!body.photo;
+      const gid = byPhoto ? String(await rpc('drive_photo_gid', { p: project, photo: String(body.photo).slice(0, 100) }) || '') : String(body.gid || '');
+      if (byPhoto && !gid) return json({ error: 'notfound' }, 404);
       if (!/^[A-Za-z0-9_-]{2,200}$/.test(gid)) return json({ error: 'id' }, 400);
       let at: string;
       try { at = await access(link); } catch (e) { await rpc('drive_link_status', { p: project, err: (e as Error).message === 'expired' ? 'expired' : 'token' }); return json({ error: 'expired' }, 409); }
       let meta: any;
       try { meta = await gfetch(at, `https://www.googleapis.com/drive/v3/files/${gid}?fields=id,name,mimeType,size,trashed,appProperties`); }
       catch (e) { return json({ error: (e as DriveErr).code === 'notfound' ? 'notfound' : 'drive' }, (e as DriveErr).code === 'notfound' ? 404 : 502); }
-      if (meta.appProperties?.atlasProject !== project) return json({ error: 'rights' }, 403); // fichier d'un autre projet ou pas créé par Atlas
+      if (!byPhoto && meta.appProperties?.atlasProject !== project) return json({ error: 'rights' }, 403); // fichier d'un autre projet ou pas créé par Atlas
       if (meta.trashed) return json({ error: 'notfound' }, 404);
       if (+meta.size > 25 * 1024 * 1024) return json({ error: 'size' }, 413);
       const r = await fetch(`https://www.googleapis.com/drive/v3/files/${gid}?alt=media`, { headers: { Authorization: `Bearer ${at}` } });

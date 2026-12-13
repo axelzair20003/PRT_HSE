@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.68.0';
+export const APP_VERSION = '5.69.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -883,6 +883,7 @@ async function thumbsHTML(ids = []) {
   return urls.map((u, i) => u ? `<img src="${u}" data-photo="${ids[i]}" alt="photo">` : '').join('');
 }
 /** Visionneuse plein écran : double-tap pour zoomer ; Annoter / Supprimer selon les droits */
+const fmtMo = b => (b || 0) < 1048576 ? Math.max(1, Math.round((b || 0) / 1024)) + ' Ko' : ((b || 0) / 1048576).toFixed(1).replace('.', ',') + ' Mo';
 function photoViewer(id, onDelete, onReplace) {
   db.blobURL(id).then(u => {
     document.querySelector('.pviewer')?.remove();
@@ -891,8 +892,13 @@ function photoViewer(id, onDelete, onReplace) {
     el.innerHTML = `<div class="pv-top"><button type="button" class="pv-x" aria-label="Fermer">${ic('x', 26)}</button></div>
       <div class="pv-scroll"><img src="${u}" alt="photo"></div>
       <div class="pv-bar">${onReplace ? `<button type="button" class="btn" data-ann>${ic('edit', 18)} Annoter</button>` : ''}${onDelete ? `<button type="button" class="btn danger" data-del>${ic('trash', 18)} Supprimer</button>` : ''}${onReplace || onDelete ? '' : '<button type="button" class="btn primary" data-x>Fermer</button>'}</div>
-      <p class="pv-hint">Touchez deux fois la photo pour zoomer</p>`;
+      <p class="pv-hint">Touchez deux fois la photo pour zoomer${driveOn() ? ` · <button type="button" class="link-btn pv-orig" data-orig>Original (Drive)</button>` : ''}</p>`;
     document.body.appendChild(el);
+    el.querySelector('[data-orig]')?.addEventListener('click', async e => { // v5.69 : la pleine qualité vient du Drive, via le serveur d'Atlas
+      const b = e.currentTarget; b.disabled = true; b.textContent = 'Chargement…';
+      try { const got = await cloud.driveFile(PROJECT.id, '', id); const im = el.querySelector('.pv-scroll img'); im.src = URL.createObjectURL(got.blob); b.textContent = 'Original affiché'; }
+      catch (x) { b.disabled = false; b.textContent = 'Original (Drive)'; toast({ notfound: 'Cette photo n’est pas encore dans le Drive', offline: 'Pas de connexion' }[x?.message] || 'Original indisponible : ' + (x?.message || x), 4500); }
+    });
     const close = () => { el.remove(); window.removeEventListener('hashchange', close); };
     window.addEventListener('hashchange', close);
     el.querySelector('.pv-x').onclick = close; el.querySelector('[data-x]')?.addEventListener('click', close);
@@ -1194,6 +1200,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.69.0', 'Décembre 2026', ['Drive : les photos de plus de 30 jours dont l’original est confirmé dans le Drive du projet sont allégées sur Atlas (version légère d’environ 30 Ko) ; la place gagnée s’affiche dans la carte Drive.', 'Visionneuse photo : « Original (Drive) » affiche la pleine qualité depuis le Drive, sans compte Google.']],
   ['5.68.0', 'Décembre 2026', ['RAMS et plans de levage : le conducteur dépose son document (PDF ou Word), rangé dans le dossier de la fiche du Drive ; les approbateurs l’ouvrent dans l’app sans compte Google.', 'Document verrouillé pendant l’approbation ; à la validation finale, une fiche d’approbation (document, signatures, dates) est rangée à côté.', 'RAMS : le tableau des risques devient facultatif quand le document est déposé. Le remplissage par IA reste en option.', 'Téléphone : on peut glisser le doigt le long de la barre du bas, la pastille suit le doigt et on relâche sur l’onglet voulu.']],
   ['5.67.0', 'Décembre 2026', ['PDF automatiques dans le Drive : quand un permis est approuvé ou un incident clôturé, son PDF est rangé tout seul dans le dossier de la fiche et son lien s’ajoute à la fiche.']],
   ['5.66.0', 'Décembre 2026', ['Drive bien rangé : un dossier par fiche pour les permis, RAMS, incidents et levages (« PRM-0012 – Toiture DCH2 » avec son PDF et ses photos), par mois pour les observations ; noms de fichiers selon la norme du chantier (Projet_Module_Réf_Titre_photo-1_date)']],
@@ -1367,7 +1374,7 @@ const DRIVE_AT = {};
 async function driveInfo(force) {
   const id = PROJECT?.id; if (!id || !cloud.enabled) return null;
   if (force || !(id in DRIVE) || Date.now() - (DRIVE_AT[id] || 0) > 600_000) { // relu au plus toutes les 10 min (connexion expirée…)
-    try { DRIVE[id] = await cloud.driveStatus(id, true); DRIVE_AT[id] = Date.now(); } catch { /* pas encore connecté au serveur : on réessaiera */ }
+    try { DRIVE[id] = await cloud.driveStatus(id, true); DRIVE_AT[id] = Date.now(); cloud.setSlimProject(id, !!DRIVE[id]?.connected); } catch { /* pas encore connecté au serveur : on réessaiera */ }
   }
   return DRIVE[id] ?? null;
 }
@@ -9742,6 +9749,7 @@ async function driveCard(p) {
       stuck && !exp ? `<p class="drv-n warn">${ic('alert', 15)} <span>${stuck} fiche${stuck > 1 ? 's' : ''} n’arrive${stuck > 1 ? 'nt' : ''} pas à partir : Atlas réessaie automatiquement.</span></p>` : ''].join('');
     h.innerHTML = `${head}<p class="small" style="margin:8px 0">Relié au dossier <b>${esc(st.folder || '')}</b>${st.by ? ` par ${esc(st.by)}` : ''} le ${dateFR(String(st.at).slice(0, 10))}</p>
       <div class="drv-k"><div><b>${fmtN(n)}</b><span>fichier${n > 1 ? 's' : ''} envoyé${n > 1 ? 's' : ''}</span></div><div><b>${fmtN(pend)}</b><span>en attente</span></div><div><b>${st.lastSync ? esc(ago(st.lastSync)) : '—'}</b><span>dernier envoi</span></div></div>
+      ${st.slim ? `<p class="drv-n">${ic('check', 15)} <span>${fmtN(st.slim)} photo${st.slim > 1 ? 's' : ''} allégée${st.slim > 1 ? 's' : ''} sur Atlas (plus de 30 jours, original dans le Drive) : ${fmtMo(st.saved)} gagnés.</span></p>` : ''}
       ${notes}
       <div class="btns" style="margin-bottom:0;flex-wrap:wrap">${st.url ? `<a class="btn" href="${esc(st.url)}" target="_blank" rel="noopener noreferrer">${ic('share', 16)} Ouvrir le dossier</a>` : ''}
       ${can ? `${exp ? `<button class="btn primary" id="drv-go">Reconnecter</button>` : `<button class="btn" id="drv-hist">${ic('download', 16)} Envoyer l’historique</button>`}<button class="btn danger" id="drv-off">Couper le lien</button>` : ''}
@@ -9762,7 +9770,8 @@ async function driveCard(p) {
     catch (x) { b.disabled = false; toast(String(x?.message) === 'setup' ? 'Google Drive n’est pas encore configuré sur le serveur' : 'Connexion impossible : ' + (x?.message || x), 6000); }
   });
   h.querySelector('#drv-off')?.addEventListener('click', async () => {
-    if (!(await confirmBox('Couper le lien avec Google Drive ?', 'Les fichiers déjà envoyés restent dans le Drive. Les nouveaux restent sur le serveur d’Atlas.', 'Couper le lien'))) return;
+    const sl = DRIVE[p.id]?.slim || 0;
+    if (!(await confirmBox('Couper le lien avec Google Drive ?', 'Les fichiers déjà envoyés restent dans le Drive. Les nouveaux restent sur le serveur d’Atlas.' + (sl ? ` Attention : ${sl} photo${sl > 1 ? 's' : ''} n’existe${sl > 1 ? 'nt' : ''} en pleine qualité que dans le Drive ; Atlas garde leur version légère.` : ''), 'Couper le lien'))) return;
     try { await cloud.driveDisconnect(p.id); toast('Lien avec Google Drive coupé'); driveCard(p); } catch (x) { toast('Impossible : ' + (x?.message || x), 5000); }
   });
 }
