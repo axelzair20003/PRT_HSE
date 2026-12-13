@@ -88,21 +88,45 @@ async function subFolder(at: string, link: any, project: string, mod: string, ym
   link.folders = folders;
   return folders[key];
 }
-async function uploadIn(at: string, link: any, project: string, mod: string, ym: string, name: string, mime: string, bytes: Uint8Array) {
-  try { return await upload(at, await subFolder(at, link, project, mod, ym), name, mime, bytes); }
+// v5.66 : un dossier par fiche pour les documents qui vont ensemble (permis, RAMS, incidents, levages) ; par mois pour le reste
+const REC_KINDS = new Set(['permit', 'rams', 'incident', 'lift']);
+const titleOf = (r: any) => String(r?.title || r?.dtName || r?.description || r?.what || r?.activity || r?.name || '').trim();
+async function recFolder(at: string, link: any, project: string, kind: string, d: any) {
+  const folders = link.folders || {}, key = `rec:${d.id}`, mod = MOD[kind] || 'Autres';
+  if (folders[key]) return folders[key];
+  if (!folders[mod]) folders[mod] = (await folder(at, mod, link.root_id)).id;
+  const rec = d.data || {}, name = safe([rec.ref || rec.code, titleOf(rec)].filter(Boolean).join(' – ')) || `Fiche ${String(d.id).slice(-8)}`;
+  folders[key] = (await folder(at, name, folders[mod])).id;
+  await rpc('drive_link_folders', { p: project, f: folders });
+  link.folders = folders;
+  return folders[key];
+}
+const target = (at: string, link: any, project: string, kind: string, d: any | null, ym: string) =>
+  d && REC_KINDS.has(kind) ? recFolder(at, link, project, kind, d) : subFolder(at, link, project, MOD[kind] || 'Rapports', ym);
+async function uploadIn(at: string, link: any, project: string, kind: string, d: any | null, ym: string, name: string, mime: string, bytes: Uint8Array) {
+  try { return await upload(at, await target(at, link, project, kind, d, ym), name, mime, bytes); }
   catch (e) {
     if ((e as DriveErr).code !== 'notfound') throw e;
-    link.folders = {}; await rpc('drive_link_folders', { p: project, f: {} }); // dossier du mois ou du module supprimé à la main
-    return await upload(at, await subFolder(at, link, project, mod, ym), name, mime, bytes);
+    link.folders = {}; await rpc('drive_link_folders', { p: project, f: {} }); // dossier d'une fiche, du mois ou du module supprimé à la main
+    return await upload(at, await target(at, link, project, kind, d, ym), name, mime, bytes);
   }
 }
+// noms de fichiers : Projet_Module_Réf_Titre_…, comme les PDF d'Atlas
+const PROJ = new Map<string, any>();
+async function projInfo(p: string) {
+  if (!PROJ.has(p)) { const { data } = await sb.from('docs').select('data').eq('id', p).eq('kind', 'project').maybeSingle(); PROJ.set(p, data?.data || {}); }
+  return PROJ.get(p);
+}
+const slug = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const MODN: Record<string, string> = { permit: 'Permis', rams: 'RAMS', incident: 'Incident', lift: 'Levage', observation: 'Observation', action: 'Action', inspection: 'Inspection', event: 'Communication', equipment: 'Materiel', chemical: 'Produit', metric: 'Indicateur' };
+const fileBase = (pi: any, kind: string, rec: any) => [slug(pi.code || pi.name).slice(0, 20) || 'Atlas', MODN[kind] || slug(kind), slug(rec.ref || rec.code).slice(0, 20), slug(titleOf(rec)).slice(0, 40)].filter(Boolean).join('_');
 async function upload(at: string, parent: string, name: string, mime: string, bytes: Uint8Array) {
   const b = 'atlas' + crypto.randomUUID();
   const head = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [parent] })}\r\n--${b}\r\nContent-Type: ${mime}\r\n\r\n`;
   const body = new Blob([head, bytes, `\r\n--${b}--`]);
   return await gfetch(at, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body });
 }
-const safe = (t: unknown) => String(t ?? '').replace(/[\\/:*?"<>|#%]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+const safe = (t: unknown) => String(t ?? '').replace(/[\\/:*?"<>|#%]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
 
 // ---------- copie des photos d'une fiche ----------
 async function syncDoc(id: string) {
@@ -119,15 +143,16 @@ async function syncDoc(id: string) {
   let at: string;
   try { at = await access(link); } catch (e) { throw new DriveErr((e as Error).message === 'expired' ? 'expired' : 'token', 'connexion Google'); }
   await ensureRoot(at, link);
-  const mod = MOD[d.kind] || 'Autres', ym = String(rec.date || new Date().toISOString()).slice(0, 7);
+  const ym = String(rec.date || new Date().toISOString()).slice(0, 7), base = fileBase(await projInfo(d.project), d.kind, rec), day = String(rec.date || new Date().toISOString()).slice(0, 10);
   let n = 0, missing = 0;
   for (const [i, pid] of todo.entries()) {
     const path = `${rec.photoBy?.[pid] || d.owner}/${pid}`;
     const { data: file, error } = await sb.storage.from('photos').download(path);
     if (error || !file) { missing++; continue; } // photo pas encore arrivée sur le serveur : on réessaiera
     const ext = file.type.includes('png') ? 'png' : file.type.includes('pdf') ? 'pdf' : 'jpg';
-    const name = safe(`${mod.replace(/s$/, '')} ${rec.date || ''} ${rec.ref || rec.code || ''} ${i + 1} ${pid.slice(-6)}`) + '.' + ext;
-    const g = await uploadIn(at, link, d.project, mod, ym, name, file.type || 'image/jpeg', new Uint8Array(await file.arrayBuffer()));
+    const after = (rec.photosAfter || []).includes(pid) ? 'apres-' : '';
+    const name = `${base}_photo-${after}${ids.indexOf(pid) + 1}_${day}_${pid.slice(-4)}.${ext}`;
+    const g = await uploadIn(at, link, d.project, d.kind, d, ym, name, file.type || 'image/jpeg', new Uint8Array(await file.arrayBuffer()));
     await rpc('drive_file_add', { photo: pid, p: d.project, gid: g.id });
     n++;
   }
@@ -224,7 +249,11 @@ Deno.serve(async (req) => {
       let at: string;
       try { at = await access(link); } catch (e) { await rpc('drive_link_status', { p: project, err: (e as Error).message === 'expired' ? 'expired' : 'token' }); return json({ error: 'expired' }, 409); }
       await ensureRoot(at, link);
-      const g = await uploadIn(at, link, project, MOD[body.mod] || 'Rapports', String(body.ym || new Date().toISOString().slice(0, 7)).slice(0, 7), safe(body.name || 'Document') + (mime === 'application/pdf' ? '.pdf' : '.jpg'), mime, bytes);
+      // PDF d'une fiche (permis, RAMS, incident, levage) : rangé dans le dossier de cette fiche
+      let d: any = null;
+      if (body.docId) { const r = await sb.from('docs').select('id, kind, project, data').eq('id', String(body.docId)).maybeSingle(); if (r.data?.project === project) d = r.data; }
+      const kind = d?.kind || (MOD[body.mod] ? body.mod : 'report');
+      const g = await uploadIn(at, link, project, kind, d, String(body.ym || new Date().toISOString().slice(0, 7)).slice(0, 7), safe(body.name || 'Document') + (mime === 'application/pdf' ? '.pdf' : '.jpg'), mime, bytes);
       await rpc('drive_link_status', { p: project, err: null });
       return json({ ok: true, url: g.webViewLink });
     }

@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.65.0';
+export const APP_VERSION = '5.66.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1161,6 +1161,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.66.0', 'Décembre 2026', ['Drive bien rangé : un dossier par fiche pour les permis, RAMS, incidents et levages (« PRM-0012 – Toiture DCH2 » avec son PDF et ses photos), par mois pour les observations ; noms de fichiers selon la norme du chantier (Projet_Module_Réf_Titre_photo-1_date)']],
   ['5.65.0', 'Décembre 2026', ['Google Drive robuste : file d’attente avec reprises automatiques chaque minute (réseau, Google en panne, connexion expirée), dossier recréé tout seul s’il a été supprimé, Drive plein signalé, bouton « Envoyer l’historique », état détaillé (envoyés, en attente, dernier envoi)']],
   ['5.64.0', 'Décembre 2026', ['Équipe de 1 000 personnes et plus : filtres par entreprise, fonction et statut, regroupement par entreprise, liste par 50', 'Actions groupées : sélectionner (ou tout le filtre) puis désactiver, réactiver, changer la fonction ou l’entreprise — par exemple la fin de chantier d’une entreprise en trois gestes', 'Inviter plusieurs personnes : liste collée depuis Excel ou fichier CSV, vérifiée avant l’envoi (e-mail, doublons, fonction, places) ; identifiant créé pour les ouvriers sans e-mail ; fiches d’accès avec QR code à imprimer (8 par page) et liste des liens']],
   ['5.63.0', 'Décembre 2026', ['Prêt pour 1 000 personnes : la liste des personnes n’est retéléchargée que si elle a changé (avant : 240 Ko chaque minute par téléphone), et la synchronisation se met en pause quand l’app n’est pas à l’écran']],
@@ -2848,7 +2849,7 @@ function readySheet(file, sp = null) {
   const folder = sp ? spUrl(sp.mod) : '';
   if (sp?.id) SP_LAST[sp.id] = file.name;
   openSheet(`<h3>Fichier prêt</h3><p><b>${esc(file.name)}</b> · ${(file.size / 1024).toFixed(0)} Ko</p>
-    ${sp && driveOn() ? `<p class="muted small sp-steps">« Ranger dans le Drive du projet » : le fichier part dans le dossier ${esc(DRV_MOD[sp.mod] || 'Rapports')} du Drive${sp.store ? ' et son lien s’ajoute tout seul à la fiche' : ''}.</p>` : folder ? `<p class="muted small sp-steps">Pour le ranger dans le dossier du projet : ${canShareFile(file) ? 'touchez « Partager », choisissez l’app SharePoint, OneDrive ou Drive et le dossier du projet' : 'téléchargez-le, ouvrez le dossier du projet et déposez-le'}. Ensuite, collez son lien dans la fiche.</p>` : ''}
+    ${sp && driveOn() ? `<p class="muted small sp-steps">« Ranger dans le Drive du projet » : le fichier part dans ${['permit', 'rams', 'incident', 'lift'].includes(sp.mod) && sp.id ? `le dossier de cette fiche (${esc(DRV_MOD[sp.mod])})` : `le dossier ${esc(DRV_MOD[sp.mod] || 'Rapports')}`} du Drive${sp.store ? ' et son lien s’ajoute tout seul à la fiche' : ''}.</p>` : folder ? `<p class="muted small sp-steps">Pour le ranger dans le dossier du projet : ${canShareFile(file) ? 'touchez « Partager », choisissez l’app SharePoint, OneDrive ou Drive et le dossier du projet' : 'téléchargez-le, ouvrez le dossier du projet et déposez-le'}. Ensuite, collez son lien dans la fiche.</p>` : ''}
     <div style="display:grid;gap:10px">
       ${sp && driveOn() ? `<button class="btn block primary" data-drv>${ic('share', 18)} Ranger dans le Drive du projet</button>` : ''}
       ${canShareFile(file) ? `<button class="btn block${sp && driveOn() ? '' : ' primary'}" data-s>Partager (Mail, WhatsApp, Teams, SharePoint…)</button>` : ''}
@@ -2862,7 +2863,7 @@ function readySheet(file, sp = null) {
       el.querySelector('[data-drv]')?.addEventListener('click', async e => {
         const b = e.currentTarget; b.disabled = true; b.textContent = 'Envoi au Drive…';
         try {
-          const r = await cloud.driveUpload(PROJECT.id, file, DRV_KIND[sp.mod] || 'report', todayISO().slice(0, 7));
+          const r = await cloud.driveUpload(PROJECT.id, file, DRV_KIND[sp.mod] || 'report', todayISO().slice(0, 7), sp.id || null); // v5.66 : dans le dossier de la fiche
           if (sp.store && sp.id && r?.url) { const d = await db.get(sp.store, sp.id); if (d) { d.links = [...(Array.isArray(d.links) ? d.links : []), { u: r.url, n: file.name.replace(/\.[^.]+$/, '').slice(0, 80), by: cloud.uid() || '', at: new Date().toISOString() }].slice(-20); d.linksAt = new Date().toISOString(); await db.put(sp.store, d); } }
           close(); toast(sp.store ? 'Rangé dans le Drive et lié à la fiche ✅' : 'Rangé dans le Drive du projet ✅'); render();
         } catch (x) { b.disabled = false; b.textContent = 'Ranger dans le Drive du projet'; toast(String(x?.message) === 'expired' ? 'La connexion Google a expiré : reconnectez le Drive dans la configuration du projet' : 'Envoi impossible : ' + (x?.message || x), 6000); }

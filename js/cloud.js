@@ -927,10 +927,10 @@ export async function driveStatus(pid, strict = false) {
 export const driveConnect = async pid => (await driveFn('start', { project: pid })).url;
 export const driveDisconnect = pid => driveFn('disconnect', { project: pid });
 export const driveBackfill = async pid => (await driveFn('backfill', { project: pid })).queued || 0; // v5.65 : historique
-export async function driveUpload(pid, file, mod, ym) {
+export async function driveUpload(pid, file, mod, ym, docId = null) {
   const b = new Uint8Array(await file.arrayBuffer()); let s = '';
   for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return driveFn('upload', { project: pid, name: file.name.replace(/\.[a-z]+$/i, ''), mime: file.type, data: btoa(s), mod, ym });
+  return driveFn('upload', { project: pid, name: file.name.replace(/\.[a-z]+$/i, ''), mime: file.type, data: btoa(s), mod, ym, docId });
 }
 
 // ---------- v5.30 : liens de création de projet, remise d'un projet, passages des créateurs ----------
