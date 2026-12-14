@@ -3778,11 +3778,11 @@ a.card.notice { color: inherit; text-decoration: none; } a.card.notice b { color
 :root[data-theme="dark"] .np-ic { color: #CFE0FF; }
 /* téléphone et tablette portrait : cartes de chantier compactes (pas de grande image vide) */
 @media (max-width: 1023px) {
-  .ck-plan.empty { aspect-ratio: auto; height: 40px; border-bottom: 0; background: none; }
-  .ck-plan.empty > span { display: none; }
-  .ck-plan.empty:not(:has(.ck-chip)) { display: none; }
-  .ck-plan:not(.empty) { aspect-ratio: 16 / 6; }
-  .ck-plan.empty + .ck-body { padding-top: 4px; }
+  .ck-plan.no-plan { aspect-ratio: auto; height: 40px; border-bottom: 0; background: none; }
+  .ck-plan.no-plan > span { display: none; }
+  .ck-plan.no-plan:not(:has(.ck-chip)) { display: none; }
+  .ck-plan:not(.no-plan) { aspect-ratio: 16 / 6; }
+  .ck-plan.no-plan + .ck-body { padding-top: 4px; }
 }
 .pj-acts { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pj-acts .btn { justify-content: center; padding-inline: 8px; gap: 6px; font-size: 15px; }
 
@@ -4054,3 +4054,7 @@ button.card.notice { width: 100%; text-align: left; font: inherit; color: inheri
 @keyframes upd-in { from { opacity: 0; transform: translate(-50%, 10px); } }
 @media (min-width: 1024px) { #upd-bar { left: auto; right: 24px; bottom: 24px; transform: none; } @keyframes upd-in { from { opacity: 0; transform: translateY(10px); } } }
 @media (prefers-reduced-motion: reduce) { #upd-bar { animation: none; } }
+/* v5.77 : cartes de chantier alignées — boutons toujours en bas de la carte */
+.ck-body { flex: 1; grid-template-rows: auto auto auto 1fr; }
+.ck-acts { align-self: end; }
+.ck-plan { overflow: hidden; } .ck-plan img { position: absolute; inset: 0; } /* la photo du plan ne pousse plus la carte : même hauteur avec ou sans plan */

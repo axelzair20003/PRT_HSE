@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.76.0';
+export const APP_VERSION = '5.77.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1202,6 +1202,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.77.0', 'Décembre 2026', ['Configuration : cartes de chantier alignées — même hauteur avec ou sans plan, boutons au même niveau.']],
   ['5.76.0', 'Décembre 2026', ['Mise à jour sans surprise : l’app ne se recharge plus toute seule pendant l’utilisation. Elle s’installe à l’ouverture ou quand on quitte l’app ; sinon un bouton « Nouvelle version prête · Recharger » laisse choisir le moment.', 'Permis, RAMS et plans de levage : seule la personne désignée pour l’étape voit « Approuver / Refuser » — jamais le demandeur ni quelqu’un qui a déjà signé, comme le contrôle du serveur.']],
   ['5.75.0', 'Décembre 2026', ['Sans réseau, le bandeau « Hors ligne » apparaît tout de suite et compte chaque saisie gardée sur le téléphone ; il tient sur une ligne et ne cache plus la recherche. Au retour du réseau, tout part seul.']],
   ['5.74.0', 'Décembre 2026', ['Menu de gauche replié sur ordinateur plus propre : seules les icônes restent, sans bout de texte à côté, et un seul trait sépare les groupes.']],
@@ -8803,7 +8804,7 @@ async function vStudio() {
   const pcard = p => {
     const L = cfgLamps(p, plans), done = L.filter(x => x.ok).length, pl = plans.find(x => pid(x) === p.id && x.blobId), nMod = PROJECT_MODS.length - (p.modulesOff || []).length, nP = teamOn() ? projPeople(p).length : null, nC = (p.companyIds || []).length;
     return `<article class="ck-card ${p.archived ? 'archived' : ''}" style="--c:${esc(p.color || '#0B2D5B')}">
-      <a class="ck-plan${pl ? '' : ' empty'}" href="#/project/${p.id}" aria-label="Configurer ${esc(p.name)}">${pl ? `<img alt="" data-img="${pl.blobId}">` : `<span>${ic('map', 24)}<small>Pas encore de plan</small></span>`}
+      <a class="ck-plan${pl ? '' : ' no-plan'}" href="#/project/${p.id}" aria-label="Configurer ${esc(p.name)}">${pl ? `<img alt="" data-img="${pl.blobId}">` : `<span>${ic('map', 24)}<small>Pas encore de plan</small></span>`}
         ${p.archived ? '<em class="ck-chip off">Archivé</em>' : p.id === PROJECT?.id ? '<em class="ck-chip">Projet ouvert</em>' : ''}</a>
       <div class="ck-body">
         <div class="ck-top"><span class="ck-mono">${esc(p.code && p.code.length <= 4 ? p.code.toUpperCase() : initialsOf(p.name || p.code || ''))}</span>
