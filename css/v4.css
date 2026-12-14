@@ -4014,3 +4014,27 @@ button.card.notice { width: 100%; text-align: left; font: inherit; color: inheri
   #tab-lens { transition: transform 380ms cubic-bezier(.32,.72,0,1), scale 260ms cubic-bezier(.32,.72,0,1), opacity 200ms ease; }
 }
 @media (max-width: 1023px) and (prefers-reduced-motion: reduce) { #tabbar.scrub #tab-lens { scale: 1; } }
+/* v5.71 : plan plus propre — une seule barre (thèmes + secteur + filtres), panneau caché quand il est vide, fond neutre, commandes discrètes */
+.map-sec { flex: none; position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; max-width: 46vw; padding: 0 30px 0 12px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 14px; font-weight: 500; }
+.map-sec[hidden] { display: none; }
+.map-sec svg { flex: none; opacity: .65; }
+.map-sec select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; font: inherit; color: inherit; min-width: 0; max-width: 100%; text-overflow: ellipsis; padding: 0; outline: none; cursor: pointer; }
+.map-sec::after { content: ''; position: absolute; right: 13px; top: 50%; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-70%) rotate(45deg); opacity: .55; pointer-events: none; }
+.map-sec.on { border-color: color-mix(in srgb, var(--brand) 45%, transparent); background: color-mix(in srgb, var(--brand) 10%, var(--surface)); color: var(--brand); }
+.map-sec:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 25%, transparent); }
+.map-page .pv { background: var(--bg, #F3F5F8); }
+.map-page .map-key { border-radius: 14px; box-shadow: 0 6px 20px rgba(15, 27, 45, .12), inset 0 0 0 1px var(--line); }
+@media (min-width: 1024px) {
+  .map-main.no-side .map-side { display: none; }
+  .map-page .map-key { max-width: 420px; }
+}
+@media (max-width: 1023px) {
+  .map-top { gap: 6px; }
+  .map-sec { max-width: 38vw; font-size: 13px; padding-left: 10px; }
+  .map-page .pv-ctrl { gap: 6px; right: 8px; }
+  .map-page .pv-ctrl button { width: 42px; height: 42px; border-radius: 12px; border-width: 1px; font-size: 18px; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+}
+/* écran tactile : on zoome avec deux doigts, seul « recentrer » reste (comme les cartes des téléphones) */
+@media (hover: none) and (pointer: coarse) { .map-page .pv-ctrl [data-z="in"], .map-page .pv-ctrl [data-z="out"] { display: none; } }
+.map-page .mk-foot > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.map-page .map-key:not(:has(.mk-info)) .mk-foot { padding-right: 0; }

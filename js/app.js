@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.70.0';
+export const APP_VERSION = '5.71.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1200,6 +1200,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.71.0', 'Décembre 2026', ['Plan plus propre : une seule barre (thèmes, secteur, filtres) ; sur PC le panneau disparaît quand il est vide et le plan prend toute la largeur ; message levage court ; sur téléphone on zoome à deux doigts, seul « recentrer » reste.']],
   ['5.70.0', 'Décembre 2026', ['Compte bloqué par l’administrateur : la barre d’envoi dit clairement pourquoi, au lieu de « réessayer ».', 'Tablette (debout et couchée) vérifiée sur tous les écrans à chaque version.']],
   ['5.69.0', 'Décembre 2026', ['Drive : les photos de plus de 30 jours dont l’original est confirmé dans le Drive du projet sont allégées sur Atlas (version légère d’environ 30 Ko) ; la place gagnée s’affiche dans la carte Drive.', 'Visionneuse photo : « Original (Drive) » affiche la pleine qualité depuis le Drive, sans compte Google.']],
   ['5.68.0', 'Décembre 2026', ['RAMS et plans de levage : le conducteur dépose son document (PDF ou Word), rangé dans le dossier de la fiche du Drive ; les approbateurs l’ouvrent dans l’app sans compte Google.', 'Document verrouillé pendant l’approbation ; à la validation finale, une fiche d’approbation (document, signatures, dates) est rangée à côté.', 'RAMS : le tableau des risques devient facultatif quand le document est déposé. Le remplissage par IA reste en option.', 'Téléphone : on peut glisser le doigt le long de la barre du bas, la pastille suit le doigt et on relâche sur l’onglet voulu.']],
@@ -7542,6 +7543,7 @@ async function vMap(q) {
     <div class="map-bar">
       ${onlyInsp || onlyTeam ? `<div class="map-only"><span class="grow"><b>Un seul audit affiché</b></span><a class="btn small-btn" href="#/map?plan=${planId}">Tout afficher</a></div>` : `
       <div class="map-top"><div class="map-chips map-views" role="tablist" aria-label="Thème">${VIEWS.map(([k, l]) => `<button type="button" data-mv="${k}" class="${mapF.view === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <label class="map-sec" id="m-sec" hidden>${ic('map', 16)}<select id="m-sec-sel" aria-label="Secteur du plan"></select></label>
       <button type="button" class="btn map-filt ${mapF.sub || mapF.period !== 30 || mapF.scores || planList.length > 1 ? 'set' : ''}" id="m-filt" aria-label="Filtres">${ic('filter', 18)}</button></div>
       <div class="map-chips map-els" id="m-els" aria-label="Élément"></div>
       <div class="map-chips map-secs" id="m-secs" aria-label="Secteur"></div>
@@ -7782,7 +7784,7 @@ async function vMap(q) {
       k.innerHTML = `<div class="mk-row">${RISK_LV.slice().reverse().map(([m, c, l]) => `<span><i style="background:${c}"></i>${esc(l)}${m ? ` <small>${m === 6 ? '≥ 6' : m === 3 ? '3–5' : '1–2'}</small>` : ''}</span>`).join('')}</div><div class="mk-foot"><span>${hot.length} zone${hot.length > 1 ? 's' : ''} à risque sur ${R.length}</span>${listBtn}</div>`;
       const top = `<div class="rk-kpis">${RISK_LV.slice(0, 3).map(([, c, l]) => `<span style="--c:${c}"><b>${cnt(l)}</b><small>${esc(l)}</small></span>`).join('')}</div>`;
       const body = !planZones().length ? '<div class="empty small">Ce plan n’a pas encore de zones : découpez-le dans Projets → Plans → Zones.</div>' : hot.length ? `<div class="rk-list">${riskRows(hot)}</div>` : '<div class="empty small">Aucune zone à risque : tout est sous contrôle.</div>';
-      if (side) { side.hidden = false; side.innerHTML = `<div class="mf-head"><b>Zones à risque</b><span class="muted small">${mapF.sec ? esc(mapF.sec) : 'Tout le plan'}</span></div>${top}${body}<p class="rk-how muted small">Score = ce qui est ouvert dans la zone : incident grave 3 · incident 2 · action en retard 2 · acte dangereux 2 · action, condition dangereuse, équipement non conforme 1.</p>`; }
+      if (side) { side.hidden = false; side.closest('.map-main')?.classList.remove('no-side'); side.innerHTML = `<div class="mf-head"><b>Zones à risque</b><span class="muted small">${mapF.sec ? esc(mapF.sec) : 'Tout le plan'}</span></div>${top}${body}<p class="rk-how muted small">Score = ce qui est ouvert dans la zone : incident grave 3 · incident 2 · action en retard 2 · acte dangereux 2 · action, condition dangereuse, équipement non conforme 1.</p>`; }
       $('#mk-list')?.addEventListener('click', () => openSheet(`<h3>Zones à risque</h3>${top}${hot.length ? `<div class="rk-list">${riskRows(hot)}</div>` : '<p class="muted">Aucune zone à risque.</p>'}<button class="btn block" data-close style="margin-top:10px">Fermer</button>`,
         (el, close) => el.addEventListener('click', e => { const r = e.target.closest('[data-z]'); if (r) { close(); setTimeout(() => riskFocus(r.dataset.z), 220); } })));
       k.insertAdjacentHTML('afterbegin', '<button type="button" class="mk-info" id="mk-info" aria-label="Légende">i</button>');
@@ -7796,7 +7798,8 @@ async function vMap(q) {
       const L = genRows('lift', false).filter(l => l.pin && liftReach(l, plans[planId])), sz = MAP_PV?.size?.() || { w: 1, h: 1 }, hits = [];
       for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j]; if (Math.hypot(a.pin.x - b.pin.x, (a.pin.y - b.pin.y) * (sz.w ? sz.h / sz.w : 1)) < liftReach(a, plans[planId]) + liftReach(b, plans[planId])) hits.push(`${a.crane?.model || a.ref || 'Grue'} ↔ ${b.crane?.model || b.ref || 'Grue'}`); }
       const w = $('#m-warn'); if (w) { w.hidden = !hits.length; w.innerHTML = hits.length ? `${ic('alert', 16)}<span><b>Portées qui se croisent aujourd’hui :</b> ${hits.map(esc).join(' · ')}. Vérifiez la coordination prévue dans les plans de levage.</span>` : ''; }
-      k.innerHTML = `<div class="mk-row">${L.map(l => `<span><i style="background:${liftCol(l)}"></i>${esc(l.crane?.model || l.ref || 'Grue')}</span>`).join('') || '<span>Aucun levage autorisé aujourd’hui (plan de levage validé + permis approuvé)</span>'}</div><div class="mk-foot"><span>${n} levage${n > 1 ? 's' : ''} · aujourd’hui</span>${listBtn}</div>`;
+      k.innerHTML = L.length ? `<div class="mk-row">${L.map(l => `<span><i style="background:${liftCol(l)}"></i>${esc(l.crane?.model || l.ref || 'Grue')}</span>`).join('')}</div><div class="mk-foot"><span>${n} levage${n > 1 ? 's' : ''} · aujourd’hui</span>${listBtn}</div>`
+        : `<div class="mk-foot" title="Un levage apparaît quand son plan de levage est validé et son permis approuvé"><span>Aucun levage autorisé aujourd’hui</span></div>`; // v5.71 : une seule ligne quand il n'y a rien
     }
     // v5.25.4 : beaucoup de zones d'exclusion → chacun choisit leur rendu (pleines, légères, contour) ; la zone touchée reste toujours pleine
     if (V() !== 'zones' && computeAreas().some(a => a.kind === 'exz' || a.kind === 'exzl')) {
@@ -7804,10 +7807,13 @@ async function vMap(q) {
       k.querySelector('.mk-foot')?.insertAdjacentHTML('beforebegin', `<div class="mk-exz" role="group" aria-label="Affichage des zones d’exclusion"><span>${ic('ban', 16)} Zones</span>${[['full', 'Pleines'], ['light', 'Légères'], ['line', 'Contour']].map(([v, l]) => `<button type="button" data-exz="${v}" aria-pressed="${v === m}">${l}</button>`).join('')}</div>`);
       k.querySelector('.mk-exz').onclick = e => { const b = e.target.closest('[data-exz]'); if (!b) return; try { localStorage.setItem('atlas-exz', b.dataset.exz); } catch {} k.querySelectorAll('[data-exz]').forEach(x => x.setAttribute('aria-pressed', x === b)); MAP_PV?.setExzMode?.(b.dataset.exz); };
     }
-    k.insertAdjacentHTML('afterbegin', '<button type="button" class="mk-info" id="mk-info" aria-label="Légende">i</button>');
-    k.classList.toggle('open', !!mapF.keyOpen);
-    $('#mk-info').onclick = () => { mapF.keyOpen = !mapF.keyOpen; k.classList.toggle('open', mapF.keyOpen); };
-    if (side) { side.hidden = false; side.innerHTML = `<div class="mf-head"><b>${mapF.view === 'today' ? ['Hier', 'Aujourd’hui', 'Demain'][(mapF.day || 0) + 1] : 'Sur le plan'}</b><span class="muted small">${list.length} · ${per}</span></div>${feedHTML(list)}`; }
+    if (k.querySelector('.mk-row')) { // v5.71 : pas de bouton légende quand il n'y a pas de légende
+      k.insertAdjacentHTML('afterbegin', '<button type="button" class="mk-info" id="mk-info" aria-label="Légende">i</button>');
+      k.classList.toggle('open', !!mapF.keyOpen);
+      $('#mk-info').onclick = () => { mapF.keyOpen = !mapF.keyOpen; k.classList.toggle('open', mapF.keyOpen); };
+    } else k.classList.remove('open');
+    if (side) { side.hidden = !list.length; side.closest('.map-main')?.classList.toggle('no-side', !list.length); // v5.71 : rien à montrer → le plan prend toute la largeur
+      side.innerHTML = `<div class="mf-head"><b>${mapF.view === 'today' ? ['Hier', 'Aujourd’hui', 'Demain'][(mapF.day || 0) + 1] : 'Sur le plan'}</b><span class="muted small">${list.length} · ${per}</span></div>${feedHTML(list)}`; }
     $('#mk-list')?.addEventListener('click', () => openSheet(`<h3>Sur le plan</h3><p class="muted small">${esc(VIEWS.find(v => v[0] === mapF.view)?.[1] || '')} · ${per}${mapF.sub && subs[mapF.sub] ? ' · ' + esc(subs[mapF.sub].name) : ''}</p>
       <div class="mf-list">${feedHTML(feed())}</div><button class="btn block" data-close style="margin-top:10px">Fermer</button>`,
       (el, close) => el.addEventListener('click', e => { const r = e.target.closest('[data-f]'); if (r) { close(); setTimeout(() => focusItem(r.dataset.f), 220); } })));
@@ -7993,7 +7999,7 @@ async function vMap(q) {
     const els = $('#m-els'), secs = $('#m-secs'); if (!els || !secs) return;
     if (mapF.view === 'today') {
       const dl = d => new Date(todayISO(d) + 'T12:00').toLocaleDateString('fr-BE', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/^./, c => c.toUpperCase());
-      els.hidden = true; secs.hidden = false; const act0 = $('#m-act'); if (act0) act0.hidden = true;
+      els.hidden = true; secs.hidden = false; const act0 = $('#m-act'); if (act0) act0.hidden = true; const ms0 = $('#m-sec'); if (ms0) ms0.hidden = true;
       const cnt = { lift: lifts.filter(liftDay).length, perm: seePerms ? perms.filter(p => (p.planId || '') === planId && permDay(p)).length : 0, exz: exzs.filter(exzOn).length };
       secs.innerHTML = `<div class="day-seg" role="group" aria-label="Jour">${[[-1, 'Hier'], [0, dl(0)], [1, 'Demain']].map(([d, l]) => `<button type="button" data-day="${d}" class="${(mapF.day || 0) === d ? 'on' : ''}" aria-pressed="${(mapF.day || 0) === d}">${esc(l)}</button>`).join('')}</div>`
         + `<span class="day-cnt pc-only"><i style="background:${LIFT_COLORS[0]}"></i>${cnt.lift} levage${cnt.lift > 1 ? 's' : ''}</span>${seePerms ? `<span class="day-cnt pc-only"><i style="background:#B45309"></i>${cnt.perm} permis</span>` : ''}<span class="day-cnt pc-only"><i style="background:#D92D20"></i>${cnt.exz} zone${cnt.exz > 1 ? 's' : ''} d’exclusion</span>`
@@ -8007,8 +8013,11 @@ async function vMap(q) {
     els.hidden = keys.length < 2 && !mapF.el;
     els.innerHTML = `<button type="button" data-el="" class="${!mapF.el ? 'on' : ''}">Tous <small>${rows.length}</small></button>` + keys.map(x => `<button type="button" data-el="${esc(x)}" class="${mapF.el === x ? 'on' : ''}">${esc(x)} <small>${n[x]}</small></button>`).join('');
     const names = [...new Set(planZones().map(z => z.sector).filter(Boolean))].sort((a, b) => (SECTORS.indexOf(a) + 1 || 99) - (SECTORS.indexOf(b) + 1 || 99) || a.localeCompare(b));
-    secs.hidden = !names.length;
-    secs.innerHTML = `<button type="button" data-sec="" class="${!mapF.sec ? 'on' : ''}">Tout le plan</button>` + names.map(x => `<button type="button" data-sec="${esc(x)}" class="${mapF.sec === x ? 'on' : ''}">${esc(x)}</button>`).join('');
+    // v5.71 : les secteurs passent dans un menu à côté des thèmes (une seule barre, plus propre sur téléphone et PC)
+    secs.hidden = true; secs.innerHTML = '';
+    const ms = $('#m-sec'), sel = $('#m-sec-sel');
+    if (ms && sel) { ms.hidden = !names.length; ms.classList.toggle('on', !!mapF.sec);
+      sel.innerHTML = `<option value="">Tout le plan</option>` + names.map(x => `<option value="${esc(x)}"${mapF.sec === x ? ' selected' : ''}>${esc(x)}</option>`).join(''); }
     const act = $('#m-act'), on = [];
     (FILT[mapF.view] || []).forEach(([k, , opts]) => { const v = mapF.f[mapF.view + '.' + k]; if (v) on.push([mapF.view + '.' + k, opts.find(o => o[0] === v)?.[1] || v]); });
     if (mapF.sub && subs[mapF.sub]) on.push(['sub', subs[mapF.sub].name]);
@@ -8017,10 +8026,12 @@ async function vMap(q) {
     $('#m-filt')?.classList.toggle('set', on.length > 0);
     sizeMap();
   };
+  let prevView = mapF.view;
   view.querySelector('.map-views')?.addEventListener('click', e => {
     const b = e.target.closest('[data-mv]'); if (!b) return;
     mapF.view = b.dataset.mv; mapF.el = ''; view.querySelectorAll('[data-mv]').forEach(x => x.classList.toggle('on', x === b)); b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); redraw();
-    if (mapF.view === 'risk' && matchMedia('(min-width: 1024px)').matches) pv.fit();
+    if (matchMedia('(min-width: 1024px)').matches) { if (mapF.view === 'risk') pv.fit(); else if (prevView === 'risk') pv.fit(6); }
+    prevView = mapF.view;
   });
   $('#m-els')?.addEventListener('click', e => { const b = e.target.closest('[data-el]'); if (!b) return; mapF.el = b.dataset.el; redraw(); });
   $('#m-act')?.addEventListener('click', e => {
@@ -8028,9 +8039,8 @@ async function vMap(q) {
     if (k === '*') { mapF.f = {}; mapF.sub = ''; mapF.period = 30; } else if (k === 'sub') mapF.sub = ''; else if (k === 'period') mapF.period = 30; else delete mapF.f[k];
     redraw();
   });
-  $('#m-secs')?.addEventListener('click', e => {
-    const b = e.target.closest('[data-sec]'); if (!b) return;
-    mapF.sec = mapF.sec === b.dataset.sec ? '' : b.dataset.sec; redraw();
+  $('#m-sec-sel')?.addEventListener('change', e => {
+    mapF.sec = e.target.value; redraw();
     const zs = secZones(); if (zs?.length) pv.fitArea(zs.flatMap(z => z.pts)); else pv.fit(6);
   });
   $('#m-secs')?.addEventListener('click', e => { const d = e.target.closest('[data-day]'); if (d) { mapF.day = +d.dataset.day; redraw(); return; } if (e.target.closest('#exz-new')) exzDraw(); });
