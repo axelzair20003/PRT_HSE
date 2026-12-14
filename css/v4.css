@@ -4058,3 +4058,23 @@ button.card.notice { width: 100%; text-align: left; font: inherit; color: inheri
 .ck-body { flex: 1; grid-template-rows: auto auto auto 1fr; }
 .ck-acts { align-self: end; }
 .ck-plan { overflow: hidden; } .ck-plan img { position: absolute; inset: 0; } /* la photo du plan ne pousse plus la carte : même hauteur avec ou sans plan */
+/* v5.78 : écran « Base de données » (créateurs) */
+.base-warn { display: flex; gap: 10px; align-items: flex-start; color: var(--warn-ink, #8A3B00); }
+.base-warn .ic { flex: none; margin-top: 2px; }
+.base-filters .in { min-height: 44px; }
+.base-fields { display: grid; margin-top: 8px; border-top: 1px solid var(--line); }
+.base-f { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.base-f .grow { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.base-f small { color: var(--muted); font-size: 12px; font-weight: 600; }
+.base-f .btn { flex: none; min-height: 36px; padding: 0 12px; }
+.base-lock { flex: none; display: grid; place-items: center; width: 36px; color: var(--muted); }
+.base-cur { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); overflow-wrap: anywhere; }
+.base-log { display: grid; gap: 8px; }
+.base-ev { display: grid; gap: 6px; }
+.base-ev.undone { opacity: .65; }
+.base-ev .btn { justify-self: start; min-height: 40px; }
+.base-diff { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.b-old { text-decoration: line-through; color: var(--muted); }
+.b-new { font-weight: 600; }
+.base-sec { display: flex; align-items: center; gap: 6px; margin: 16px 0 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.base-fields.locked .base-f > .grow > span { color: var(--muted); }

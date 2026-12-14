@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.77.0';
+export const APP_VERSION = '5.78.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1202,6 +1202,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.78.0', 'Décembre 2026', ['Espace créateur : nouvel écran « Base de données » — voir toutes les fiches, corriger une valeur avec une raison obligatoire, journal des modifications (avant / après, qui, quand) et annulation. Signatures, circuit, personnes et historique restent verrouillés ; double authentification obligatoire pour modifier.']],
   ['5.77.0', 'Décembre 2026', ['Configuration : cartes de chantier alignées — même hauteur avec ou sans plan, boutons au même niveau.']],
   ['5.76.0', 'Décembre 2026', ['Mise à jour sans surprise : l’app ne se recharge plus toute seule pendant l’utilisation. Elle s’installe à l’ouverture ou quand on quitte l’app ; sinon un bouton « Nouvelle version prête · Recharger » laisse choisir le moment.', 'Permis, RAMS et plans de levage : seule la personne désignée pour l’étape voit « Approuver / Refuser » — jamais le demandeur ni quelqu’un qui a déjà signé, comme le contrôle du serveur.']],
   ['5.75.0', 'Décembre 2026', ['Sans réseau, le bandeau « Hors ligne » apparaît tout de suite et compte chaque saisie gardée sur le téléphone ; il tient sur une ligne et ne cache plus la recherche. Au retour du réseau, tout part seul.']],
@@ -8821,6 +8822,7 @@ async function vStudio() {
       <div class="ck-kpis">${kpi(live.length, live.length > 1 ? 'chantiers actifs' : 'chantier actif', '#/studio')}${teamOn() ? kpi(nPeople, nPeople > 1 ? 'personnes' : 'personne', '#/team') : kpi(nComp, nComp > 1 ? 'entreprises' : 'entreprise', '#/companies')}${kpi(nWeek, 'fiches créées en 7 jours', '#/suivi')}${own ? kpi(nFb, nFb > 1 ? 'retours à lire' : 'retour à lire', '#/feedback') : ''}</div>
     </section>
     ${own && cloud.enabled ? `<a class="ck-pilot" href="#/people"><span class="ck-pilot-ic">${ic('users', 20)}</span><span class="grow"><b>Projets et comptes</b><small id="ck-pilot-s">Demandes, propriétaires, places, comptes, journal</small></span><span class="ck-n" id="ck-pilot-n" hidden></span>${ic('chevron', 18)}</a>` : ''}
+    ${own && cloud.enabled ? `<a class="ck-pilot" href="#/base"><span class="ck-pilot-ic">${ic('grid', 20)}</span><span class="grow"><b>Base de données</b><small>Voir et corriger une fiche · journal des modifications</small></span>${ic('chevron', 18)}</a>` : ''}
     <div class="ck-cols">
       <div class="ck-main">
         <div class="ck-head"><h3>Chantiers</h3>${own ? `<button type="button" class="btn primary" data-tool="newproj">${ic('plus', 18)} Nouveau projet</button>` : ''}</div>
@@ -12133,6 +12135,117 @@ async function vLift(id) {
 function vNotFound() { setTop({ title: 'Introuvable', back: '#/' }); view.innerHTML = '<div class="empty">Élément introuvable ou supprimé.</div>'; }
 
 // =====================================================================
+// v5.78 : BASE DE DONNÉES — réservé aux créateurs (double authentification obligatoire pour modifier)
+// On voit toutes les fiches, on corrige une valeur simple avec une raison ; tout est noté (avant / après) et annulable.
+// Jamais les signatures, approbations, historiques, auteur, photos ni documents (même liste que le serveur).
+// =====================================================================
+const BASE_TYPES = [['observations', 'Observations'], ['actions', 'Actions'], ['incidents', 'Incidents'], ['permits', 'Permis'], ['rams', 'RAMS'], ['lifts', 'Levages'],
+  ['equipment', 'Matériel'], ['chemicals', 'Produits dangereux'], ['events', 'Communication'], ['inspections', 'Audits'], ['metrics', 'Indicateurs'], ['subs', 'Entreprises'], ['projects', 'Projets']];
+const BASE_KIND = { project: 'projects', sub: 'subs', observation: 'observations', action: 'actions', incident: 'incidents', permit: 'permits', rams: 'rams', lift: 'lifts', equipment: 'equipment', chemical: 'chemicals', event: 'events', inspection: 'inspections', metric: 'metrics' };
+const BASE_LOCK = new Set(['approvals', 'history', 'signatures', 'signs', 'signature', 'refusal', 'validation', 'express', 'participants', 'readers', 'reads', 'owner', 'createdAt', 'photos', 'photosAfter', 'photoBy', 'docFile', 'links', 'linksAt', '_base', 'id', 'projectId',
+  'status', 'stage', 'step', 'approver', 'approvedAt', 'submittedAt', 'closedAt', 'verifier', 'verifiedAt', 'reportedAt', 'leader', 'manager', 'qhse', 'supervisor']);
+const BASE_HIDE = new Set(['id', 'projectId', 'deleted', 'updatedAt', '_base']); // technique : jamais affiché
+const BASE_WHO = new Set(['owner', 'approver', 'leader', 'manager', 'verifier', 'supervisor', 'by']);
+// codes affichés en clair et modifiés par une liste (jamais du texte libre)
+const baseCodes = (store, k) => k === 'severity' || k === 'potential' ? Object.fromEntries(Object.entries(SEV).map(([c, v]) => [c, v.fr]))
+  : k === 'priority' ? PRIO_FR : store === 'observations' && k === 'type' ? Object.fromEntries(Object.entries(OBS_TYPES).map(([c, v]) => [c, v.l])) : store === 'observations' && k === 'risk' ? Object.fromEntries(Object.entries(OBS_RISK).map(([c, v]) => [c, v.l])) : null;
+const BASE_L = { description: 'Description', title: 'Titre', name: 'Nom', ref: 'Référence', code: 'Code', date: 'Date', time: 'Heure', status: 'Statut', stage: 'Étape', type: 'Type', zone: 'Zone', priority: 'Priorité',
+  dueDate: 'Échéance', corrective: 'Action corrective', observation: 'Constat', severity: 'Gravité', potential: 'Gravité potentielle', what: 'Ce qui s’est passé', immediate: 'Mesure immédiate', location: 'Lieu',
+  startDate: 'Début', endDate: 'Fin', site: 'Site', client: 'Client', emergency: 'Numéros d’urgence', phone: 'Téléphone', contact: 'Contact', email: 'E-mail', risk: 'Risque', notes: 'Notes', comment: 'Commentaire',
+  serial: 'N° de série', supplier: 'Fournisseur', use: 'Utilisation', hazards: 'Dangers', place: 'Lieu', headcount: 'Participants', durationH: 'Durée (h)', updatedAt: 'Modifié le', closedAt: 'Clôturé le', approvedAt: 'Approuvé le', submittedAt: 'Envoyé le', deleted: 'Supprimée', owner: 'Auteur', id: 'Identifiant', projectId: 'Projet', inspectors: 'Inspecteurs', createdAt: 'Créée le', approver: 'Approbateur', step: 'Étape de signature', subId: 'Entreprise', planId: 'Plan', leader: 'Responsable d’enquête', manager: 'Responsable', spot: 'Réglé sur place', lsr: 'Règles vitales', themeRef: 'Thème', reportedAt: 'Déclaré le', liftId: 'Plan de levage', maxLoad: 'Charge max', windMax: 'Vent max' };
+const baseLabel = path => path.map(k => /^\d+$/.test(k) ? `n° ${+k + 1}` : BASE_L[k] || k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase())).join(' › ');
+const baseLocked = path => path.some(k => BASE_LOCK.has(k)) || path.length > 6;
+const baseTitle = r => String(r?.ref || r?.code || '') + (r?.ref || r?.code ? ' · ' : '') + String(r?.title || r?.name || r?.description || r?.corrective || r?.dtName || r?.observation || '—').slice(0, 90);
+const baseFlat = (o, pre = [], out = []) => { for (const [k, v] of Object.entries(o || {})) { const p = [...pre, k]; if (v && typeof v === 'object' && !Array.isArray(v)) baseFlat(v, p, out); else out.push([p, v]); } return out; };
+const baseVal = (store, p, v) => { const k = p.at(-1), C = baseCodes(store, k); if (v == null || v === '') return baseShow(v); if (C) return esc(C[v] || String(v)); if (BASE_WHO.has(k) && typeof v === 'string') return esc(personFull(v, 'Personne inconnue'));
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return esc(dateFR(v)); if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) return esc(dtFR(v)); return baseShow(v); };
+const baseShow = v => v === null || v === undefined || v === '' ? '<span class="muted">vide</span>' : typeof v === 'boolean' ? (v ? 'oui' : 'non') : Array.isArray(v) ? `<span class="muted">liste de ${v.length} élément${v.length > 1 ? 's' : ''}</span>` : esc(String(v)).slice(0, 400);
+const baseErr = e => { const m = String(e?.message || e); return /two-step|creators/.test(m) ? 'Réservé aux créateurs avec la double authentification active' : /changed/.test(m) ? 'Cette valeur a changé entretemps : la fiche a été rechargée, recommencez' : /locked/.test(m) ? 'Ce champ est verrouillé (traçabilité)' : /reason/.test(m) ? 'Indiquez la raison de la modification' : /same value/.test(m) ? 'C’est déjà cette valeur' : /simple/.test(m) ? 'Seules les valeurs simples se modifient ici' : /not found/.test(m) ? 'Fiche introuvable sur le serveur' : /fetch|network|connexion/i.test(m) ? 'Pas de connexion : la modification se fait en ligne' : 'Modification refusée : ' + m; };
+const baseQ = { store: 'observations', proj: '', q: '', tab: 'rec' };
+async function vBase() {
+  if (!cloud.enabled || !cloud.isOwner()) return vNotFound();
+  setTop({ title: 'Base de données', sub: 'Voir et corriger les fiches', back: '#/studio' });
+  const canEdit = cloud.mfaStrict() && navigator.onLine;
+  const projs = (await db.all('projects')).filter(p => !p.deleted), pname = id => projs.find(p => p.id === id)?.name || (id ? 'Projet retiré' : '—');
+  const draw = async () => {
+    const tabs = `<div class="tabs3 two" role="tablist"><button type="button" data-btab="rec" class="${baseQ.tab === 'rec' ? 'on' : ''}">Fiches</button><button type="button" data-btab="log" class="${baseQ.tab === 'log' ? 'on' : ''}">Journal des modifications</button></div>`;
+    const warn = cloud.mfaStrict() ? '' : `<div class="card base-warn">${ic('lock', 18)}<span>Pour modifier une valeur, activez la <b>double authentification</b> (Réglages › Sécurité) puis reconnectez-vous. En attendant, vous pouvez consulter.</span></div>`;
+    if (baseQ.tab === 'log') {
+      view.innerHTML = tabs + warn + '<div class="card empty">Chargement du journal…</div>';
+      let L = []; try { L = await cloud.baseLog(300); } catch (e) { view.innerHTML = tabs + warn + `<div class="card empty">${esc(baseErr(e))}</div>`; return bind(); }
+      const recs = {}; for (const [st] of BASE_TYPES) for (const r of await db.all(st, { includeDeleted: true })) recs[r.id] = r;
+      view.innerHTML = tabs + warn + (L.length ? `<div class="base-log">${L.map(l => `<div class="card base-ev ${l.undone_at ? 'undone' : ''}">
+          <div class="row" style="gap:8px"><b class="grow">${esc(baseLabel(l.path || []))}</b><small class="muted">${esc(dtFR(l.at))}</small></div>
+          <div class="small muted">${esc(BASE_TYPES.find(([k]) => k === BASE_KIND[l.kind])?.[1] || l.kind || '')} · ${esc(baseTitle(recs[l.doc_id]) || l.doc_id)} · ${esc(pname(l.project))}</div>
+          <div class="base-diff"><span class="b-old">${baseVal(BASE_KIND[l.kind], l.path || [], l.before)}</span>${ic('chevron', 14)}<span class="b-new">${baseVal(BASE_KIND[l.kind], l.path || [], l.after)}</span></div>
+          <div class="small">« ${esc(l.reason)} » · ${esc(l.by_name)}${l.undo_of ? ` · annule la modification n° ${l.undo_of}` : ''}</div>
+          ${l.undone_at ? `<div class="small muted">Annulée le ${esc(dtFR(l.undone_at))}</div>` : !l.undo_of && canEdit ? `<button type="button" class="btn small-btn" data-undo="${l.id}">${ic('undo', 16)} Annuler cette modification</button>` : ''}</div>`).join('')}</div>`
+        : '<div class="card empty">Aucune modification pour l’instant.</div>');
+      return bind();
+    }
+    const list = (await db.all(baseQ.store)).filter(r => (!baseQ.proj || (baseQ.store === 'projects' ? r.id : r.projectId) === baseQ.proj) && (!baseQ.q || JSON.stringify(r).toLowerCase().includes(baseQ.q.toLowerCase())))
+      .sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
+    view.innerHTML = tabs + warn + `<div class="card base-filters">
+        <label class="f" style="margin-top:0" for="b-store">Type de fiche</label><select class="in" id="b-store">${BASE_TYPES.map(([k, l]) => `<option value="${k}" ${k === baseQ.store ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        ${baseQ.store === 'projects' ? '' : `<label class="f" for="b-proj">Projet</label><select class="in" id="b-proj"><option value="">Tous les projets</option>${projs.map(p => `<option value="${esc(p.id)}" ${p.id === baseQ.proj ? 'selected' : ''}>${esc(p.name || p.code || p.id)}</option>`).join('')}</select>`}
+        <label class="f" for="b-q">Rechercher</label><input class="in" id="b-q" type="search" value="${esc(baseQ.q)}" placeholder="Référence, texte, nom…" autocomplete="off"></div>
+      <p class="muted small" style="margin:4px 2px 8px">${list.length} fiche${list.length > 1 ? 's' : ''}${list.length > 200 ? ' · les 200 plus récentes affichées, affinez la recherche' : ''}</p>
+      <div class="menu-list">${list.slice(0, 200).map(r => `<a href="#" data-rec="${esc(r.id)}"><span class="grow"><b>${esc(baseTitle(r))}</b><small>${esc([baseQ.store === 'projects' ? '' : pname(r.projectId), r.status || r.stage || '', r.date || String(r.createdAt || '').slice(0, 10)].filter(Boolean).join(' · '))}</small></span>${ic('chevron', 18)}</a>`).join('') || '<div class="empty">Aucune fiche.</div>'}</div>`;
+    bind();
+  };
+  const recSheet = async id => {
+    const r = await db.get(baseQ.store, id); if (!r) return toast('Fiche introuvable');
+    const all = baseFlat(r).filter(([p]) => !(p.length === 1 && BASE_HIDE.has(p[0])) && !p.includes('_base')).sort((a, b) => baseLabel(a[0]).localeCompare(baseLabel(b[0]), 'fr'));
+    const isLock = ([p, v]) => baseLocked(p) || Array.isArray(v), free = all.filter(x => !isLock(x)), locked = all.filter(isLock);
+    const line = ([p, v], lock) => `<div class="base-f"><span class="grow"><small>${esc(baseLabel(p))}</small><span>${baseVal(baseQ.store, p, v)}</span></span>
+        ${lock ? `<span class="base-lock" title="Verrouillé : traçabilité">${ic('lock', 15)}</span>` : canEdit ? `<button type="button" class="btn small-btn" data-edit='${esc(JSON.stringify(p))}'>Modifier</button>` : ''}</div>`;
+    openSheet(`<h3>${esc(baseTitle(r))}</h3><p class="muted small">${esc(BASE_TYPES.find(([k]) => k === baseQ.store)?.[1] || '')} · ${esc(baseQ.store === 'projects' ? r.name || '' : pname(r.projectId))}</p>
+      <div class="base-fields">${free.map(x => line(x, false)).join('')}</div>
+      ${locked.length ? `<p class="base-sec">${ic('lock', 14)} Verrouillé · circuit de signature, personnes, historique</p><div class="base-fields locked">${locked.map(x => line(x, true)).join('')}</div>` : ''}
+      <button class="btn block" data-close style="margin-top:12px">Fermer</button>`, (el, close) => el.addEventListener('click', e => {
+        const b = e.target.closest('[data-edit]'); if (!b) return; const p = JSON.parse(b.dataset.edit); close(); editSheet(r, p);
+      }));
+  };
+  const editSheet = (r, p) => {
+    const cur = p.reduce((o, k) => o?.[k], r), kind = typeof cur === 'number' ? 'num' : typeof cur === 'boolean' ? 'bool' : /^\d{4}-\d{2}-\d{2}$/.test(cur || '') ? 'date' : String(cur ?? '').length > 60 ? 'long' : 'text';
+    const C = baseCodes(baseQ.store, p.at(-1));
+    const field = C ? `<select class="in" id="b-val">${Object.entries(C).map(([c, l]) => `<option value="${esc(c)}" ${c === cur ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : kind === 'num' ? `<input class="in" id="b-val" type="number" step="any" value="${esc(String(cur))}">` : kind === 'bool' ? `<select class="in" id="b-val"><option value="true" ${cur ? 'selected' : ''}>oui</option><option value="false" ${cur ? '' : 'selected'}>non</option></select>`
+      : kind === 'date' ? `<input class="in" id="b-val" type="date" value="${esc(cur)}">` : kind === 'long' ? `<textarea class="in" id="b-val" rows="4">${esc(String(cur ?? ''))}</textarea>` : `<input class="in" id="b-val" value="${esc(String(cur ?? ''))}" autocomplete="off">`;
+    openSheet(`<h3>Modifier · ${esc(baseLabel(p))}</h3><p class="muted small">${esc(baseTitle(r))}</p>
+      <label class="f">Valeur actuelle</label><div class="base-cur">${baseVal(baseQ.store, p, cur)}</div>
+      <label class="f" for="b-val">Nouvelle valeur</label>${field}
+      <label class="f" for="b-why">Raison de la modification <span class="req">*</span></label><input class="in" id="b-why" placeholder="ex. faute de frappe, mauvaise zone…" autocomplete="off" maxlength="300">
+      <p class="muted small">La modification est notée dans le journal (qui, quand, avant, après, raison) et peut être annulée.</p>
+      <div style="display:grid;gap:10px;margin-top:12px"><button class="btn primary block" id="b-go">Enregistrer</button><button class="btn block" data-close>Annuler</button></div>`, (el, close) => {
+      el.querySelector('#b-go').onclick = async ev => {
+        const raw = el.querySelector('#b-val').value, why = el.querySelector('#b-why').value.trim();
+        if (why.length < 3) { toast('Indiquez la raison de la modification'); el.querySelector('#b-why').focus(); return; }
+        const val = kind === 'num' ? (raw === '' ? null : +raw) : kind === 'bool' ? raw === 'true' : raw.trim() === '' && cur == null ? null : raw;
+        if (kind === 'num' && raw !== '' && !Number.isFinite(val)) { toast('Nombre invalide'); return; }
+        ev.currentTarget.disabled = true;
+        try {
+          await cloud.baseEdit(r.id, p, cur ?? null, val, why);
+          const fresh = structuredClone(r); let o = fresh; p.slice(0, -1).forEach(k => { o = o[k] ??= {}; }); o[p.at(-1)] = val;
+          await db.putRaw(baseQ.store, fresh); close(); toast('Modifié · noté dans le journal'); cloud.syncSoon?.(1500); draw();
+        } catch (e) { ev.currentTarget.disabled = false; toast(baseErr(e), 5000); if (/changed/.test(String(e?.message))) { close(); cloud.sync?.().then(draw); } }
+      };
+    });
+  };
+  const bind = () => {
+    view.querySelectorAll('[data-btab]').forEach(b => b.onclick = () => { baseQ.tab = b.dataset.btab; draw(); });
+    $('#b-store') && ($('#b-store').onchange = e => { baseQ.store = e.target.value; draw(); });
+    $('#b-proj') && ($('#b-proj').onchange = e => { baseQ.proj = e.target.value; draw(); });
+    $('#b-q') && ($('#b-q').onchange = e => { baseQ.q = e.target.value.trim(); draw(); });
+    view.querySelectorAll('[data-rec]').forEach(a => a.onclick = e => { e.preventDefault(); recSheet(a.dataset.rec); });
+    view.querySelectorAll('[data-undo]').forEach(b => b.onclick = async () => {
+      if (!await confirmBox('Annuler cette modification ?', 'L’ancienne valeur est remise. L’annulation est aussi notée dans le journal.', 'Annuler la modification', 'primary')) return;
+      try { await cloud.baseUndo(+b.dataset.undo, 'Annulation'); toast('Modification annulée'); cloud.sync?.().catch(() => {}); draw(); } catch (e) { toast(baseErr(e), 5000); }
+    });
+  };
+  await draw();
+}
+
+// =====================================================================
 // ROUTEUR
 // =====================================================================
 const routes = [
@@ -12162,6 +12275,7 @@ const routes = [
   [/^\/plans$/, vStudio, 'studio'],
   [/^\/studio$/, vStudio, 'studio'],
   [/^\/settings$/, vSettings, 'more'],
+  [/^\/base$/, vBase, 'studio'],
   [/^\/help$/, vHelp, 'home'],
   [/^\/feedback$/, vFeedback, 'studio'],
   [/^\/projects$/, vStudio, 'studio'],

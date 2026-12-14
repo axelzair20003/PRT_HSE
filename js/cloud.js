@@ -756,6 +756,10 @@ export const JOBS = {
   visitor: 'Visiteur / inspecteur',
 };
 /** Noms des inspecteurs (cache local pour l'affichage hors ligne) */
+/** v5.78 : écran « Base de données » des créateurs — modifier une valeur simple d'une fiche (journal avant / après côté serveur) */
+export const baseEdit = (d, p, expected, val, why) => rpc('creator_doc_edit', { d, p, expected: expected === undefined ? null : expected, val: val === undefined ? null : val, why });
+export const baseLog = (n = 300) => rpc('creator_edit_log', { n });
+export const baseUndo = (i, why = 'Annulation') => rpc('creator_edit_undo', { i, why });
 export async function names() { return await db.getMeta('profiles', {}); }
 
 // ---------- droits ----------

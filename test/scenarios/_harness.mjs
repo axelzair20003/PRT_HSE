@@ -32,7 +32,7 @@ const rows = [];
 for (const [id, name, email, ms] of people) for (const [pr, [role, job, company]] of Object.entries(ms)) rows.push({ id, name: id === ME ? name : name + XS, email, project: pr, role, job, company: company + XS, perms: PERMS[job] || {} });
 
 /** état partagé du faux serveur (chaque scénario le modifie) */
-export const S = { owner: false, freeze: false, inactive: false, auth: null, drv: { on: false, files: 0, err: null, uploads: [], started: false }, store: [], opened: null, sent: [] };
+export const S = { owner: false, freeze: false, inactive: false, auth: null, drv: { on: false, files: 0, err: null, uploads: [], started: false }, store: [], opened: null, sent: [], base: { edits: [], undos: [], log: [] } };
 function api(url, method, body) {
   const u = new URL(url), path = u.pathname;
   if (S.auth) { const a = S.auth(path, method, body, u); if (a !== undefined) return a; } // scénario de connexion
@@ -54,6 +54,9 @@ function api(url, method, body) {
   if (path === '/functions/v1/drive/start') { S.drv.started = true; return { url: MOCK.replace(/\/$/, '') + '/fake-google' }; }
   if (path === '/functions/v1/drive/upload') { S.drv.last = body.data; S.drv.uploads.push(body.name + ' [doc ' + body.docId + '] (' + Math.round(body.data.length * 0.75 / 1024) + ' Ko)'); return { ok: true, url: 'https://drive.google.com/file/d/GID123/view', id: 'GID123', name: body.name + (/word/.test(body.mime) ? '.docx' : '.pdf') }; }
   if (path === '/functions/v1/drive/disconnect') { S.drv.on = false; return { ok: true }; }
+  if (path === '/rest/v1/rpc/creator_doc_edit') { if (!S.owner) return { __status: 400, body: { message: 'not allowed: creators with two-step verification only' } }; S.base.edits.push(body); const id = S.base.log.length + 1; S.base.log.unshift({ id, at: '2026-12-14T12:00:00Z', by_name: 'Marc Dubois', doc_id: body.d, kind: 'observation', project: P.s2, path: body.p, before: body.expected, after: body.val, reason: body.why, undo_of: null, undone_at: null }); return { ok: true, id }; }
+  if (path === '/rest/v1/rpc/creator_edit_log') return S.owner ? S.base.log : { __status: 400, body: { message: 'not allowed: creators with two-step verification only' } };
+  if (path === '/rest/v1/rpc/creator_edit_undo') { S.base.undos.push(body); const l = S.base.log.find(x => x.id === body.i); if (l) l.undone_at = '2026-12-14T12:05:00Z'; return { ok: true }; }
   if (path.startsWith('/rest/v1/rpc/')) return null;
   if (S.inactive && path === '/rest/v1/docs' && method !== 'GET') return { __status: 403, body: { code: '42501', message: 'new row violates row-level security policy for table "docs"' } }; // compte bloqué : le serveur refuse
   if (path === '/rest/v1/docs' && method !== 'GET') S.sent.push(...[].concat(body)); // fiches reçues par le serveur (scénario hors ligne)
