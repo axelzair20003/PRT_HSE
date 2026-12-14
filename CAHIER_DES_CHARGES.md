@@ -98,7 +98,6 @@ Les grandes décisions sont notées ici :
 - **v5.67** : PDF automatique à l'approbation d'un permis et à la clôture d'un incident.
 - **v5.68** : document du conducteur (RAMS, levage) dans le Drive, ouvert sans compte Google, verrouillé, fiche d'approbation ; barre du bas à glisser.
 - **v5.69** : photos allégées sur Atlas 30 jours après la copie confirmée dans le Drive.
-- **v5.78** : écran « Base de données » (créateurs, double authentification) : correction d’une valeur avec raison, journal avant / après, annulation ; champs du circuit verrouillés côté serveur ; scénario « base-donnees ».
 - **v5.77** : cartes de chantier alignées ; scénarios incident, rapport mensuel, cartes de chantier.
 - **v5.76** : signatures — seule la personne désignée signe ou refuse (comme le serveur) ; scénario « permis-signatures ». Mises à jour sans rechargement surprise (bouton « Recharger ») ; scénario « mise-a-jour ». Le test de fumée échoue si un écran affiche « Erreur ».
 - **v5.75** : hors ligne — bandeau immédiat avec le nombre de saisies gardées, sur une ligne ; scénario « hors-ligne » (saisie sans réseau → envoi automatique au retour).
