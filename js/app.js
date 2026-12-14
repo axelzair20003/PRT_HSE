@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.71.0';
+export const APP_VERSION = '5.73.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1200,6 +1200,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.73.0', 'Décembre 2026', ['Sauvegarde hors du serveur : chaque dimanche, une copie complète du projet (fiches, entreprises, membres) est rangée dans le dossier « Sauvegardes » du Drive, relue et vérifiée ; 12 semaines gardées. Bouton « Sauvegarder maintenant » dans la carte Drive.']],
   ['5.71.0', 'Décembre 2026', ['Plan plus propre : une seule barre (thèmes, secteur, filtres) ; sur PC le panneau disparaît quand il est vide et le plan prend toute la largeur ; message levage court ; sur téléphone on zoome à deux doigts, seul « recentrer » reste.']],
   ['5.70.0', 'Décembre 2026', ['Compte bloqué par l’administrateur : la barre d’envoi dit clairement pourquoi, au lieu de « réessayer ».', 'Tablette (debout et couchée) vérifiée sur tous les écrans à chaque version.']],
   ['5.69.0', 'Décembre 2026', ['Drive : les photos de plus de 30 jours dont l’original est confirmé dans le Drive du projet sont allégées sur Atlas (version légère d’environ 30 Ko) ; la place gagnée s’affiche dans la carte Drive.', 'Visionneuse photo : « Original (Drive) » affiche la pleine qualité depuis le Drive, sans compte Google.']],
@@ -9760,10 +9761,13 @@ async function driveCard(p) {
       stuck && !exp ? `<p class="drv-n warn">${ic('alert', 15)} <span>${stuck} fiche${stuck > 1 ? 's' : ''} n’arrive${stuck > 1 ? 'nt' : ''} pas à partir : Atlas réessaie automatiquement.</span></p>` : ''].join('');
     h.innerHTML = `${head}<p class="small" style="margin:8px 0">Relié au dossier <b>${esc(st.folder || '')}</b>${st.by ? ` par ${esc(st.by)}` : ''} le ${dateFR(String(st.at).slice(0, 10))}</p>
       <div class="drv-k"><div><b>${fmtN(n)}</b><span>fichier${n > 1 ? 's' : ''} envoyé${n > 1 ? 's' : ''}</span></div><div><b>${fmtN(pend)}</b><span>en attente</span></div><div><b>${st.lastSync ? esc(ago(st.lastSync)) : '—'}</b><span>dernier envoi</span></div></div>
+      ${(() => { const b = st.backup; // v5.73 : sauvegarde hors du serveur
+        return b ? `<p class="drv-n ${b.ok ? '' : 'warn'}">${ic(b.ok ? 'check' : 'alert', 15)} <span>Dernière sauvegarde complète : ${esc(ago(b.at))} · ${fmtN(b.docs || 0)} fiches · ${fmtMo(b.bytes)} · ${b.ok ? 'relue et vérifiée' : 'à vérifier : ' + esc(b.note || '')}. Une copie chaque dimanche, 12 semaines gardées.</span></p>`
+          : `<p class="drv-n">${ic('clock', 15)} <span>Sauvegarde complète du projet : chaque dimanche dans le dossier « Sauvegardes » du Drive.</span></p>`; })()}
       ${st.slim ? `<p class="drv-n">${ic('check', 15)} <span>${fmtN(st.slim)} photo${st.slim > 1 ? 's' : ''} allégée${st.slim > 1 ? 's' : ''} sur Atlas (plus de 30 jours, original dans le Drive) : ${fmtMo(st.saved)} gagnés.</span></p>` : ''}
       ${notes}
       <div class="btns" style="margin-bottom:0;flex-wrap:wrap">${st.url ? `<a class="btn" href="${esc(st.url)}" target="_blank" rel="noopener noreferrer">${ic('share', 16)} Ouvrir le dossier</a>` : ''}
-      ${can ? `${exp ? `<button class="btn primary" id="drv-go">Reconnecter</button>` : `<button class="btn" id="drv-hist">${ic('download', 16)} Envoyer l’historique</button>`}<button class="btn danger" id="drv-off">Couper le lien</button>` : ''}
+      ${can ? `${exp ? `<button class="btn primary" id="drv-go">Reconnecter</button>` : `<button class="btn" id="drv-hist">${ic('download', 16)} Envoyer l’historique</button><button class="btn" id="drv-bk">${ic('shield', 16)} Sauvegarder maintenant</button>`}<button class="btn danger" id="drv-off">Couper le lien</button>` : ''}
       <button class="link-btn" id="drv-ref" type="button">Actualiser</button></div>`;
   }
   h.querySelector('#drv-ref')?.addEventListener('click', () => driveCard(p));
@@ -9773,6 +9777,12 @@ async function driveCard(p) {
     b.disabled = true;
     try { const n = await cloud.driveBackfill(p.id); toast(n ? `${fmtN(n)} fiche${n > 1 ? 's' : ''} avec photos mise${n > 1 ? 's' : ''} en file : envoi en arrière-plan` : 'Tout l’historique est déjà dans le Drive ✅', 5000); driveCard(p); }
     catch (x) { b.disabled = false; toast('Impossible : ' + (x?.message || x), 5000); }
+  });
+  h.querySelector('#drv-bk')?.addEventListener('click', async e => { // v5.73
+    if (!navigator.onLine) return toast('Hors ligne : connectez-vous à Internet');
+    const b = e.currentTarget; b.disabled = true; toast('Sauvegarde du projet en cours…', 30000);
+    try { const r = await cloud.driveBackupNow(p.id); toast(r?.ok ? `Sauvegarde rangée dans le Drive et vérifiée ✅ (${fmtN(r.docs || 0)} fiches)` : 'Sauvegarde envoyée mais pas vérifiée : ' + (r?.note || r?.error || ''), 6000); delete DRIVE_AT[p.id]; driveCard(p); }
+    catch (x) { b.disabled = false; toast('Sauvegarde impossible : ' + (x?.message || x), 6000); }
   });
   h.querySelector('#drv-go')?.addEventListener('click', async e => {
     if (!navigator.onLine) return toast('Hors ligne : connectez-vous à Internet');
@@ -12541,7 +12551,7 @@ async function showMfaSetup({ forced = false, done = null } = {}) {
     if (!forced) { toast(e.message, 5000); return; }
     // serveur pas prêt (réglage Supabase) : on n'enferme personne dehors, on prévient et on laisse entrer
     window.Sentry?.captureMessage?.('2FA indisponible : ' + e.message);
-    view.innerHTML = authShell('Sécuriser ce compte', 'La double authentification n’est pas disponible pour le moment.', `<p class="login-err">${esc(e.message)}</p><button class="btn primary big" id="ms-skip">Continuer</button><button type="button" class="btn ghost small" id="ms-retry" style="margin-top:12px">Réessayer</button>`);
+    view.innerHTML = authShell('Sécuriser ce compte', 'La double authentification n’est pas disponible pour le moment.', `<p class="login-err">${esc(/^(TypeError|ReferenceError)|Cannot read|undefined|null/i.test(e?.message || '') ? 'Le serveur n’a pas répondu comme prévu. Réessayez dans un instant.' : e.message)}</p><button class="btn primary big" id="ms-skip">Continuer</button><button type="button" class="btn ghost small" id="ms-retry" style="margin-top:12px">Réessayer</button>`);
     $('#ms-skip').onclick = async () => { await maybeLock(); await startApp(); offerPin(); };
     $('#ms-retry').onclick = () => showMfaSetup({ forced: true });
     return;

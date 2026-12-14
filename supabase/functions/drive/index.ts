@@ -5,6 +5,7 @@
 // - /upload (app) : un PDF (ex. rapport du mois) ou le document d'un conducteur (PDF, Word) est envoyé dans le Drive
 // - /file (app) : un membre du projet ouvre un document rangé par Atlas, sans compte Google (droits vérifiés par Atlas)
 // - /slim (base de données, la nuit) : photos de plus de 30 jours confirmées dans le Drive → version légère sur Atlas
+// - /backup (base de données, dimanche 2 h 30) et /backup_now (app, responsable) : sauvegarde complète du projet dans son Drive, vérifiée
 // - /disconnect (app) : le responsable coupe le lien
 // Secrets Supabase : GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET. Aucun jeton n'est jamais renvoyé à l'app.
 // Autorisation Google demandée : drive.file → Atlas ne voit que les fichiers qu'il a créés lui-même.
@@ -22,7 +23,7 @@ const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { sta
 const back = (q: string, pid = '') => Response.redirect(`${APP}?drive=${q}#/project/${encodeURIComponent(pid)}/s/projet`, 302);
 
 // dossiers par type de fiche
-const MOD: Record<string, string> = { observation: 'Observations', incident: 'Incidents', action: 'Actions', permit: 'Permis', rams: 'RAMS', inspection: 'Audits', event: 'Communication', equipment: 'Matériel', chemical: 'Produits dangereux', metric: 'Indicateurs', lift: 'Levages', report: 'Rapports' };
+const MOD: Record<string, string> = { observation: 'Observations', incident: 'Incidents', action: 'Actions', permit: 'Permis', rams: 'RAMS', inspection: 'Audits', event: 'Communication', equipment: 'Matériel', chemical: 'Produits dangereux', metric: 'Indicateurs', lift: 'Levages', report: 'Rapports', backup: 'Sauvegardes' };
 
 async function rpc(fn: string, args: Record<string, unknown>) { const { data, error } = await sb.rpc(fn, args); if (error) throw new Error(error.message); return data; }
 
@@ -203,6 +204,45 @@ async function slim(budgetMs = 40_000) {
   }
   return { n, saved, failed };
 }
+/** v5.73 : sauvegarde hors du serveur — copie complète du projet (fiches, entreprises, membres) dans son Drive, relue et vérifiée aussitôt */
+const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+async function backupProject(project: string) {
+  const link = await rpc('drive_link_get', { p: project });
+  if (!link) return { project, skipped: 'link' };
+  let at: string;
+  try { at = await access(link); } catch (e) { await rpc('drive_link_status', { p: project, err: (e as Error).message === 'expired' ? 'expired' : 'token' }); return { project, error: 'expired' }; }
+  await ensureRoot(at, link);
+  const payload = await rpc('drive_backup_payload', { p: project });
+  const raw = new TextEncoder().encode(JSON.stringify(payload));
+  const sha = hex(await crypto.subtle.digest('SHA-256', raw));
+  const gz = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  const pi = await projInfo(project), day = new Date().toISOString().slice(0, 10), n = (payload.docs || []).length;
+  const name = `${slug(pi.code || pi.name).slice(0, 20) || 'Atlas'}_sauvegarde_${day}.json.gz`;
+  const g = await uploadIn(at, link, project, 'backup', null, day.slice(0, 4), name, 'application/gzip', gz);
+  const id = await rpc('drive_backup_add', { p: project, gid: g.id, nm: name, n, b: gz.length, sh: sha });
+  // vérification : le fichier est relu depuis le Drive, décompressé, son empreinte et son contenu recomptés
+  let ok = false, note = '';
+  try {
+    const r = await fetch(`https://www.googleapis.com/drive/v3/files/${g.id}?alt=media`, { headers: { Authorization: `Bearer ${at}` } });
+    if (!r.ok || !r.body) throw new Error('relecture impossible');
+    const back = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    if (hex(await crypto.subtle.digest('SHA-256', back)) !== sha) throw new Error('empreinte différente');
+    const j = JSON.parse(new TextDecoder().decode(back));
+    if (j.format !== 'atlas-sauvegarde-1' || j.project !== project || (j.docs || []).length !== n) throw new Error('contenu incomplet');
+    ok = true; note = `${n} fiches relues et identiques`;
+  } catch (e) { note = (e as Error).message || 'vérification impossible'; }
+  await rpc('drive_backup_verified', { i: id, ok, nt: note });
+  // 12 semaines gardées : les plus anciennes partent à la corbeille du Drive (30 jours pour changer d'avis)
+  for (const old of (await rpc('drive_backup_old', { p: project, keep: 12 }) || [])) {
+    if (old) await gfetch(at, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(old)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }).catch(() => {});
+  }
+  return { project, ok, docs: n, bytes: gz.length, note };
+}
+async function backupAll() {
+  const out = [];
+  for (const p of (await rpc('drive_backup_projects', {}) || [])) { try { out.push(await backupProject(String(p))); } catch (e) { out.push({ project: p, error: (e as Error).message }); } }
+  return { backups: out };
+}
 async function drain(budgetMs = 45_000) {
   const t0 = Date.now(); let done = 0, failed = 0;
   while (Date.now() - t0 < budgetMs) {
@@ -237,10 +277,10 @@ Deno.serve(async (req) => {
     if (req.method !== 'POST') return json({ error: 'method' }, 405);
     const body = await req.json().catch(() => ({}));
     // ---- appel de la base de données (déclencheur) ----
-    if (path === 'sync' || path === 'drain' || path === 'slim') {
+    if (path === 'sync' || path === 'drain' || path === 'slim' || path === 'backup') {
       const cfg = await rpc('notify_config', {});
       if (req.headers.get('x-notify-secret') !== cfg?.notify_secret) return json({ error: 'secret' }, 401);
-      return json(path === 'sync' ? await runQueued(String(body.id || '')) : path === 'slim' ? await slim() : await drain());
+      return json(path === 'sync' ? await runQueued(String(body.id || '')) : path === 'slim' ? await slim() : path === 'backup' ? await backupAll() : await drain());
     }
     // ---- appels de l'app ----
     const project = String(body.project || '');
@@ -259,6 +299,10 @@ Deno.serve(async (req) => {
       if (!who.rights.manage) return json({ error: 'rights' }, 403);
       if (!(await rpc('drive_link_get', { p: project }))) return json({ error: 'nolink' }, 404);
       return json({ ok: true, queued: await rpc('drive_backfill', { p: project }) });
+    }
+    if (path === 'backup_now') { // un responsable lance la sauvegarde de son projet tout de suite
+      if (!who.rights.manage) return json({ error: 'rights' }, 403);
+      return json(await backupProject(project));
     }
     if (path === 'disconnect') {
       if (!who.rights.manage) return json({ error: 'rights' }, 403);

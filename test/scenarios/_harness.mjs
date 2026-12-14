@@ -36,7 +36,7 @@ export const S = { owner: false, freeze: false, inactive: false, auth: null, drv
 function api(url, method, body) {
   const u = new URL(url), path = u.pathname;
   if (S.auth) { const a = S.auth(path, method, body, u); if (a !== undefined) return a; } // scénario de connexion
-  if (path.startsWith('/auth/v1/user')) return { id: ME, email: 'marc.dubois@example.com', aud: 'authenticated', role: 'authenticated', factors: [] };
+  if (path.startsWith('/auth/v1/user')) return { id: ME, email: 'marc.dubois@example.com', aud: 'authenticated', role: 'authenticated', factors: [{ id: 'f1', factor_type: 'totp', status: 'verified', friendly_name: 'Atlas' }] }; // double authentification déjà active (admin)
   if (path.startsWith('/auth/v1/')) return {};
   if (path === '/rest/v1/profiles') {
     const id = (u.searchParams.get('id') || '').replace('eq.', ''), x = people.find(p => p[0] === id) || people[0];
@@ -49,7 +49,8 @@ function api(url, method, body) {
   if (path === '/rest/v1/rpc/directory') return rows.filter(r => rows.some(m => m.id === ME && m.project === r.project)).map(r => ({ id: r.id, name: r.name, job: r.job, company: r.company, role: r.role, projects: [r.project], manager: null, project: r.project }))
     .concat([{ id: uid(99), name: 'Équipe Atlas', job: null, company: null, role: null, projects: [], manager: null, project: null }]);
   if (path === '/rest/v1/rpc/link_info') return { ok: true, note: 'Projet de démonstration', expires: '2026-12-31', copy: false, locks: {} };
-  if (path === '/rest/v1/rpc/drive_status') return S.drv.on ? { connected: true, provider: 'google', folder: 'Atlas – Chantier A', url: 'https://drive.google.com/drive/folders/x', at: '2026-12-12T12:00:00Z', by: 'Marc Dubois', files: S.drv.files, error: S.drv.err, folders: S.drv.folders || {}, slim: S.drv.slim || 0, saved: S.drv.saved || 0 } : null;
+  if (path === '/rest/v1/rpc/drive_status') return S.drv.on ? { connected: true, provider: 'google', folder: 'Atlas – Chantier A', url: 'https://drive.google.com/drive/folders/x', at: '2026-12-12T12:00:00Z', by: 'Marc Dubois', files: S.drv.files, error: S.drv.err, folders: S.drv.folders || {}, slim: S.drv.slim || 0, saved: S.drv.saved || 0, backup: S.drv.backup || null } : null;
+  if (path === '/functions/v1/drive/backup_now') { S.drv.backupNow = body; S.drv.backup = { at: new Date().toISOString(), docs: 193, bytes: 52000, ok: true, note: '193 fiches relues et identiques', n: 1 }; return { ok: true, docs: 193, bytes: 52000, note: '193 fiches relues et identiques' }; }
   if (path === '/functions/v1/drive/start') { S.drv.started = true; return { url: MOCK.replace(/\/$/, '') + '/fake-google' }; }
   if (path === '/functions/v1/drive/upload') { S.drv.last = body.data; S.drv.uploads.push(body.name + ' [doc ' + body.docId + '] (' + Math.round(body.data.length * 0.75 / 1024) + ' Ko)'); return { ok: true, url: 'https://drive.google.com/file/d/GID123/view', id: 'GID123', name: body.name + (/word/.test(body.mime) ? '.docx' : '.pdf') }; }
   if (path === '/functions/v1/drive/disconnect') { S.drv.on = false; return { ok: true }; }
@@ -112,7 +113,7 @@ export async function start({ loggedIn = true, viewport = { width: 390, height: 
   await page.evaluateOnNewDocument((s) => {
     localStorage.setItem('lang', 'fr'); localStorage.setItem('guideSeen', '1');
     if (s) localStorage.setItem('prt-hse-auth', JSON.stringify(s));
-  }, loggedIn ? { access_token: JWT, refresh_token: 'r', token_type: 'bearer', expires_in: 86400 * 30, expires_at: exp, user: { id: ME, email: 'marc.dubois@example.com', aud: 'authenticated', role: 'authenticated', factors: [] } } : null);
+  }, loggedIn ? { access_token: JWT, refresh_token: 'r', token_type: 'bearer', expires_in: 86400 * 30, expires_at: exp, user: { id: ME, email: 'marc.dubois@example.com', aud: 'authenticated', role: 'authenticated', factors: [{ id: 'f1', factor_type: 'totp', status: 'verified', friendly_name: 'Atlas' }] } } : null);
   const ev = (f, ...a) => page.evaluate(f, ...a);
   const go = async h => { await ev(x => { location.hash = x; }, h); await sleep(1600); };
   const reload = async () => { await page.reload({ waitUntil: 'networkidle0' }); await sleep(3500); };
