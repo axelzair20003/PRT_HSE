@@ -9,7 +9,11 @@ const U = `http://localhost:${srv.address().port}/`;
 const br = await puppeteer.launch({ executablePath: process.env.CHROME, args: ['--no-sandbox'] }); const pg = await br.newPage(); await pg.setViewport({ width: 1400, height: 900 });
 const sl = ms => new Promise(r => setTimeout(r, ms)); const ev = f => pg.evaluate(f);
 await pg.goto(U, { waitUntil: 'load' }); await ev(() => { window.__mark = 1; });
-await pg.waitForFunction(() => !!navigator.serviceWorker.controller, { timeout: 60000 }); await sl(1500);
+const logs = []; pg.on('console', m => logs.push(m.type() + ': ' + m.text())); pg.on('pageerror', e => logs.push('erreur: ' + e.message));
+// machine de test lente (GitHub) : jusqu'à 3 minutes pour la première installation ; sinon on dit pourquoi
+const got = await pg.waitForFunction(() => !!navigator.serviceWorker.controller, { timeout: 180000 }).then(() => true, () => false);
+if (!got) { console.log('❌ Mise à jour sans rechargement surprise : le service worker ne s’installe pas', JSON.stringify(await ev(async () => { const r = await navigator.serviceWorker.getRegistration(); return { reg: !!r, active: r?.active?.state, installing: r?.installing?.state, waiting: r?.waiting?.state, caches: await caches.keys() }; })), logs.slice(-8)); process.exitCode = 1; await br.close(); srv.close(); process.exit(); }
+await sl(1500);
 const r = [];
 r.push(['1re installation : pas de rechargement', await ev(() => window.__mark === 1)]);
 await sl(15000); ver = 'B';
