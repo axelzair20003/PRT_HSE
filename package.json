@@ -1,16 +1,19 @@
 {
- "name": "prt-hse",
- "version": "1.0.0",
- "private": true,
- "type": "module",
- "scripts": {
-  "test": "node test/calc.test.mjs && node test/domain.test.mjs",
-  "smoke": "node test/smoke.mjs",
-  "build": "node scripts/build.mjs",
-  "check-build": "node scripts/build.mjs && git diff --exit-code --stat js/app.min.js css/atlas.min.css"
- },
- "devDependencies": {
-  "puppeteer-core": "^23.0.0",
-  "esbuild": "0.24.2"
- }
+  "name": "prt-hse",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "test": "node test/calc.test.mjs && node test/domain.test.mjs",
+    "smoke": "node test/smoke.mjs",
+    "scenarios": "node scripts/scenarios.mjs",
+    "test:all": "npm test && npm run smoke && npm run scenarios",
+    "build": "node scripts/build.mjs",
+    "check-build": "node scripts/build.mjs && git diff --exit-code --stat js/app.min.js css/atlas.min.css"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^23.0.0",
+    "esbuild": "0.24.2"
+  }
 }

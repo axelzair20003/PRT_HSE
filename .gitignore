@@ -1,1 +1,17 @@
 node_modules
+
+# Clés et réglages secrets : jamais sur GitHub (les vraies clés vivent dans les secrets Supabase)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+supabase/.temp/
+
+# Fichiers de travail locaux
+*.local
+*.log
+.DS_Store
+Thumbs.db
+/tmp/

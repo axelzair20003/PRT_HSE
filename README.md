@@ -1,5 +1,8 @@
 # PRT HSE — Site HSE Performance Rating Tool (PWA)
 
+> **Ligne de conduite du projet : [CAHIER_DES_CHARGES.md](CAHIER_DES_CHARGES.md)** (objectif, règles fixes, architecture, façon de travailler, tests).
+> Lancer en local : `npm install` puis `npm run dev` → http://localhost:5173 · Tous les tests : `npm run test:all`.
+
 Web app mobile hors ligne pour noter les sous-traitants selon le PRT (grille « PRT Subbies Friendly »).
 19 thèmes et 124 critères repris tels quels depuis l'Excel. Chaque inspection et chaque action est liée à un sous-traitant et à une épingle sur le plan.
 

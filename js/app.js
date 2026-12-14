@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.69.0';
+export const APP_VERSION = '5.70.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1200,6 +1200,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.70.0', 'Décembre 2026', ['Compte bloqué par l’administrateur : la barre d’envoi dit clairement pourquoi, au lieu de « réessayer ».', 'Tablette (debout et couchée) vérifiée sur tous les écrans à chaque version.']],
   ['5.69.0', 'Décembre 2026', ['Drive : les photos de plus de 30 jours dont l’original est confirmé dans le Drive du projet sont allégées sur Atlas (version légère d’environ 30 Ko) ; la place gagnée s’affiche dans la carte Drive.', 'Visionneuse photo : « Original (Drive) » affiche la pleine qualité depuis le Drive, sans compte Google.']],
   ['5.68.0', 'Décembre 2026', ['RAMS et plans de levage : le conducteur dépose son document (PDF ou Word), rangé dans le dossier de la fiche du Drive ; les approbateurs l’ouvrent dans l’app sans compte Google.', 'Document verrouillé pendant l’approbation ; à la validation finale, une fiche d’approbation (document, signatures, dates) est rangée à côté.', 'RAMS : le tableau des risques devient facultatif quand le document est déposé. Le remplissage par IA reste en option.', 'Téléphone : on peut glisser le doigt le long de la barre du bas, la pastille suit le doigt et on relâche sur l’onglet voulu.']],
   ['5.67.0', 'Décembre 2026', ['PDF automatiques dans le Drive : quand un permis est approuvé ou un incident clôturé, son PDF est rangé tout seul dans le dossier de la fiche et son lien s’ajoute à la fiche.']],
@@ -12774,7 +12775,7 @@ function drawSync(st = cloud.status) {
   const off = st.state === 'offline', err = st.state === 'error', n = st.pending || 0;
   const show = cloud.enabled && (off || err || (n > 0 && st.state !== 'syncing'));
   nb.className = show ? (off ? 'on off' : err ? 'on err' : 'on run') : ''; nb.setAttribute('aria-hidden', show ? 'false' : 'true'); nb.tabIndex = show ? 0 : -1;
-  nb.innerHTML = show ? `<i></i>${esc(off ? (n ? `Hors ligne · ${n} saisie${n > 1 ? 's' : ''} gardée${n > 1 ? 's' : ''} sur le téléphone` : 'Hors ligne · vos saisies restent sur le téléphone') : err ? (n ? `${n} en attente · toucher pour réessayer` : 'Envoi impossible · toucher pour réessayer') : `${n} en attente d’envoi`)}` : '';
+  nb.innerHTML = show ? `<i></i>${esc(off ? (n ? `Hors ligne · ${n} saisie${n > 1 ? 's' : ''} gardée${n > 1 ? 's' : ''} sur le téléphone` : 'Hors ligne · vos saisies restent sur le téléphone') : err ? (/bloqué/i.test(st.error || '') ? st.error : n ? `${n} en attente · toucher pour réessayer` : 'Envoi impossible · toucher pour réessayer') : `${n} en attente d’envoi`)}` : '';
   document.querySelectorAll('.sync-pill').forEach(el => {
     const l = syncLabel(st); if (!l) { el.hidden = true; return; }
     el.hidden = false; el.className = 'sync-pill ' + l.cls; el.innerHTML = `<i></i>${esc(l.txt)}`;

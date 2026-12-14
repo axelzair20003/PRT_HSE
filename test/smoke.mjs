@@ -19,7 +19,10 @@ const server = createServer(async (req, res) => {
 const URL0 = `http://localhost:${server.address().port}/`;
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const fails = [];
-for (const vp of [{ name: 'téléphone', width: 390, height: 844, isMobile: true, hasTouch: true }, { name: 'PC', width: 1440, height: 900 }]) {
+// v5.70 : tablette ajoutée (iPad debout et couché) ; chaque écran ne doit jamais déborder sur le côté
+const VPS = [{ name: 'téléphone', width: 390, height: 844, isMobile: true, hasTouch: true }, { name: 'tablette', width: 820, height: 1180, isMobile: true, hasTouch: true },
+  { name: 'tablette couchée', width: 1180, height: 820, isMobile: true, hasTouch: true }, { name: 'PC', width: 1440, height: 900 }];
+for (const vp of VPS) {
   const page = await browser.newPage(); await page.setBypassServiceWorker(true); await page.setViewport(vp);
   let cur = ''; page.on('pageerror', e => fails.push(`${vp.name} ${cur || 'accueil'} : ${e.message}`));
   await page.goto(URL0, { waitUntil: 'networkidle0' });
@@ -46,6 +49,8 @@ for (const vp of [{ name: 'téléphone', width: 390, height: 844, isMobile: true
     const txt = await page.evaluate(() => (document.querySelector('#view')?.innerText || '').trim());
     if (txt.length < 5) fails.push(`${vp.name} ${r || 'accueil'} : écran vide`);
     if (/introuvable/i.test(txt.slice(0, 80))) fails.push(`${vp.name} ${r || 'accueil'} : écran introuvable`);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    if (over > 2) fails.push(`${vp.name} ${r || 'accueil'} : déborde de ${over} px sur le côté`);
   }
   await page.close();
 }
@@ -83,4 +88,4 @@ for (const vp of [{ name: 'téléphone', width: 390, height: 844, isMobile: true
 }
 await browser.close(); server.close();
 if (fails.length) { console.error('ÉCHEC\n' + fails.join('\n')); process.exit(1); }
-console.log('Test de fumée OK : 41 écrans × téléphone et PC + 4 parcours clés, aucune erreur');
+console.log('Test de fumée OK : 41 écrans × téléphone, tablette (debout et couchée) et PC + 4 parcours clés, aucune erreur ni débordement');

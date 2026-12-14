@@ -1,4 +1,5 @@
-# À chaque envoi sur GitHub : calculs PRT + test de fumée de tous les écrans (téléphone et PC).
+# À chaque envoi sur GitHub : calculs PRT, test de fumée de tous les écrans (téléphone, tablette, PC) et scénarios complets
+# (connexion, double authentification, Drive, documents, barre du bas…).
 # Une croix rouge sur GitHub = une version cassée à ne pas publier.
 name: Tests
 on: [push, pull_request]
@@ -13,4 +14,6 @@ jobs:
       - run: npm run check-build   # le fichier regroupé doit correspondre au code
       - run: npm test
       - run: npm run smoke
+        env: { CHROME: /usr/bin/google-chrome }
+      - run: npm run scenarios
         env: { CHROME: /usr/bin/google-chrome }
