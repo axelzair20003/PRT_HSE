@@ -11,7 +11,8 @@ await (await page.$('[data-docput]')).uploadFile(join(FIX, 'plan.pdf')); await s
 const l1 = await ev(async id => (await (await import('/js/db.js')).get('lifts', id)), lid);
 check('document envoyé au Drive avec le bon nom', S.drv.uploads.some(u => /Levage_LP-016_R1/.test(u) && u.includes(lid)), S.drv.uploads);
 check('fiche reliée au document', l1.docFile?.gid === 'GID123' && !!l1.link, l1.docFile);
-await go('#/'); await ev(async ([id, ME]) => { const db = await import('/js/db.js'); const l = await db.get('lifts', id); Object.assign(l, { status: 'pending', approver: ME, step: 1 }); await db.put('lifts', l); }, [lid, ME]);
+// le conducteur l'a demandé, je suis le dernier à signer (jamais son propre plan, comme le serveur)
+await go('#/'); await ev(async ([id, ME]) => { const db = await import('/js/db.js'); const l = await db.get('lifts', id); Object.assign(l, { status: 'pending', approver: ME, step: 1, owner: '00000000-0000-4000-8000-000000000002', approvals: [{ step: 0, by: '00000000-0000-4000-8000-000000000001', at: '2026-12-14T08:00:00Z' }] }); await db.put('lifts', l); }, [lid, ME]);
 await go('#/lift/' + lid);
 check('document verrouillé pendant l’approbation', !(await ev(() => !!document.querySelector('[data-docput]'))) && /verrouillé/.test(await ev(() => document.querySelector('.doc-box')?.innerText || '')));
 await ev(() => document.querySelector('[data-docopen]').click()); await sleep(4000);

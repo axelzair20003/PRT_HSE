@@ -4046,3 +4046,11 @@ button.card.notice { width: 100%; text-align: left; font: inherit; color: inheri
 
 /* v5.75 : bandeau hors ligne sur une ligne, collé sous la barre du haut, sans cacher la recherche ni les filtres */
 @media (max-width: 1023px) { #net-bar { top: calc(var(--safe-t) + 50px); } #net-bar:not(.on) { transform: translate(-50%, -8px); } }
+/* v5.76 : nouvelle version prête — petit bouton en bas, l'utilisateur choisit quand recharger */
+#upd-bar { position: fixed; z-index: 26; left: 50%; bottom: calc(var(--safe-b) + 96px); transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; min-height: 40px; max-width: calc(100vw - 24px);
+  padding: 8px 16px; border: 0; border-radius: 99px; background: var(--brand); color: #fff; font-family: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; box-shadow: 0 6px 18px rgba(16,24,40,.25); cursor: pointer; animation: upd-in 240ms var(--ease-out, ease); }
+#upd-bar:disabled { opacity: .7; }
+#upd-bar:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
+@keyframes upd-in { from { opacity: 0; transform: translate(-50%, 10px); } }
+@media (min-width: 1024px) { #upd-bar { left: auto; right: 24px; bottom: 24px; transform: none; } @keyframes upd-in { from { opacity: 0; transform: translateY(10px); } } }
+@media (prefers-reduced-motion: reduce) { #upd-bar { animation: none; } }

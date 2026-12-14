@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.75.0';
+export const APP_VERSION = '5.76.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -710,6 +710,8 @@ const flowIds = (kind, proj = PROJECT) => { if (kind === 'rams') return FLOW_DEF
 const REL_L = { up: 'du niveau au-dessus du demandeur', same: 'de l’entreprise qui demande' }, REL_S = { up: 'niv. +1', same: 'même ent.' };
 const flowStep = (id, proj = PROJECT) => /^@(up|same):/.test(id) ? (([rel, job]) => ({ id, job, rel, l: `${jobName(job, proj) || job} ${REL_L[rel]}`, s: `${(jobName(job, proj) === cloud.JOBS[job] && FLOW_SHORT[job]) || jobName(job, proj) || job} · ${REL_S[rel]}` }))(id.slice(1).split(':')) : id === '@lift' ? { id, lift: true, l: 'Lift director', s: 'Lift director' } : id === '@client' ? { id, jobs: CLIENT_JOBS, l: 'Client', s: 'Client' }
   : { id, job: id, l: jobName(id, proj) || 'Fonction', s: (jobName(id, proj) === cloud.JOBS[id] && FLOW_SHORT[id]) || jobName(id, proj) || 'Fonction' };
+/** v5.76 : comme le serveur — seule la personne désignée signe ou refuse, jamais le demandeur, jamais deux fois la même personne (un admin ne signe pas à la place d'un autre) */
+function mayApprove(r) { return r?.status === 'pending' && !!r.approver && r.approver === cloud.uid() && r.owner !== cloud.uid() && !(r.approvals || []).some(a => a.by === cloud.uid()); }
 const flowOf = (kind, proj = PROJECT) => flowIds(kind, proj).map(id => flowStep(id, proj));
 /** v5.31 : types de documents du projet (en plus des permis, RAMS et plans de levage) */
 const docTypesOf = (proj = PROJECT) => (Array.isArray(proj?.docTypes) ? proj.docTypes : []).filter(t => t && t.id && !t.off);
@@ -1200,6 +1202,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.76.0', 'Décembre 2026', ['Mise à jour sans surprise : l’app ne se recharge plus toute seule pendant l’utilisation. Elle s’installe à l’ouverture ou quand on quitte l’app ; sinon un bouton « Nouvelle version prête · Recharger » laisse choisir le moment.', 'Permis, RAMS et plans de levage : seule la personne désignée pour l’étape voit « Approuver / Refuser » — jamais le demandeur ni quelqu’un qui a déjà signé, comme le contrôle du serveur.']],
   ['5.75.0', 'Décembre 2026', ['Sans réseau, le bandeau « Hors ligne » apparaît tout de suite et compte chaque saisie gardée sur le téléphone ; il tient sur une ligne et ne cache plus la recherche. Au retour du réseau, tout part seul.']],
   ['5.74.0', 'Décembre 2026', ['Menu de gauche replié sur ordinateur plus propre : seules les icônes restent, sans bout de texte à côté, et un seul trait sépare les groupes.']],
   ['5.73.0', 'Décembre 2026', ['Sauvegarde hors du serveur : chaque dimanche, une copie complète du projet (fiches, entreprises, membres) est rangée dans le dossier « Sauvegardes » du Drive, relue et vérifiée ; 12 semaines gardées. Bouton « Sauvegarder maintenant » dans la carte Drive.']],
@@ -4312,7 +4315,7 @@ async function vPermit(id) {
       ${(() => { const is = liftIssues(liftSel, p.startDate || todayISO()); return is.length ? `<div class="flow-refused" style="margin-top:8px">${ic('alert', 18)}<span><b>Levage non autorisé</b><small>${is.map(esc).join(' · ')}</small></span></div>` : ''; })()}`
       : !liftsOK.length ? '<p class="muted small" style="margin:8px 0 0">Aucun plan de levage validé : le conducteur le crée dans Levages, puis il est validé.</p>' : ''}
   </div>`;
-  const myTurn = p.status === 'pending' && (p.approver === cloud.uid() || admin);
+  const myTurn = mayApprove(p);
   setTop({ title: T.l, sub: p.ref, back: '#/permits' });
   const save = debounce(() => db.put('permits', p), 300);
   onCleanup(() => save.flush());
@@ -4771,7 +4774,7 @@ async function vRams(id) {
   const st = ramsState(r), admin = cloud.isAdmin() && cloud.enabled;
   const owner = !teamOn() || !r.owner || r.owner === cloud.uid();
   const edit = r.status === 'draft' && (owner || admin);
-  const myTurn = r.status === 'pending' && (r.approver === cloud.uid() || admin);
+  const myTurn = mayApprove(r);
   const canSign = st === 'approved' && (owner || admin || (teamOn() && r.supervisor === cloud.uid()));
   if (ramsTab.id !== id) { ramsTab.id = id; ramsTab.tab = edit ? 'sheet' : 'sum'; }
   setTop({ title: r.ref ? `RAMS ${r.ref}` : (!r.status || r.status === 'draft') ? 'Nouvelle RAMS' : 'RAMS', sub: r.name || '', back: '#/rams' });
@@ -11941,7 +11944,7 @@ async function vLift(id) {
   const { subs, subList, plans, planList } = await maps();
   const owner = !teamOn() || !l.owner || l.owner === cloud.uid(), admin = cloud.enabled && cloud.isAdmin();
   const edit = ['draft', 'refused'].includes(l.status) && (owner || admin) && (!cloud.enabled || cloud.canEdit('permit'));
-  const myTurn = l.status === 'pending' && (l.approver === cloud.uid() || admin);
+  const myTurn = mayApprove(l);
   // v4.86 : lifting plan validé → permis de levage (lifting plan + RAMS) → permis approuvé = levage autorisé
   const lperm = (await pAll('permits')).filter(p => !p.deleted && p.liftId === l.id && !['cancelled', 'refused'].includes(p.status)).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))[0] || null;
   const lpRams = lperm?.ramsId ? await db.get('rams', lperm.ramsId) : null;
@@ -12386,7 +12389,7 @@ setTimeout(hideBoot, 5000);
 })();
 
 /** Mise à jour automatique : la nouvelle version se télécharge en arrière-plan et s'installe toute seule
- *  à un moment sans risque (au démarrage, sur un écran de consultation, ou quand l'app passe en arrière-plan) */
+ *  à un moment sans risque (au démarrage ou quand l'app passe en arrière-plan) ; pendant l'utilisation, un bouton propose de recharger */
 function watchUpdates() {
   let applying = false, waiting = null;
   const busy = () => {
@@ -12402,7 +12405,15 @@ function watchUpdates() {
     try { sessionStorage.setItem('justUpdated', '1'); } catch { /* stockage indisponible */ }
     waiting.postMessage('skipWaiting');
   };
-  const tryApply = () => { if (waiting && (document.hidden || !busy())) apply(); };
+  // v5.76 : plus de rechargement surprise pendant l'utilisation (il pouvait tomber au milieu d'un retour en arrière) —
+  // l'app s'installe au démarrage ou quand elle passe en arrière-plan ; sinon un petit bouton propose de recharger
+  const offer = () => {
+    if (!waiting || applying || document.getElementById('upd-bar')) return;
+    const b = document.createElement('button'); b.type = 'button'; b.id = 'upd-bar'; b.setAttribute('aria-live', 'polite');
+    b.innerHTML = `${ic('download', 16)}<span>Nouvelle version prête · Recharger</span>`;
+    b.onclick = () => { b.disabled = true; apply(); }; document.body.append(b);
+  };
+  const tryApply = () => { if (!waiting) return; if (document.hidden) apply(); else offer(); };
   // v5.16 : bouton « Vérifier les mises à jour » (Réglages)
   checkForUpdate = async () => {
     try { const reg = await navigator.serviceWorker.getRegistration(); if (!reg) return 'ok'; await reg.update();
@@ -12414,14 +12425,15 @@ function watchUpdates() {
   const got = (w, atStart) => {
     if (!w || !navigator.serviceWorker.controller) return;
     waiting = w;
-    if (atStart) apply(); else tryApply();
+    if (atStart || (performance.now() < 15000 && !busy())) apply(); else tryApply(); // juste après l'ouverture : on installe ; ensuite on propose
   };
-  window.addEventListener('hashchange', () => setTimeout(tryApply, 400));
   window.addEventListener('atlas-unlocked', () => setTimeout(() => { if (waiting) apply(); }, 300));
   document.addEventListener('visibilitychange', tryApply);
   // dès qu'une nouvelle version prend la main : recharger une fois
   let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
+  // v5.76 : on ne recharge que si c'est l'app qui a lancé la mise à jour (la toute première installation ne recharge plus la page)
+  const hadCtrl = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && hadCtrl && navigator.serviceWorker.controller && sessionStorage.getItem('justUpdated')) { reloaded = true; location.reload(); } });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
     got(reg.waiting, true);
     reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') got(w, false); }); });

@@ -48,6 +48,7 @@ for (const vp of VPS) {
     await page.waitForFunction(() => (document.querySelector('#view')?.innerText || '').trim().length >= 5, { timeout: 3000 }).catch(() => {}); // premier affichage parfois plus lent (machine de test chargée)
     const txt = await page.evaluate(() => (document.querySelector('#view')?.innerText || '').trim());
     if (txt.length < 5) fails.push(`${vp.name} ${r || 'accueil'} : écran vide`);
+    if (/^Erreur\s*:/m.test(txt)) fails.push(`${vp.name} ${r || 'accueil'} : l’écran affiche une erreur → ${txt.slice(0, 120)}`); // v5.76 : un écran planté n'est pas « vide » mais n'est pas bon non plus
     if (/introuvable/i.test(txt.slice(0, 80))) fails.push(`${vp.name} ${r || 'accueil'} : écran introuvable`);
     const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     if (over > 2) fails.push(`${vp.name} ${r || 'accueil'} : déborde de ${over} px sur le côté`);

@@ -1,6 +1,6 @@
 // Service worker : tout le code de l'app est mis en cache → fonctionnement 100 % hors ligne.
 // Pour publier une mise à jour : modifier CACHE (ex. v1.0.1), puis rouvrir l'app 2 fois.
-const CACHE = 'prt-hse-v5.75.0';
+const CACHE = 'prt-hse-v5.76.0';
 // v5.56 : deux réserves. Le code de l'app (petit, change à chaque version) est retéléchargé à chaque mise à jour ;
 // les bibliothèques, icônes et modèles (lourds, ne changent presque jamais) sont gardés d'une version à l'autre.
 // Si un fichier de vendor/, icons/ ou assets/ change, augmenter LIBS (ex. atlas-libs-2).
@@ -14,12 +14,11 @@ const LIB_FILES = [
 // Rien de confidentiel dans cette liste : le plan du chantier n'est jamais publié avec l'app.
 // ⚠️ Ne lister ici QUE des fichiers présents dans le dépôt : un fichier absent bloque l'installation des mises à jour.
 self.addEventListener('install', e => {
-  // la nouvelle version s'installe et prend la main tout de suite (plus besoin de rouvrir l'app plusieurs fois)
   e.waitUntil(Promise.all([
     caches.open(CACHE).then(c => c.addAll(FILES)),
     // bibliothèques : seulement celles qui manquent (rien à retélécharger d'une version à l'autre)
     caches.open(LIBS).then(async c => { for (const f of LIB_FILES) if (!(await c.match(f))) await c.add(f); }),
-  ]).then(() => self.skipWaiting()));
+  ])); // v5.76 : la nouvelle version attend que l'app la lance (au démarrage, en arrière-plan ou par le bouton « Recharger ») — plus de rechargement en plein travail
 });
 // la page demande l'activation quand l'utilisateur touche « Mettre à jour »
 self.addEventListener('message', e => { if (e.data === 'skipWaiting') self.skipWaiting(); });
