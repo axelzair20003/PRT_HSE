@@ -109,6 +109,7 @@ Les grandes décisions sont notées ici :
 - **v5.75** : hors ligne — bandeau immédiat avec le nombre de saisies gardées, sur une ligne ; scénario « hors-ligne » (saisie sans réseau → envoi automatique au retour).
 - **v5.74** : menu de gauche replié (PC) propre — icônes seules, un seul trait entre les groupes ; scénario « menu-replie ».
 - **v5.73** : sauvegarde complète de chaque projet dans son Drive chaque dimanche, relue et vérifiée, 12 semaines ; restauration possible côté serveur.
+- **v5.79** (serveur) : connecteur Claude — `questions_permis` (types et questions du formulaire, lus comme dans l'app) et `preparer_permis` (brouillon seulement : l'envoi et les signatures restent dans l'app) ; types de permis générés par `npm run build` ; test `test/mcp.test.mjs`.
 - **v5.78** (serveur) : tables lisibles et modifiables dans Supabase (schéma « atlas »), journal des cases modifiées ; remplacent les vues en lecture seule de la v5.72.
 - **v5.72** : base lisible (schéma « vues » dans Supabase, 15 vues en français), index reconstruits, annuaire et droits durcis.
 - **v5.71** : plan épuré (une seule barre, panneau caché s'il est vide, commandes tactiles discrètes).
