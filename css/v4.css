@@ -4058,3 +4058,13 @@ button.card.notice { width: 100%; text-align: left; font: inherit; color: inheri
 .ck-body { flex: 1; grid-template-rows: auto auto auto 1fr; }
 .ck-acts { align-self: end; }
 .ck-plan { overflow: hidden; } .ck-plan img { position: absolute; inset: 0; } /* la photo du plan ne pousse plus la carte : même hauteur avec ou sans plan */
+/* v5.81 : prévision du vent pour un levage */
+.wx { display: grid; gap: 8px; margin: 8px 0 4px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #1565C0 7%, var(--surface)); }
+.wx p { display: flex; gap: 8px; align-items: flex-start; margin: 0; line-height: 1.4; }
+.wx p > svg { flex: none; margin-top: 2px; color: #1565C0; }
+.wx small { font-size: 13px; }
+.wx .wx-v { padding: 6px 8px; border-radius: 8px; font-size: 14px; }
+.wx .wx-v.bad { background: color-mix(in srgb, #C62828 12%, var(--surface)); color: #9A1C1C; }
+.wx .wx-v.ok { background: color-mix(in srgb, #2E7D32 10%, var(--surface)); color: #1B5E20; }
+.wx .wx-v.warn { background: color-mix(in srgb, #E8590C 12%, var(--surface)); color: #9A3A08; }
+.wx [data-wx] { justify-self: start; min-height: 44px; }

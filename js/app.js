@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.77.0';
+export const APP_VERSION = '5.81.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1202,6 +1202,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.81.0', 'Décembre 2026', ['Permis de levage : le vent prévu se remplit depuis la météo pour les dates et heures du permis (rafales au sol et vent à 120 m, le pire des deux), avec la source et l’heure de la prévision. Alerte rouge et envoi bloqué si la limite du plan de levage est dépassée ; la valeur reste modifiable à la main.']],
   ['5.77.0', 'Décembre 2026', ['Configuration : cartes de chantier alignées — même hauteur avec ou sans plan, boutons au même niveau.']],
   ['5.76.0', 'Décembre 2026', ['Mise à jour sans surprise : l’app ne se recharge plus toute seule pendant l’utilisation. Elle s’installe à l’ouverture ou quand on quitte l’app ; sinon un bouton « Nouvelle version prête · Recharger » laisse choisir le moment.', 'Permis, RAMS et plans de levage : seule la personne désignée pour l’étape voit « Approuver / Refuser » — jamais le demandeur ni quelqu’un qui a déjà signé, comme le contrôle du serveur.']],
   ['5.75.0', 'Décembre 2026', ['Sans réseau, le bandeau « Hors ligne » apparaît tout de suite et compte chaque saisie gardée sur le téléphone ; il tient sur une ligne et ne cache plus la recherche. Au retour du réseau, tout part seul.']],
@@ -4357,7 +4358,7 @@ async function vPermit(id) {
     </div>
     ${liftBox}
     <div class="section-head"><span>Questions · ${esc(T.l)}</span></div>
-    <div class="card" id="p-type">${T.f.map(f => `<div data-fk="${esc(f.k)}" ${qShown(f, p.x) ? '' : 'hidden'}>${fieldHTML(f, p.x[f.k], !edit)}${whyHTML(f, p.x, edit)}</div>`).join('') || '<p class="muted">Pas de question propre à ce type.</p>'}
+    <div class="card" id="p-type">${T.f.map(f => `<div data-fk="${esc(f.k)}" ${qShown(f, p.x) ? '' : 'hidden'}>${fieldHTML(f, p.x[f.k], !edit)}${f.k === 'windFc' && p.type === 'lifting' ? wxHTML(p, edit, liftSel?.windMax ?? null) : ''}${whyHTML(f, p.x, edit)}</div>`).join('') || '<p class="muted">Pas de question propre à ce type.</p>'}
       ${(() => { const old = edit ? [] : Object.entries(p.x || {}).filter(([k, v]) => !isEmpty(v) && typeof v !== 'object' && !T.f.some(f => f.k === k)); return old.length ? `<p class="muted small" style="margin:10px 0 4px">Réponses d’une version précédente du formulaire</p>${old.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${esc(v === true ? 'Yes' : v === false ? 'No' : String(v))}</b></div>`).join('')}` : ''; })()}</div>
     <div class="section-head"><span>Location of Works</span><span class="muted small">${planId ? esc(plans[planId]?.name || '') : ''}</span></div>
     <div class="card">
@@ -4374,6 +4375,17 @@ async function vPermit(id) {
   if (edit) reqProgress(view);
   bindFields($('#p-common'), p, flush => flush ? save.flush() : save());
   bindFields($('#p-type'), p.x, flush => { $('#p-type').querySelectorAll('[data-fk]').forEach(el => { const f = T.f.find(q => q.k === el.dataset.fk); if (f) { el.hidden = !qShown(f, p.x); const w = el.querySelector('[data-why]'); if (w) w.hidden = !badAns(f, p.x[f.k]); } }); flush ? save.flush() : save(); });
+  if (edit && p.type === 'lifting' && $('#p-wx')) { // v5.81
+    const box = () => { const el = $('#p-wx'); if (el) el.outerHTML = wxHTML(p, true, liftSel?.windMax ?? null); };
+    const get = async (quiet) => { const b = $('#p-wx [data-wx]'); if (b) b.disabled = true;
+      try { const w = await windForecast(p); const keep = p.wx && p.x.windFc != null && +p.x.windFc !== p.wx.val && +p.x.windFc > w.val; p.wx = w; if (!keep) p.x.windFc = w.val;
+        const i = $('#p-type [data-x="windFc"]'); if (i) i.value = p.x.windFc; save.flush(); box(); reqProgress(view); }
+      catch (e) { if (!quiet) toast(e.message, 4500); if (b) b.disabled = false; } };
+    $('#p-type').addEventListener('click', e => { if (e.target.closest('[data-wx]')) get(false); });
+    $('#p-type').addEventListener('input', e => { if (e.target.dataset.x === 'windFc') box(); });
+    $('#p-common').addEventListener('change', e => { if (['startDate', 'startTime', 'endDate', 'endTime'].includes(e.target.dataset.x) && p.wx) box(); });
+    if (p.x.windFc == null && navigator.onLine && PROJECT?.geo) get(true); // rempli tout seul à l'ouverture quand la position du chantier est connue
+  }
   $('#p-liftsel')?.addEventListener('change', e => {
     const l = liftsOK.find(x => x.id === e.target.value); p.liftId = l?.id || null;
     if (l) Object.assign(p.x, { planNo: [l.ref, l.rev].filter(Boolean).join(' '), planApproved: true, whatLifted: p.x.whatLifted || l.title || '', supName: p.x.supName || l.supName || '' });
@@ -4541,6 +4553,37 @@ function whyHTML(f, x, edit) {
   const on = badAns(f, x[f.k]);
   return `<div class="why" data-why="${esc(f.k)}" ${on ? '' : 'hidden'}>${edit ? `<label class="f">${f.t === 'multi' ? 'Toutes les conditions ne sont pas remplies : pourquoi ? Mesures prises' : 'Réponse à risque : pourquoi ? Mesures prises'} <span class="req">*</span></label><textarea class="in" data-x="${esc(whyKey(f))}" rows="2" placeholder="Chaque signataire verra cette réponse en rouge et décidera.">${esc(x[whyKey(f)] || '')}</textarea>`
     : `<p class="why-ro"><b>Justification :</b> ${esc(x[whyKey(f)] || '—')}</p>`}</div>`;
+}
+// v5.81 : vent prévu pour un levage, rempli depuis la prévision météo (Open-Meteo, gratuit, sans clé) ; la personne peut corriger
+const wxPeriod = p => { const d0 = p.startDate || todayISO(); return { d0, d1: p.endDate && p.endDate >= d0 ? p.endDate : d0, t0: p.startTime || '07:00', t1: p.endTime || '17:00' }; };
+const wxKey = q => `${q.d0} ${q.t0} → ${q.d1} ${q.t1}`;
+const wxPlace = () => new Promise((ok, ko) => { const g = PROJECT?.geo; if (g?.lat != null) return ok({ lat: +g.lat, lon: +g.lon, proj: true });
+  if (!navigator.geolocation) return ko(new Error('Position du chantier inconnue'));
+  navigator.geolocation.getCurrentPosition(r => ok({ lat: r.coords.latitude, lon: r.coords.longitude, proj: false }), () => ko(new Error('Position refusée : autorise la localisation une fois sur le chantier')), { timeout: 10000, maximumAge: 6e5 }); });
+async function windForecast(p) {
+  const q = wxPeriod(p), last = new Date(Date.now() + 15 * 864e5).toISOString().slice(0, 10);
+  if (q.d0 < todayISO()) throw new Error('Date de début passée');
+  if (q.d0 > last) throw new Error(`Prévision disponible à partir du ${dateFR(new Date(new Date(q.d0).getTime() - 15 * 864e5).toISOString().slice(0, 10))}`);
+  const at = await wxPlace();
+  if (!at.proj && cloud.isAdmin() && PROJECT) { const pr = await db.get('projects', PROJECT.id); if (pr && !pr.geo) { pr.geo = { lat: +at.lat.toFixed(4), lon: +at.lon.toFixed(4) }; await db.put('projects', pr); PROJECT.geo = pr.geo; } } // l'admin, sur place, fixe la position du chantier une fois
+  const u = `https://api.open-meteo.com/v1/forecast?latitude=${at.lat.toFixed(3)}&longitude=${at.lon.toFixed(3)}&hourly=wind_gusts_10m,wind_speed_120m&wind_speed_unit=kmh&timezone=auto&start_date=${q.d0}&end_date=${q.d1 > last ? last : q.d1}`;
+  const r = await fetch(u, { signal: AbortSignal.timeout?.(10000) }); if (!r.ok) throw new Error('Service météo indisponible');
+  const h = (await r.json()).hourly || {}, a = `${q.d0}T${q.t0}`, b = `${q.d1}T${q.t1}`;
+  const ix = (h.time || []).map((t, i) => [t, i]).filter(([t]) => t.slice(0, 13) >= a.slice(0, 13) && t <= b).map(([, i]) => i);
+  if (!ix.length) throw new Error('Pas de prévision pour ces heures');
+  const mx = k => Math.max(...ix.map(i => +h[k]?.[i] || 0)), gust = Math.round(mx('wind_gusts_10m')), w120 = Math.round(mx('wind_speed_120m'));
+  const top = ix.reduce((m, i) => Math.max(+h.wind_gusts_10m[i] || 0, +h.wind_speed_120m[i] || 0) > Math.max(+h.wind_gusts_10m[m] || 0, +h.wind_speed_120m[m] || 0) ? i : m, ix[0]);
+  return { val: Math.max(gust, w120), gust, w120, peak: h.time[top].replace('T', ' '), for: wxKey(q), at: new Date().toISOString(), src: 'Open-Meteo', here: !at.proj };
+}
+function wxHTML(p, edit, lim) {
+  const w = p.wx, v = p.x?.windFc, stale = w && w.for !== wxKey(wxPeriod(p)), manual = w && v != null && +v !== w.val, over = lim != null && v != null && +v > +lim;
+  const info = w ? `<b>${w.val} km/h</b> au pire : rafales ${w.gust} km/h au sol, vent ${w.w120} km/h à 120 m de haut (vers ${esc(dtFR(w.peak))})` : '';
+  const src = w ? `<small class="muted">Prévision ${esc(w.src)} du ${esc(dtFR(w.at))} pour ${esc(w.for.replace(/(\d{4}-\d\d-\d\d)/g, d => dateFR(d).slice(0, 5)))}${w.here ? ' · position du téléphone' : ''}${manual ? ` · <b>valeur corrigée à la main</b>` : ''}</small>` : '';
+  const verdict = lim == null || v == null ? '' : over ? `<p class="wx-v bad">${ic('alert', 16)}<span><b>Levage interdit</b> : ${esc(v)} km/h &gt; limite ${esc(lim)} km/h du plan de levage. Reporte le levage.</span></p>` : `<p class="wx-v ok">${ic('check', 16)}<span>Sous la limite de ${esc(lim)} km/h du plan de levage</span></p>`;
+  if (!edit) return w || verdict ? `<div class="wx">${w ? `<p>${ic('wind', 18)}<span>${info}<br>${src}</span></p>` : ''}${verdict}</div>` : '';
+  return `<div class="wx" id="p-wx">${w ? `<p>${ic('wind', 18)}<span>${info}<br>${src}</span></p>` : `<p class="muted small">${ic('wind', 18)}<span>Le vent prévu se remplit depuis la météo pour les dates et heures du permis.</span></p>`}
+    ${stale ? '<p class="wx-v warn">Les dates ou heures ont changé : mets la prévision à jour.</p>' : ''}${verdict}
+    <button type="button" class="btn sm" data-wx>${ic('wind', 16)} ${w ? 'Mettre à jour la prévision' : 'Prévision météo'}</button></div>`;
 }
 function permitRiskHTML(T, p) {
   const L = riskList(T.f, p.x || {}), W = p.type === 'lifting' && p.x?.windFc != null && p.liftWind != null && p.x.windFc > p.liftWind;

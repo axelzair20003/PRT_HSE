@@ -32,7 +32,7 @@ const rows = [];
 for (const [id, name, email, ms] of people) for (const [pr, [role, job, company]] of Object.entries(ms)) rows.push({ id, name: id === ME ? name : name + XS, email, project: pr, role, job, company: company + XS, perms: PERMS[job] || {} });
 
 /** état partagé du faux serveur (chaque scénario le modifie) */
-export const S = { owner: false, freeze: false, inactive: false, auth: null, drv: { on: false, files: 0, err: null, uploads: [], started: false }, store: [], opened: null, sent: [] };
+export const S = { owner: false, freeze: false, inactive: false, auth: null, drv: { on: false, files: 0, err: null, uploads: [], started: false }, store: [], opened: null, sent: [], wx: null, wxUrls: [] };
 function api(url, method, body) {
   const u = new URL(url), path = u.pathname;
   if (S.auth) { const a = S.auth(path, method, body, u); if (a !== undefined) return a; } // scénario de connexion
@@ -99,6 +99,7 @@ export async function start({ loggedIn = true, viewport = { width: 390, height: 
   page.on('request', r => {
     const url = r.url();
     if (url.startsWith('https://api.pwnedpasswords.com/')) return r.respond({ status: 200, contentType: 'text/plain', body: '' }); // jamais de vrai appel réseau
+    if (url.startsWith('https://api.open-meteo.com/')) { S.wxUrls.push(url); const w = S.wx?.(url); return r.respond(w ? { status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(w) } : { status: 503, body: '' }); } // météo simulée
     if (!url.startsWith(MOCK)) return r.continue();
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': '*' };
     if (r.method() === 'OPTIONS') return r.respond({ status: 204, headers: cors });
