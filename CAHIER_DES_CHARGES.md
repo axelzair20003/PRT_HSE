@@ -98,6 +98,7 @@ Les grandes décisions sont notées ici :
 - **v5.67** : PDF automatique à l'approbation d'un permis et à la clôture d'un incident.
 - **v5.68** : document du conducteur (RAMS, levage) dans le Drive, ouvert sans compte Google, verrouillé, fiche d'approbation ; barre du bas à glisser.
 - **v5.69** : photos allégées sur Atlas 30 jours après la copie confirmée dans le Drive.
+- **v5.75** : hors ligne — bandeau immédiat avec le nombre de saisies gardées, sur une ligne ; scénario « hors-ligne » (saisie sans réseau → envoi automatique au retour).
 - **v5.74** : menu de gauche replié (PC) propre — icônes seules, un seul trait entre les groupes ; scénario « menu-replie ».
 - **v5.73** : sauvegarde complète de chaque projet dans son Drive chaque dimanche, relue et vérifiée, 12 semaines ; restauration possible côté serveur.
 - **v5.72** : base lisible (schéma « vues » dans Supabase, 15 vues en français), index reconstruits, annuaire et droits durcis.

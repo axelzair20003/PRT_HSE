@@ -32,7 +32,7 @@ const rows = [];
 for (const [id, name, email, ms] of people) for (const [pr, [role, job, company]] of Object.entries(ms)) rows.push({ id, name: id === ME ? name : name + XS, email, project: pr, role, job, company: company + XS, perms: PERMS[job] || {} });
 
 /** état partagé du faux serveur (chaque scénario le modifie) */
-export const S = { owner: false, freeze: false, inactive: false, auth: null, drv: { on: false, files: 0, err: null, uploads: [], started: false }, store: [], opened: null };
+export const S = { owner: false, freeze: false, inactive: false, auth: null, drv: { on: false, files: 0, err: null, uploads: [], started: false }, store: [], opened: null, sent: [] };
 function api(url, method, body) {
   const u = new URL(url), path = u.pathname;
   if (S.auth) { const a = S.auth(path, method, body, u); if (a !== undefined) return a; } // scénario de connexion
@@ -56,6 +56,7 @@ function api(url, method, body) {
   if (path === '/functions/v1/drive/disconnect') { S.drv.on = false; return { ok: true }; }
   if (path.startsWith('/rest/v1/rpc/')) return null;
   if (S.inactive && path === '/rest/v1/docs' && method !== 'GET') return { __status: 403, body: { code: '42501', message: 'new row violates row-level security policy for table "docs"' } }; // compte bloqué : le serveur refuse
+  if (path === '/rest/v1/docs' && method !== 'GET') S.sent.push(...[].concat(body)); // fiches reçues par le serveur (scénario hors ligne)
   if (path === '/rest/v1/docs') {
     const now = '2026-12-08T08:00:00Z', since = (u.searchParams.get('updated_at') || '').replace('gt.', '');
     if (method !== 'GET' || S.freeze || (since && since >= now)) return [];

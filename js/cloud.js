@@ -76,8 +76,11 @@ export async function init() {
   if (session) { BASE = await db.getMeta('profile'); MEMB = await db.getMeta('memberships', null); LEGACY = !MEMB; MEMB ||= {}; CUR = await db.getMeta('project'); applyProject();
     if (BASE) loadProfile(); else await Promise.race([loadProfile(), new Promise(r => setTimeout(r, 6000))]); }
   db.setBlobResolver(fetchBlob);
-  db.onWrite(store => { if (KIND[store]) syncSoon(); });
+  // v5.75 : sans réseau, le bandeau le dit tout de suite et compte chaque saisie gardée dès son enregistrement
+  const offNow = () => { if (enabled && session && !navigator.onLine) { emit({ state: 'offline' }); refreshPending().catch(() => {}); } };
+  db.onWrite(store => { if (KIND[store]) { offNow(); syncSoon(); } });
   window.addEventListener('online', () => syncSoon(300));
+  window.addEventListener('offline', offNow);
   window.addEventListener('prt:blob-deleted', async e => { const l = await db.getMeta('blobDeletes', []); if (!l.includes(e.detail)) { l.push(e.detail); await db.setMeta('blobDeletes', l); } });
   // v5.63 : synchro toutes les 60 s seulement quand l'app est à l'écran ; au retour, synchro tout de suite
   setInterval(() => { if (document.visibilityState !== 'hidden') syncSoon(0); }, 60_000);

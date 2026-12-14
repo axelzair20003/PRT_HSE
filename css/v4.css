@@ -1044,7 +1044,7 @@ button.who-row:active { background: var(--surface-2); }
 /* Bandeau hors ligne / en attente, visible sur tous les écrans */
 #net-bar { position: fixed; z-index: 25; left: 50%; top: calc(var(--safe-t) + 62px); transform: translate(-50%, -12px); opacity: 0; pointer-events: none;
   display: inline-flex; align-items: center; gap: 8px; max-width: calc(100vw - 24px); min-height: 34px; padding: 6px 14px; border: 0; border-radius: 99px;
-  font: 600 13px/1.25 inherit; color: #fff; background: var(--x-37474f); box-shadow: 0 4px 14px rgba(16,24,40,.2);
+  font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; background: var(--x-37474f); box-shadow: 0 4px 14px rgba(16,24,40,.2);
   transition: transform 220ms var(--ease-out, ease), opacity 220ms ease; }
 #net-bar.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 #net-bar i { width: 8px; height: 8px; border-radius: 99px; background: var(--x-ffb86b); flex: none; }
@@ -2239,7 +2239,7 @@ a.mf-row, a.mf-row:hover { text-decoration: none; color: var(--ink); }
 }
 @media (min-width: 1024px) { .done-bar { display: flex; justify-content: flex-end; } .done-bar .btn { width: auto; min-width: 220px; } }
 /* v4.97 : pastille d'envoi, zone de toucher agrandie sans changer son dessin */
-#net-bar { min-height: 36px; } #net-bar::after { content: ''; position: absolute; inset: -6px -4px; }
+#net-bar { min-height: 32px; } #net-bar::after { content: ''; position: absolute; inset: -6px -4px; }
 /* v4.98 : lisibilité en plein soleil (contraste d'au moins 4,5:1) */
 #tabbar a { color: #556072; }
 .obs-tag { color: color-mix(in srgb, var(--oc) 80%, #000); }
@@ -4043,3 +4043,6 @@ button.card.notice { width: 100%; text-align: left; font: inherit; color: inheri
 @media (hover: none) and (pointer: coarse) { .map-page .pv-ctrl [data-z="in"], .map-page .pv-ctrl [data-z="out"] { display: none; } }
 .map-page .mk-foot > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-page .map-key:not(:has(.mk-info)) .mk-foot { padding-right: 0; }
+
+/* v5.75 : bandeau hors ligne sur une ligne, collé sous la barre du haut, sans cacher la recherche ni les filtres */
+@media (max-width: 1023px) { #net-bar { top: calc(var(--safe-t) + 50px); } #net-bar:not(.on) { transform: translate(-50%, -8px); } }
