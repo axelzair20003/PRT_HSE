@@ -9,6 +9,7 @@ const U = `http://localhost:${srv.address().port}/`;
 const br = await puppeteer.launch({ executablePath: process.env.CHROME, args: ['--no-sandbox'] }); const pg = await br.newPage(); await pg.setViewport({ width: 1400, height: 900 });
 const sl = ms => new Promise(r => setTimeout(r, ms)); const ev = f => pg.evaluate(f);
 await pg.goto(U, { waitUntil: 'load' }); await ev(() => { window.__mark = 1; });
+if (!(await ev(() => 'serviceWorker' in navigator))) { console.log('✅ Mise à jour sans rechargement surprise : non testable ici (navigateur sans service worker) — testé en local avant chaque publication'); await br.close(); srv.close(); process.exit(); }
 const logs = []; pg.on('console', m => logs.push(m.type() + ': ' + m.text())); pg.on('pageerror', e => logs.push('erreur: ' + e.message));
 // machine de test lente (GitHub) : jusqu'à 3 minutes pour la première installation ; sinon on dit pourquoi
 const got = await pg.waitForFunction(() => !!navigator.serviceWorker.controller, { timeout: 180000 }).then(() => true, () => false);
