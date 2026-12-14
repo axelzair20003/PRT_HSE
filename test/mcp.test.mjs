@@ -9,6 +9,7 @@ const DB = {
     { id: 'p1', kind: 'project', deleted: false, owner: ME, project: 'p1', data: { name: 'Chantier A', code: 'CHA', companyIds: ['s1'], permitsOff: ['hv'] } },
     { id: 's1', kind: 'sub', deleted: false, project: 'p1', data: { name: 'Échafaudages Démo' } },
     { id: 'r1', kind: 'rams', deleted: false, project: 'p1', data: { ref: 'RAMS-007', name: 'Soudure garde-corps', status: 'approved' } },
+    { id: 'pl1', kind: 'plan', deleted: false, project: 'p1', data: { name: 'Vue', zones: [{ name: 'Zone B' }, { name: 'Zone A' }] } },
     { id: 'r2', kind: 'rams', deleted: false, project: 'p1', data: { ref: 'RAMS-008', name: 'Brouillon', status: 'draft' } },
   ],
 };
@@ -43,16 +44,22 @@ check('permis feu : nom, limite d’un jour, questions du formulaire de l’app'
 check('question conditionnelle décrite (« seulement si »)', () => assert.match(Q.questions.find(q => q.cle === 'hwOther').seulement_si, /Other/));
 check('RAMS approuvées proposées (pas les brouillons) et entreprises du projet', () => { const r = Q.champs_generaux.find(c => c.cle === 'rams'); assert.deepEqual(r.options, ['RAMS-007 · Soudure garde-corps']); assert.deepEqual(Q.champs_generaux.find(c => c.cle === 'entreprise').options, ['Échafaudages Démo']); });
 check('titulaire proposé par défaut : la personne connectée', () => assert.equal(Q.champs_generaux.find(c => c.cle === 'titulaire').defaut, 'Marc Dubois'));
+check('réponses toutes prêtes à toucher : Oui / Non / N/A et options exactes', () => { const d = Q.questions.find(q => q.cle === 'detection'); assert.deepEqual(d.choix, ['Oui', 'Non', 'N/A']); const h = Q.questions.find(q => q.cle === 'hwType'); assert.ok(h.plusieurs_reponses && h.choix.includes('Welding')); });
+check('texte à écrire seulement quand il n’y a pas de choix possible (nom du surveillant feu)', () => { assert.ok(Q.questions.find(q => q.cle === 'fireWatchName').a_ecrire); assert.ok(!Q.questions.find(q => q.cle === 'detection').a_ecrire); });
+check('dates proposées : aujourd’hui, demain, après-demain', () => { const c = Q.champs_generaux.find(x => x.cle === 'debut').choix; assert.equal(c.length, 3); assert.equal(c[0], new Date().toISOString().slice(0, 10)); });
+check('zones du plan proposées en boutons', () => assert.deepEqual(Q.champs_generaux.find(x => x.cle === 'zone').choix, ['Zone A', 'Zone B']));
+check('titulaire, entreprise et RAMS proposés en boutons', () => { assert.deepEqual(Q.champs_generaux.find(x => x.cle === 'titulaire').choix, ['Marc Dubois', 'Une autre personne']); assert.deepEqual(Q.champs_generaux.find(x => x.cle === 'entreprise').choix, ['Échafaudages Démo']); assert.ok(Q.champs_generaux.find(x => x.cle === 'rams').choix.length === 1); });
+check('questions regroupées en petites étapes (3 au plus) et consigne « boutons à toucher »', () => { assert.ok(Q.etapes.length >= 4 && Q.etapes.every(e => e.cles.length <= 4)); assert.match(Q.presentation, /boutons à toucher/); });
 let err = ''; try { await tool('questions_permis', { type: 'hv' }); } catch (e) { err = e.message; }
 check('type fermé sur le projet : refusé', () => assert.match(err, /inconnu ou fermé/));
 
 const r1 = await tool('preparer_permis', { type: 'hot', description: 'Soudure des garde-corps niveau 2', zone: 'Zone B', debut: '2026-12-15', entreprise: 'echafaudages demo', rams: 'RAMS-007',
-  reponses: { hwType: ['Welding'], detection: 'non', extType: ['AFFF Foam (Class A and B)'], extDue: '2027-03-01', fireWatchName: 'Jan Peeters', hwOther: 'x', inconnue: 1, equip: ['Flashback arrestors fitted', 'pas une option'] } });
+  reponses: { hwType: ['Welding'], detection: 'N/A', extType: ['AFFF Foam (Class A and B)'], extDue: '2027-03-01', fireWatchName: 'Jan Peeters', hwOther: 'x', inconnue: 1, equip: ['Flashback arrestors fitted', 'pas une option'] } });
 const p = DB.docs.find(d => d.kind === 'permit');
 check('brouillon créé, jamais envoyé ni signé', () => { assert.ok(r1.ok); assert.equal(p.data.status, 'draft'); assert.equal(p.data.step, 0); assert.equal(p.data.approver, null); assert.deepEqual(p.data.approvals, []); assert.equal(p.data.via, 'claude'); });
 check('au nom de la personne, sur le bon projet, référence PTW', () => { assert.equal(p.owner, ME); assert.equal(p.project, 'p1'); assert.match(p.data.ref, /^PTW-\d{6}-[A-Z2-9]{3}$/); });
 check('entreprise et RAMS reliées', () => { assert.equal(p.data.subId, 's1'); assert.equal(p.data.ramsId, 'r1'); });
-check('réponses converties (non → false, options exactes)', () => { assert.equal(p.data.x.detection, false); assert.deepEqual(p.data.x.hwType, ['Welding']); assert.equal(p.data.x.extDue, '2027-03-01'); });
+check('réponses converties (« N/A » → na, options exactes)', () => { assert.equal(p.data.x.detection, 'na'); assert.deepEqual(p.data.x.hwType, ['Welding']); assert.equal(p.data.x.extDue, '2027-03-01'); });
 check('option inventée refusée et signalée', () => { assert.equal(p.data.x.equip, undefined); assert.ok(r1.reponses_refusees.some(t => /Hot work equipment checks/.test(t))); });
 check('clé inconnue signalée', () => assert.deepEqual(r1.cles_inconnues, ['inconnue']));
 check('ce qui reste à compléter est renvoyé (questions obligatoires manquantes)', () => assert.ok(r1.encore_a_completer?.some(t => /Safety Checks/.test(t)), JSON.stringify(r1.encore_a_completer)));

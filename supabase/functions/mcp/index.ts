@@ -27,7 +27,7 @@ const TOOLS = [
       mesure_immediate: { type: 'string', description: 'Ce qui a été fait tout de suite (facultatif)' },
       zone: { type: 'string', description: 'Zone ou bâtiment (facultatif)' },
       projet: { type: 'string', description: 'Code du projet (ex. SAM2), obligatoire si la personne a plusieurs projets' } } }, annotations: { readOnlyHint: false, destructiveHint: false, title: 'Créer une observation' } },
-  { name: 'questions_permis', description: 'Lit dans Atlas ce qu’il faut pour un permis de travail : sans « type », la liste des permis possibles sur le projet ; avec un type, les champs généraux (description, zone, dates, titulaire, entreprise, RAMS…) et TOUTES les questions du formulaire de ce type, avec leurs options, conditions et réponses à risque à justifier. Utilise-le avant preparer_permis, puis pose les questions à la personne en français, quelques-unes à la fois, sans inventer de réponse.', inputSchema: { type: 'object', properties: {
+  { name: 'questions_permis', description: 'Lit dans Atlas ce qu’il faut pour un permis de travail : sans « type », la liste des permis possibles sur le projet ; avec un type, les champs généraux (description, zone, dates, titulaire, entreprise, RAMS…) et TOUTES les questions du formulaire de ce type, avec leurs options, conditions et réponses à risque à justifier. Utilise-le avant preparer_permis, puis pose les questions en français, étape par étape (« etapes »), avec des boutons à toucher (« choix ») plutôt que du texte à écrire, sans inventer de réponse.', inputSchema: { type: 'object', properties: {
       projet: { type: 'string', description: 'Code du projet (ex. SAM2), obligatoire si la personne a plusieurs projets' },
       type: { type: 'string', description: 'Code du type de permis (ex. hot, confined, ladder) — voir la liste renvoyée sans type' } } }, annotations: { readOnlyHint: true, title: 'Questions d’un permis' } },
   { name: 'preparer_permis', description: 'Crée un permis de travail en BROUILLON dans Atlas au nom de la personne connectée (marqué « via Claude »), avec les réponses données dans la conversation. Il n’est ni envoyé ni signé : la personne l’ouvre dans l’app, vérifie, complète si besoin et appuie elle-même sur « Envoyer ». Avant d’appeler cet outil, récapitule toutes les réponses et attends son accord. Renvoie ce qui reste à compléter.', inputSchema: { type: 'object', required: ['type', 'description', 'zone', 'debut'], properties: {
@@ -65,9 +65,12 @@ function typeOf(proj: any, t: string) {
   const form = Array.isArray(proj.data.forms?.['permit_' + k]) ? proj.data.forms['permit_' + k] : PERMIT_TYPES[k].f; // le formulaire du projet s'il a été adapté
   return { k, T: PERMIT_TYPES[k], form };
 }
+const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+const days3 = () => [0, 1, 2].map(d => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10)); // aujourd'hui, demain, après-demain
 const qLabel = (form: any[], k: string) => form.find((f: any) => f.k === k)?.l || k;
 function describeQ(form: any[], f: any) {
-  return { cle: f.k, question: f.l, type: T_FR[f.t] || f.t, obligatoire: !!f.req, options: f.o, na_possible: f.t === 'yn' && f.na ? true : undefined,
+  const choix = f.t === 'yn' ? ['Oui', 'Non', ...(f.na ? ['N/A'] : [])] : (f.t === 'sel' || f.t === 'multi') ? f.o : undefined;
+  return { cle: f.k, question: f.l, type: T_FR[f.t] || f.t, obligatoire: !!f.req, choix, plusieurs_reponses: f.t === 'multi' ? true : undefined, a_ecrire: !choix && !APP_ONLY.has(f.t) ? true : undefined,
     seulement_si: f.if ? `« ${qLabel(form, f.if[0])} » = ${(Array.isArray(f.if[1]) ? f.if[1] : [f.if[1]]).map((v: any) => v === true ? 'oui' : v === false ? 'non' : v).join(' ou ')}` : undefined,
     reponse_a_risque: f.t === 'yn' ? (f.badYes ? 'oui → à justifier' : f.noOk ? undefined : 'non → à justifier') : f.all ? 'toutes les options doivent être cochées, sinon à justifier' : undefined,
     dans_l_app: APP_ONLY.has(f.t) ? 'à choisir dans l’app (liste du registre)' : undefined };
@@ -136,19 +139,24 @@ async function call(sb: any, uid: string, name: string, a: any) {
     const { k, T, form } = typeOf(proj, String(a.type));
     const subs = ((await sb.from('docs').select('id, data').eq('kind', 'sub').eq('deleted', false).in('id', proj.data.companyIds || ['-'])).data || []).filter((r: any) => !r.data?.archived).map((r: any) => r.data?.name).filter(Boolean);
     const rams = ((await sb.from('docs').select('data').eq('kind', 'rams').eq('project', proj.id).eq('deleted', false).eq('data->>status', 'approved').limit(100)).data || []).map((r: any) => [r.data?.ref, r.data?.name].filter(Boolean).join(' · '));
+    const zones = [...new Set(((await sb.from('docs').select('data').eq('kind', 'plan').eq('project', proj.id).eq('deleted', false).limit(20)).data || []).flatMap((r: any) => (r.data?.zones || []).map((z: any) => String(z?.name || '').trim())).filter(Boolean))].sort().slice(0, 30) as string[];
     const lifts = k === 'lifting' ? ((await sb.from('docs').select('data').eq('kind', 'lift').eq('project', proj.id).eq('deleted', false).eq('data->>status', 'approved').limit(100)).data || []).map((r: any) => [r.data?.ref, r.data?.rev, r.data?.title].filter(Boolean).join(' · ')) : undefined;
     return { projet: proj.code, type: k, nom: T.fr, nom_anglais: T.l,
       limites: T.maxDays ? `${T.maxDays} jour(s) maximum` : T.maxWorkDays ? `${T.maxWorkDays} jours ouvrables maximum` : undefined,
       champs_generaux: [
-        { cle: 'description', question: 'Description des travaux', obligatoire: true }, { cle: 'zone', question: 'Zone ou bâtiment', obligatoire: true },
-        { cle: 'debut', question: 'Date de début (AAAA-MM-JJ)', obligatoire: true }, { cle: 'fin', question: 'Date de fin', obligatoire: !!(T.maxDays || T.maxWorkDays) },
-        { cle: 'heure_debut', question: 'Heure de début (défaut 07:00)' }, { cle: 'heure_fin', question: 'Heure de fin (défaut 17:00)' },
-        { cle: 'titulaire', question: 'Titulaire du permis', obligatoire: true, defaut: prof?.name }, { cle: 'titulaire_email', question: 'E-mail du titulaire', obligatoire: true, defaut: prof?.email }, { cle: 'titulaire_tel', question: 'Téléphone du titulaire' },
-        { cle: 'entreprise', question: 'Entreprise qui fait les travaux', options: subs },
-        ...(T.noRams ? [] : [{ cle: 'rams', question: 'RAMS approuvée', obligatoire: true, options: rams, remarque: rams.length ? undefined : 'aucune RAMS approuvée sur ce projet : le permis ne pourra pas être envoyé' }]),
-        ...(lifts ? [{ cle: 'plan_levage', question: 'Plan de levage validé', obligatoire: true, options: lifts }] : []),
+        { cle: 'description', question: 'Description des travaux', obligatoire: true, a_ecrire: true }, { cle: 'zone', question: 'Zone ou bâtiment', obligatoire: true, choix: zones.length ? zones : undefined, a_ecrire: zones.length ? undefined : true },
+        { cle: 'debut', question: 'Date de début', obligatoire: true, choix: days3() }, { cle: 'fin', question: 'Date de fin', obligatoire: !!(T.maxDays || T.maxWorkDays), choix: days3() },
+        { cle: 'heure_debut', question: 'Heure de début', choix: ['07:00', '08:00', '13:00'] }, { cle: 'heure_fin', question: 'Heure de fin', choix: ['12:00', '16:00', '17:00'] },
+        { cle: 'titulaire', question: 'Titulaire du permis', obligatoire: true, defaut: prof?.name, choix: [prof?.name, 'Une autre personne'].filter(Boolean) }, { cle: 'titulaire_email', question: 'E-mail du titulaire', obligatoire: true, defaut: prof?.email }, { cle: 'titulaire_tel', question: 'Téléphone du titulaire' },
+        { cle: 'entreprise', question: 'Entreprise qui fait les travaux', options: subs, choix: subs.length ? subs : undefined },
+        ...(T.noRams ? [] : [{ cle: 'rams', question: 'RAMS approuvée', obligatoire: true, options: rams, choix: rams.length ? rams : undefined, remarque: rams.length ? undefined : 'aucune RAMS approuvée sur ce projet : le permis ne pourra pas être envoyé' }]),
+        ...(lifts ? [{ cle: 'plan_levage', question: 'Plan de levage validé', obligatoire: true, options: lifts, choix: lifts.length ? lifts : undefined }] : []),
         { cle: 'travailleurs', question: 'Noms des travailleurs' }],
       questions: form.map((f: any) => describeQ(form, f)),
+      etapes: [
+        { titre: 'Le chantier', cles: ['description', 'zone', 'debut', 'fin'] }, { titre: 'Qui fait les travaux', cles: ['entreprise', ...(T.noRams ? [] : ['rams']), ...(lifts ? ['plan_levage'] : []), 'titulaire'] },
+        ...chunks(form.filter((f: any) => !APP_ONLY.has(f.t)).map((f: any) => f.k), 3).map((c: string[], i: number) => ({ titre: `Questions du permis (${i + 1})`, cles: c }))],
+      presentation: 'Pose chaque étape avec ton outil de questions à choix (boutons à toucher), jamais en liste à recopier : « choix » = les boutons exacts (plusieurs_reponses = cases à cocher ; découpe une longue liste en plusieurs questions si ton outil limite le nombre de boutons). Ne demande d’écrire que pour « a_ecrire ». Dates : propose « Aujourd’hui / Demain / Après-demain » ; heures : propose 07:00 et 17:00 ; titulaire : propose la personne connectée ; entreprise, RAMS et plan de levage : propose leurs « options ». Saute les questions « seulement si » dont la condition n’est pas remplie. Demande la justification d’une réponse à risque juste après. À la fin, récapitule et demande « Je crée le brouillon ? » avec deux boutons.',
       a_savoir: 'Les questions sont en anglais (formulaires du chantier) : pose-les en français, garde les options exactes pour les réponses. Une question « seulement si » ne se pose que si la condition est remplie.' };
   }
   if (name === 'preparer_permis') {
@@ -206,8 +214,8 @@ Deno.serve(async req => {
     if (m?.id === undefined || m?.id === null) return null; // notification
     const ok = (result: unknown) => ({ jsonrpc: '2.0', id: m.id, result });
     switch (m.method) {
-      case 'initialize': return ok({ protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'Atlas HSE', version: '5.79.0' },
-        instructions: 'Atlas est l’app HSE du chantier (Jan De Nul). Tu agis avec les droits de la personne connectée. Tu peux lire et préparer, jamais signer, approuver, clôturer ni supprimer : ces décisions se prennent dans l’app par une personne compétente. Pour un permis : lis d’abord questions_permis, pose les questions à la personne (en français, quelques-unes à la fois, sans inventer de réponse), récapitule, puis crée le brouillon avec preparer_permis après son accord. Réponds en français.' });
+      case 'initialize': return ok({ protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'Atlas HSE', version: '5.80.0' },
+        instructions: 'Atlas est l’app HSE du chantier (Jan De Nul). Tu agis avec les droits de la personne connectée. Tu peux lire et préparer, jamais signer, approuver, clôturer ni supprimer : ces décisions se prennent dans l’app par une personne compétente. Pour un permis : lis d’abord questions_permis, pose les questions étape par étape avec ton outil de questions à choix (boutons à toucher : la personne clique, elle n’écrit que les noms, numéros et la description), sans inventer de réponse ; récapitule, puis crée le brouillon avec preparer_permis après son accord. Réponds en français.' });
       case 'ping': return ok({});
       case 'tools/list': return ok({ tools: TOOLS });
       case 'tools/call': try { const r = await call(sb, uid, m.params?.name, m.params?.arguments || {});
