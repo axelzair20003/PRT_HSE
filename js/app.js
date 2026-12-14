@@ -15,7 +15,7 @@ import { REPORT_DEFAULTS, REPORT_TITLES, buildXLSX, buildPDF, shareFile, downloa
 import { CLP, clpCodes } from './clp.js';
 import { INC_SUBTYPES, EVENT_TYPES, EV_OLD, evNorm, EV_DUR, EV_REC, parseCSV, PST, pctState, CLIENT_JOBS, CH_STAGES, CH_CLASS, chStage, CH_ST_C, COMPANY_TYPES, PRIOS, PRIO_FR, STATUSES, STATUS_FR, MOD_IC, LT_P, OBS_TYPES, INC_TYPES, INC_TYPE_FR, INC_ACTIVITIES, SEVERITIES, SEV, INJ_CLASS, INJ_EMPLOYER, INJ_MECHANISM, INJ_BODY, PERMIT_TYPES, EQ_CATS, EQ_ST, EQ_OWN, SECTORS, OBS_ST, OBS_RISK, OBS_SPOT, OBS_LSR, OBS_TOPICS, OBS_ENV, INC_STAGE_FR, PERM_ST_FR, EQ_PST, EQ_IC, EQ_FR } from './domain.js';
 
-export const APP_VERSION = '5.73.0';
+export const APP_VERSION = '5.74.0';
 try { window.__atlasV = APP_VERSION; window.Sentry?.setTag?.('version', APP_VERSION); } catch { /* suivi des erreurs absent */ }
 
 // ---------- utilitaires ----------
@@ -1200,6 +1200,7 @@ async function helpMail(kind) {
 }
 /** v4.95 : nouveautés affichées dans l'Aide (les 3 dernières versions, en mots simples) */
 const CHANGELOG = [
+  ['5.74.0', 'Décembre 2026', ['Menu de gauche replié sur ordinateur plus propre : seules les icônes restent, sans bout de texte à côté, et un seul trait sépare les groupes.']],
   ['5.73.0', 'Décembre 2026', ['Sauvegarde hors du serveur : chaque dimanche, une copie complète du projet (fiches, entreprises, membres) est rangée dans le dossier « Sauvegardes » du Drive, relue et vérifiée ; 12 semaines gardées. Bouton « Sauvegarder maintenant » dans la carte Drive.']],
   ['5.71.0', 'Décembre 2026', ['Plan plus propre : une seule barre (thèmes, secteur, filtres) ; sur PC le panneau disparaît quand il est vide et le plan prend toute la largeur ; message levage court ; sur téléphone on zoome à deux doigts, seul « recentrer » reste.']],
   ['5.70.0', 'Décembre 2026', ['Compte bloqué par l’administrateur : la barre d’envoi dit clairement pourquoi, au lieu de « réessayer ».', 'Tablette (debout et couchée) vérifiée sur tous les écrans à chaque version.']],

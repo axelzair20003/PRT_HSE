@@ -2641,6 +2641,11 @@ main#view:not(:has(.mod-new)) [data-enew] { display: none; }
 @media (min-width: 1024px) {
   :root[data-side="rail"] #tabbar:not(.peek) a[data-tab="studio"] { font-size: 0; }
   #tabbar a[data-tab="studio"] { transition: font-size 0s 120ms; }
+  /* v5.74 : menu replié propre — aucun bout de libellé à droite des icônes, un seul trait entre deux groupes */
+  :root[data-side="rail"] #tabbar:not(.peek) a:not(#side-user) { font-size: 0; }
+  :root[data-side="rail"] #tabbar a:not(#side-user) { transition: font-size 0s 120ms; }
+  :root[data-side="rail"] #tabbar:not(.peek) .side-foot { border-top-color: transparent; }
+  :root[data-side="rail"] #tabbar:not(.peek) .side-brand + .side-g::after { display: none; }
 }
 
 /* ===================== v5.13 : scénarios de chantier ===================== */
